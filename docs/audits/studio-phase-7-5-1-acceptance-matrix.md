@@ -1,31 +1,45 @@
-# Studio Phase 7.5.1 — Acceptance Matrix (Phases 16.5.11–16.5.13)
+# Studio Phase 7.5.1 — Acceptance Matrix (Phases 16.5.11–16.5.15)
 
 Internal engineering matrix. External AT/physical-device/WCAG and Public Widget API
 remain OPEN and are not claimed here.
 
+Phase 16.5.15 evidence: the official Playwright image
+`mcr.microsoft.com/playwright:v1.64.1-jammy` completed the serial React/Studio
+Mobile Safari project at **76 passed, 0 failed, 0 skipped, 0 not run**. The same
+image completed the React/Studio Firefox and Mobile Chrome projects at **152
+passed, 0 failed, 0 skipped**. These results close the automated emulation lane;
+host-native WebKit dependencies and physical-device/manual AT review remain
+separate gates.
+
 | Requirement | Implementation | Evidence | Chromium | Firefox | WebKit | Mobile emulation | Status |
 |---|---|---|---|---|---|---|---|
-| Multi-chart layouts / panel ownership | Studio multi-chart client + mobile navigator | `multi-chart-studio.spec.ts` | PASS | PASS (subset) | BLOCKED | PASS (active-panel contract) | IMPLEMENTED AND VERIFIED (Chromium/Mobile Chrome); Firefox subset verified |
-| Chart synchronization | Sync prefs + controller | multi-chart + sync tests | PASS | NOT TESTED (depth) | BLOCKED | PASS (selector) | IMPLEMENTED — VERIFICATION INCOMPLETE (Firefox sync depth) |
-| Drawing Toolbar | Professional toolbar | Drawing Toolbar E2E | PASS | PASS (desktop) | BLOCKED | PASS (Chromium mobile); Firefox narrow drawing placement flaky | IMPLEMENTED AND VERIFIED (desktop + Chromium mobile) |
-| Drawing Properties / Object Tree | Fill/text/layer + chart-first mobile | Advanced property + ownership E2E (16.5.13) | PASS | PASS (advanced + ownership) | BLOCKED | PASS (Chromium mobile context) | IMPLEMENTED AND VERIFIED |
-| Indicator Explorer | Registry Explorer | Explorer E2E | PASS | PASS | BLOCKED | PASS (mobile workflow) | IMPLEMENTED AND VERIFIED |
-| KlineScript My Scripts / Worker apply | KlineScript Studio helpers | KlineScript E2E | PASS | PASS (subset) | BLOCKED | PASS (mobile workflow) | IMPLEMENTED AND VERIFIED |
-| Applied Script Inspector / reapply | Inspector + reapply helper | Inspector E2E | PASS | PASS | BLOCKED | NOT TESTED (narrow) | IMPLEMENTED AND VERIFIED (desktop) |
-| Imported-script quarantine | `quarantineStudioImportedScripts` | Unit + E2E | PASS | PASS | BLOCKED | PASS | IMPLEMENTED AND VERIFIED |
-| Workspace library / Import/Export | Studio workspace APIs | Library + import E2E | PASS | PASS (subset) | BLOCKED | PASS (mobile Save/Load/Cancel) | IMPLEMENTED AND VERIFIED |
-| Dirty-state / navigation guard | Fingerprints + guard | Dirty E2E | PASS | PASS | BLOCKED | PASS | IMPLEMENTED AND VERIFIED |
-| Mobile active-panel UX | Navigator + resize recovery | Phase 16.5.12 E2E | PASS | PASS (navigator/ownership) | BLOCKED | PASS | IMPLEMENTED AND VERIFIED |
-| Advanced drawing style / layer order | Capability-gated fill/text + zIndex | Phase 16.5.13 unit + E2E | PASS | PASS | BLOCKED | PASS (Chromium) | IMPLEMENTED AND VERIFIED |
-| Lifecycle cleanup | Dispose / restore | Lifecycle E2E | PASS | NOT TESTED | BLOCKED | NOT TESTED | IMPLEMENTED — VERIFICATION INCOMPLETE |
+| Multi-chart layouts / panel ownership | Studio multi-chart client + mobile navigator | `multi-chart-studio.spec.ts` | PASS | PASS (subset) | PASS (official image) | PASS (managed Mobile Safari 76/76; active-panel contract) | IMPLEMENTED AND VERIFIED (Chromium/Firefox/Mobile Chrome/Mobile Safari emulation) |
+| Chart synchronization | Sync prefs + controller | multi-chart + sync tests | PASS | PASS (official serial run) | PASS (official image) | PASS (managed Mobile Safari 76/76) | IMPLEMENTED AND VERIFIED in automated matrix |
+| Drawing Toolbar | Professional toolbar | Drawing Toolbar E2E | PASS | PASS (desktop + serial run) | PASS (official image) | PASS (managed Mobile Safari 76/76) | IMPLEMENTED AND VERIFIED in automated matrix |
+| Drawing Properties / Object Tree | Fill/text/layer + chart-first mobile | Advanced property + ownership E2E (16.5.15) | PASS | PASS (advanced + ownership) | PASS (official image) | PASS (managed Mobile Safari 76/76) | IMPLEMENTED AND VERIFIED in automated matrix |
+| Indicator Explorer | Registry Explorer | Explorer E2E | PASS | PASS | PASS (official image) | PASS (managed Mobile Safari 76/76) | IMPLEMENTED AND VERIFIED in automated matrix |
+| KlineScript My Scripts / Worker apply | KlineScript Studio helpers | KlineScript E2E | PASS | PASS (subset) | PASS (official image) | PASS (managed Mobile Safari 76/76) | IMPLEMENTED AND VERIFIED in automated matrix |
+| Applied Script Inspector / reapply | Inspector + reapply helper | Inspector E2E | PASS | PASS | PASS (official image) | PASS (managed Mobile Safari 76/76) | IMPLEMENTED AND VERIFIED in automated matrix |
+| Imported-script quarantine | `quarantineStudioImportedScripts` | Unit + E2E | PASS | PASS | PASS (official image) | PASS (managed Mobile Safari 76/76) | IMPLEMENTED AND VERIFIED in automated matrix |
+| Workspace library / Import/Export | Studio workspace APIs | Library + import E2E | PASS | PASS (subset) | PASS (official image) | PASS (managed Mobile Safari 76/76) | IMPLEMENTED AND VERIFIED in automated matrix |
+| Dirty-state / navigation guard | Fingerprints + guard | Dirty E2E | PASS | PASS | PASS (official image) | PASS (managed Mobile Safari 76/76) | IMPLEMENTED AND VERIFIED in automated matrix |
+| Mobile active-panel UX | Navigator + resize recovery | Phase 16.5.15 E2E | PASS | PASS (navigator/ownership) | PASS (official image) | PASS (managed Mobile Safari 76/76) | IMPLEMENTED AND VERIFIED in automated matrix |
+| Advanced drawing style / layer order | Capability-gated fill/text + zIndex | Phase 16.5.15 unit + E2E | PASS | PASS | PASS (official image) | PASS (managed Mobile Safari 76/76) | IMPLEMENTED AND VERIFIED in automated matrix |
+| Lifecycle cleanup | Dispose / restore | Lifecycle E2E | PASS | PASS (serial run) | PASS (official image) | PASS (managed Mobile Safari 76/76) | IMPLEMENTED AND VERIFIED in automated matrix |
 | Formal WCAG / physical AT | — | — | OPEN | OPEN | OPEN | OPEN | OPEN (external) |
 
 ## Environment blockers
 
-- **WebKit / Mobile Safari emulation:** host missing `libicu74` / `libflite1`; Docker daemon unavailable in this run.
+- **Host-native WebKit:** `libicu74` / `libflite1` remain absent, so host-native
+  WebKit is not claimed. The pinned official Playwright image supplied the
+  managed WebKit/Mobile Safari evidence above.
 - **Physical iOS/Android and NVDA/VoiceOver/TalkBack:** OPEN (external).
+- **Public API owner review, legal/notices, visual approval, and release
+  synchronization:** OPEN (external).
 
 ## Phase 7.5.1 overall
 
-**OPEN** — product workflows largely verified on Chromium/Firefox/Mobile Chrome;
-WebKit and external AT/device gates remain incomplete.
+**OPEN** — the automated Chromium/Firefox/WebKit/Mobile Chrome/Mobile Safari
+matrix is green for the recorded runs, while physical devices, manual AT/WCAG,
+visual approval, public API owner review, legal/notices, and release gates remain
+incomplete.

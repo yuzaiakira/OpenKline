@@ -1,10 +1,39 @@
 # OpenKline Project Handoff
 
-**Milestone:** Phase 16.5.14 stabilization and release-readiness review  
+**Milestone:** Phase 16.5.15 Mobile Safari closure and API baseline recovery
 **Review date:** 2026-11-09  
-**Starting source revision:** `7afe51633625881155440a2ab5e8a3d08a4b5a54`  
+**Starting source revision:** `1b7f1f4190e8c0b6574a1230f483f81e9ce804a4`
+**Compatibility-fix commit:** `505847435f0f623ce9bcbe720ad80c7e88b71d4e`
 **Working branch:** `work`  
 **Release classification:** Developer Preview engineering handoff; Stable 1.0 and public release gates remain open.
+
+## Phase 16.5.15 outcome
+
+This increment closes the previously reported managed Mobile Safari Studio
+compatibility lane. The official Playwright image
+`mcr.microsoft.com/playwright:v1.64.1-jammy`, serial
+`studio-mobile-safari` project completed **76 passed, 0 failed, 0 skipped, and
+0 not run**. The nine failures from the prior 58-pass run and the nine records
+that were not reached are accounted for in
+`docs/reports/phase-16.5.15-verification.md`; a fresh pre-fix run also exposed
+four intermittent variants, all resolved by the same interaction and lifecycle
+corrections. This is managed emulation evidence and does not claim physical iOS
+or manual assistive-technology acceptance.
+
+The browser compatibility configuration now uses `/usr/bin/chromium` only when
+that executable exists, otherwise allowing the official image's managed
+Chromium to launch. With that correction, the official image completed the
+React/Studio Firefox and Mobile Chrome projects at **152 passed, 0 failed, 0
+skipped**. System Chromium completed the React/Studio suite at **78/78**.
+
+The protected API baseline file is present in the checkout. Its historical
+source commit was initially absent from the local object database and was
+recovered without rewriting the baseline by fetching the exact approved SHA
+`4af4cc5e6d00bce7cde8a1666a95672947d5aa47` from the configured remote. The
+diagnostic result is `PASS_ADDITIVE_REVIEW_REQUIRED`; strict `api:check` remains
+open because the current revision adds `Chart.setDrawingZIndex` and 101 root
+exports that require owner review. No public API difference was silently
+approved.
 
 ## Purpose and product boundary
 
@@ -46,10 +75,10 @@ or visibility change is part of this handoff.
 | Core chart lifecycle, series, viewport, scales, RTL, and cleanup | Implemented and locally verified | Node, typecheck, standalone Chromium, package smoke, and stress gates pass. |
 | Datafeeds, indicators, panes, drawings, replay, order flow, corporate actions, and backtesting | Implemented and locally verified | Covered by the Node suite and focused browser/Studio workflows. External provider behavior is outside this repository. |
 | React adapter and Next.js production consumer | Implemented and locally verified | React browser suite passed 78/78 in system Chromium; production build is exercised by the suite. |
-| Private Studio workflows | Implemented; acceptance open | Core workflows pass in system Chromium. Official managed Studio Mobile Safari remains 58 passed, 9 failed, and 9 not run in the single-worker compatibility run. |
+| Private Studio workflows | Implemented; automated Mobile Safari lane closed | Core workflows pass in system Chromium; official managed React/Studio Mobile Safari is 76/76 in the serial compatibility run. Physical devices, manual AT, and visual approval remain open. |
 | Widget integration | Internal and covered | No public export or distribution claim. |
 | Research execution/scenario comparison | Internal and covered | No root export, Studio integration, broker/live execution, or public release authorization. |
-| Public API compatibility | Blocked for owner review | Protected baseline commit `4af4cc5e6d00bce7cde8a1666a95672947d5aa47` is absent from this checkout. The current strict inventory reports one changed protected `Chart` surface and 101 additive exports. |
+| Public API compatibility | Additive owner review required | Tracked baseline `docs/audits/public-api-baseline.json` is present. The exact historical commit `4af4cc5e6d00bce7cde8a1666a95672947d5aa47` was fetched from the configured remote; diagnostics pass with `PASS_ADDITIVE_REVIEW_REQUIRED`, while strict checking remains open for `Chart.setDrawingZIndex` and 101 additive root exports. |
 | Distribution/legal boundary | Open | No effective `LICENSE`/`NOTICE` adoption; package publication remains unauthorized. |
 | Physical devices, manual assistive technology, and visual approval | Not tested | A narrow viewport and automated accessibility checks do not replace device or manual review. |
 
@@ -66,22 +95,23 @@ stabilization changes in this handoff:
 | `npm run studio:check` | PASS | 158 core files and 20 Studio files audited; private Studio remains separated from Core. |
 | `npm run package:smoke` | PASS | Installed ESM consumer smoke test. |
 | `npm run distribution:check` | PASS | 634 files; package size about 780 KiB and unpacked size about 4.53 MiB in the recorded run. Generated audit output is restored before commit. |
-| `npm run stress:ci` | PASS | 4,000 Node iterations, 311 rejected inputs, 40 rounds per replay/backtest/paper path; browser orphan counts are zero. Node median latency 0.2227 ms, p95 13.9572 ms, max 89.9486 ms. |
+| `npm run stress:ci` | PASS | 4,000 Node events, 311 rejected inputs, 40 rounds per replay/backtest/paper path; browser orphan/worker/canvas counts are zero. Node median latency 0.2304 ms, p95 14.4574 ms, max 76.2331 ms. |
 | `npm run test:browser` | PASS | System Chromium diagnostic: 54 passed, 4 skipped. This is not managed-browser certification. |
 | `npm run test:react:browser` | PASS | System Chromium React/Studio suite: 78/78. |
-| Official Playwright WebKit + Mobile Safari | PASS | Pinned image `mcr.microsoft.com/playwright:v1.64.1-jammy`; standalone lane 95 passed, 21 skipped after the Mobile WebKit wheel harness correction. |
-| Official Playwright Firefox + Mobile Chrome | PASS | Pinned image with `playwright.portable.config.ts`; standalone lane 97 passed, 19 skipped. |
-| Official managed React/Studio Mobile Safari | OPEN | Single-worker run after harness corrections: 58 passed, 9 failed, 9 not run. Remaining failures are documented below and are not promoted to product defects without a causal reproduction. |
-| `npm run api:check` | BLOCKED/FAIL | The protected historical baseline is not available locally; do not rewrite the baseline file. |
-| `npm run api:diagnostics` | BLOCKED | Now emits `BLOCKED_BASELINE_UNAVAILABLE` with the missing commit and source paths instead of crashing. Exit code is 2 until the owner supplies the exact baseline or approves adoption. |
+| Official Playwright standalone portable (Firefox/WebKit/Mobile Chrome/Mobile Safari) | PASS | Pinned image `mcr.microsoft.com/playwright:v1.64.1-jammy`, four selected projects: 192 passed, 40 expected conditional skips, 0 failed. |
+| Official managed React/Studio Mobile Safari | PASS | `mcr.microsoft.com/playwright:v1.64.1-jammy`, `studio-mobile-safari`, workers=1: 76 passed, 0 failed, 0 skipped, 0 not run. |
+| Official managed React/Studio Firefox + Mobile Chrome | PASS | Same pinned image and serial React/compat config: 152 passed, 0 failed, 0 skipped after the conditional Chromium executable-path fix. |
+| `npm run api:check` | FAIL / owner gate | The tracked baseline and historical source commit are available. Strict compatibility fails only because the current revision adds `Chart.setDrawingZIndex` and 101 root exports; no removals or changed declarations were reported. |
+| `npm run api:diagnostics` | PASS_ADDITIVE_REVIEW_REQUIRED | Baseline `4af4cc5e6d00bce7cde8a1666a95672947d5aa47` was recovered with an exact remote fetch. Diagnostics exit 0 and require owner review; the baseline was not rewritten. |
 | `npm run browser:verify` on the host | BLOCKED | Playwright-managed browser executables are absent. Direct execution in the pinned official image supplied the standalone evidence above. |
 | `npm run release:readiness` | BLOCKED by repository state | The current branch is `work` without an upstream; the policy also requires clean synchronized `main`/`origin/main`. This is an external release-state gate, not a product pass. |
 
 The official Docker image was available for direct mounted-checkout execution.
 Building the repository Dockerfile stalled at its in-container `npm ci` network
 step in this executor; that does not invalidate the direct pinned-image runs.
-Use `playwright.portable.config.ts` in the official image because the default
-root config intentionally points at the host system Chromium executable.
+Use `playwright.portable.config.ts` for the standalone widget lane. The React
+compatibility config now selects the host Chromium only when it exists and
+otherwise uses the Playwright-managed browser supplied by the image.
 
 ## Stabilization changes in this increment
 
@@ -96,15 +126,18 @@ root config intentionally points at the host system Chromium executable.
 3. React/Studio compatibility tests use a bubbling canvas `WheelEvent` for the
    same Mobile WebKit limitation and use mouse pointer input for managed Mobile
    Safari drawing coordinates, where the emulated touchscreen tap did not
-   consistently complete the chart gesture. These are harness corrections; the
-   product chart input contract remains unchanged.
+consistently complete the chart gesture. Phase 16.5.15 additionally uses a
+touchscreen tap for controls that need mobile input, waits for the chart's RAF
+layout publication before measuring a drawing point, re-measures after the
+crosshair can trigger a reflow, and scopes inactive-panel assertions to the
+active-panel mobile contract. The explorer, replay, dialog, and editor checks
+now wait on their observable lifecycle state instead of using arbitrary delays.
+These are harness corrections; the product chart input contract remains
+unchanged.
 
-The remaining managed Studio failures are concentrated in Mobile Safari test
-assumptions: some controls do not transition after the emulated click, some
-assertions expect inactive panels to remain visible on a mobile-active-panel
-layout, and a few long-running/replay/editor workflows time out. They require a
-focused compatibility investigation or a trusted physical-device run before
-being called product defects or declared fixed.
+The nine historical Mobile Safari failures and nine previously unrun records
+are now covered by the 76/76 run. The full classification, reproduction counts,
+and diagnostic evidence are in `docs/reports/phase-16.5.15-verification.md`.
 
 ## Security and trust boundaries
 
@@ -130,6 +163,8 @@ visual baselines remain unverified.
 
 - Restore the exact protected API baseline or approve a reviewed baseline
   adoption for the `Chart`, workspace, and calendar-resolver additive surface.
+  The baseline file and historical commit are now available; the remaining
+  decision is owner review of the additive inventory.
 - Obtain qualified legal/counsel clearance, adopt an effective license and
   notices, and decide the exact Core/React distribution scope.
 - Approve the supported browser/device matrix, accessibility and visual review,
@@ -139,12 +174,11 @@ visual baselines remain unverified.
 
 ## Next milestone
 
-The next bounded increment should be a Phase 16.5.14 follow-up: rerun the
-managed React/Studio matrix with the current source, isolate the nine remaining
-Mobile Safari failures (including active-panel visibility, editor/dialog state,
-replay, and drawing-selection cases), and obtain owner decisions for the API
-baseline and legal/distribution gates. Keep the private Studio and internal
-research boundaries unchanged while that work proceeds.
+The next bounded increment should obtain owner disposition for the additive API
+inventory, complete physical iOS/Android and manual VoiceOver/TalkBack/NVDA
+review, and resolve the legal, notices, visual-approval, and release-state
+gates. Keep the private Studio and internal research boundaries unchanged; do
+not rewrite the recovered baseline or publish artifacts from this branch.
 
 ## Instructions for the next agent
 

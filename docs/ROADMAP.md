@@ -1,9 +1,47 @@
 # Roadmap
 
+## Phase 16.5.15 — Mobile Safari closure and API baseline recovery
+
+Phase 16.5.15 is **implemented and automated-browser verified; external
+acceptance remains open**. The nine previously reported Mobile Safari failures
+and nine previously unrun records were reproduced, classified, and covered by a
+serial official-image React/Studio run: `studio-mobile-safari` completed **76
+passed, 0 failed, 0 skipped, 0 not run** on
+`mcr.microsoft.com/playwright:v1.64.1-jammy`. A fresh pre-fix run also exposed
+four intermittent variants in Object Tree, lock, comparison, and management
+rename interactions; they resolved with the same input/lifecycle corrections.
+
+The exact historical identities and before/after classification are recorded in
+`docs/reports/phase-16.5.15-verification.md`. The harness now sends a real
+touchscreen tap for managed Mobile Safari controls, waits for RAF-published
+canvas geometry, re-measures after crosshair reflow, clamps drawing points to
+the visible primary pane, and respects the mobile active-panel visibility
+contract. Replay, dialog, editor, explorer, and workspace assertions wait on
+observable state. The React compatibility config also falls back to Playwright
+managed Chromium when `/usr/bin/chromium` is absent; the official Firefox and
+Mobile Chrome projects then completed **152 passed, 0 failed, 0 skipped**.
+
+The tracked protected API baseline is available again. The exact historical
+commit `4af4cc5e6d00bce7cde8a1666a95672947d5aa47` was fetched from the
+configured remote because it was missing from the initial local object
+database. `api:diagnostics` now returns
+`PASS_ADDITIVE_REVIEW_REQUIRED` with no removed or changed declarations;
+strict `api:check` remains an owner gate for `Chart.setDrawingZIndex` and 101
+additive root exports. The baseline was not regenerated or rewritten.
+
+Core Node, typecheck, Studio separation, package, distribution, stress, system
+Chromium, React Chromium, standalone portable browser, and official managed
+Firefox/Mobile Chrome lanes pass on the recorded source. Physical iOS/Android,
+manual VoiceOver/TalkBack/NVDA, visual approval, legal/notices, owner API
+approval, and release synchronization remain open. No package publication,
+tag, merge, license activation, or Stable 1.0 claim is authorized by this
+phase.
+
 ## Phase 16.5.14 — stabilization and release-readiness handoff
 
 Phase 16.5.14 is a bounded stabilization increment and remains **verification
-open**. API diagnostics now fail closed with a structured
+open as a historical snapshot**; Phase 16.5.15 supersedes its Mobile Safari and
+baseline-availability results. API diagnostics now fail closed with a structured
 `BLOCKED_BASELINE_UNAVAILABLE` result when the protected historical baseline is
 not present in the checkout. RTL and Studio browser harnesses cover the
 Playwright Mobile WebKit wheel and pointer limitations without changing the
@@ -11,11 +49,12 @@ public chart interaction contract.
 
 The core Node/type/package/distribution/stress gates, system-Chromium browser
 lanes, and standalone managed Firefox, Mobile Chrome, WebKit, and Mobile Safari
-lanes pass on the recorded source. The managed React/Studio Mobile Safari lane
-still has 58 passes, 9 failures, and 9 not-run records in a serial run; those
-remaining cases need focused compatibility or physical-device review. The
-protected API baseline, effective license/notices, formal accessibility and
-visual approval, physical devices, and owner publication decision remain open.
+lanes passed on that recorded source. Its managed React/Studio Mobile Safari
+lane had 58 passes, 9 failures, and 9 not-run records; Phase 16.5.15 reran the
+current source and closed that automated lane at 76/76. The protected API
+baseline is now available for owner review, while effective license/notices,
+formal accessibility and visual approval, physical devices, and owner
+publication decision remain open.
 The complete matrix and next-agent instructions are in
 `docs/PROJECT_HANDOFF.md`. No package publication, tag, release, or license
 activation is authorized by this phase.
