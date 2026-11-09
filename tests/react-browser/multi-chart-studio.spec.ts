@@ -1,5 +1,21 @@
 import { expect, placeVisibleChartPoint, studioChartCanvas, test, type Locator } from "./studio-test.js";
 
+async function dispatchChartWheel(canvas: Locator, deltaY: number): Promise<void> {
+  // Mobile WebKit rejects Playwright's mouse.wheel API. Dispatch the same
+  // bubbling WheelEvent at the chart canvas so the production interaction
+  // handler and linked visible-range path remain covered on that project.
+  await canvas.evaluate((element, amount) => {
+    const rect = element.getBoundingClientRect();
+    element.dispatchEvent(new WheelEvent("wheel", {
+      bubbles: true,
+      cancelable: true,
+      clientX: rect.left + rect.width * 0.72,
+      clientY: rect.top + rect.height * 0.3,
+      deltaY: amount,
+    }));
+  }, deltaY);
+}
+
 async function expectHitTestTarget(locator: Locator): Promise<void> {
   await locator.scrollIntoViewIfNeeded();
   const receivesPointer = await locator.evaluate((element) => {
@@ -125,7 +141,11 @@ test("Studio synchronizes crosshair and visible UTC ranges across different time
   const linkedCrosshair = await secondPanel.getAttribute("data-crosshair-time");
   expect(Number(linkedCrosshair)).toBeGreaterThan(0);
 
-  await page.mouse.wheel(0, -400);
+  if (test.info().project.name === "studio-mobile-safari") {
+    await dispatchChartWheel(firstCanvas, -400);
+  } else {
+    await page.mouse.wheel(0, -400);
+  }
   await expect.poll(() => secondPanel.getAttribute("data-visible-time-range")).not.toBe(initialRange);
   const linkedRange = await secondPanel.getAttribute("data-visible-time-range");
   expect(linkedRange).not.toBe("empty");
@@ -135,7 +155,11 @@ test("Studio synchronizes crosshair and visible UTC ranges across different time
   const independentCrosshair = await secondPanel.getAttribute("data-crosshair-time");
   const independentRange = await secondPanel.getAttribute("data-visible-time-range");
   await page.mouse.move(firstBox.x + firstBox.width * 0.28, firstBox.y + firstBox.height * 0.3);
-  await page.mouse.wheel(0, -400);
+  if (test.info().project.name === "studio-mobile-safari") {
+    await dispatchChartWheel(firstCanvas, -400);
+  } else {
+    await page.mouse.wheel(0, -400);
+  }
   await page.waitForTimeout(50);
   expect(await secondPanel.getAttribute("data-crosshair-time")).toBe(independentCrosshair);
   expect(await secondPanel.getAttribute("data-visible-time-range")).toBe(independentRange);
@@ -353,7 +377,13 @@ test("Studio volume analytics remain causal, persistent, isolated, and compariso
   await canvas.scrollIntoViewIfNeeded();
   const box = await canvas.boundingBox();
   expect(box).not.toBeNull();
-  if (box !== null) await page.mouse.wheel(0, -240);
+  if (box !== null) {
+    if (test.info().project.name === "studio-mobile-safari") {
+      await dispatchChartWheel(canvas, -240);
+    } else {
+      await page.mouse.wheel(0, -240);
+    }
+  }
   await expect(profileResult).toHaveAttribute("data-volume-profile-status", "ready");
   await page.getByLabel("Price scale").selectOption("logarithmic");
   await expect(page.getByLabel("Price scale")).toHaveValue("logarithmic");

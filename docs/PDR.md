@@ -772,6 +772,18 @@ Current-revision trusted standalone and Studio five-browser runs, formal
 accessibility, physical devices, legal review, and owner release approval
 remain open.
 
+## Current engineering handoff — Phase 16.5.14 stabilization
+
+The current implementation has a bounded stabilization increment documented in
+`docs/PROJECT_HANDOFF.md`. Core and React verification are locally passing, and
+standalone managed Firefox, Mobile Chrome, WebKit, and Mobile Safari evidence
+is available from the pinned Playwright image. Private Studio managed React
+compatibility, the protected API baseline, effective licensing/notices,
+physical-device and manual accessibility review, visual approval, and owner
+release authorization remain open. This status does not claim Stable 1.0,
+activate a license, expose internal research/Widget surfaces, or authorize
+publication.
+
 ## Phase 8.8.4 Studio cross-browser defect remediation — engineering complete; compatibility gates open
 
 The Phase 8.8.3 trusted Studio evidence was audited as a structured 30-failure

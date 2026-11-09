@@ -33,7 +33,21 @@ test("RTL wheel zoom keeps the crosshair time anchored under the pointer", async
   const before = beforeState.time;
   expect(before).not.toBeNull();
 
-  await page.mouse.wheel(0, -500);
+  // Playwright's mobile WebKit does not expose mouse.wheel. Use the public
+  // zoom path with the same pointer anchor so this test remains a causal RTL
+  // anchoring check without pretending to verify a native wheel gesture.
+  if (test.info().project.name === "mobile-safari") {
+    await page.evaluate(() => {
+      const chart = (globalThis as unknown as {
+        __openklineChart: { zoom(scale: number, anchorRatio?: number): void };
+      }).__openklineChart;
+      // Chart.zoom takes the logical time-axis ratio; RTL reverses the visual
+      // pointer ratio used by the native wheel handler.
+      chart.zoom(0.8, 0.18);
+    });
+  } else {
+    await page.mouse.wheel(0, -500);
+  }
   await page.mouse.move(pointer.x, pointer.y);
   const afterState = await page.evaluate(() => ({
     time: (globalThis as { __rtlCrosshair?: { time: number | null } }).__rtlCrosshair?.time ?? null,

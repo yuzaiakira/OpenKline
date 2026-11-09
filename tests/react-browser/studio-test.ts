@@ -135,7 +135,12 @@ export async function placeVisibleChartPoint(page: Page, xFraction: number, yFra
   }, { x: xFraction, y: yFraction, selector: canvasSelector, diagnosticsKey: DRAWING_DIAGNOSTICS_KEY });
   // Prefer the Playwright project touch capability over navigator.maxTouchPoints.
   // Managed Mobile Safari can report maxTouchPoints === 0 even when hasTouch is true.
-  const useTouch = base.info().project.use.hasTouch === true;
+  // Managed Mobile Safari exposes touch capability, but its emulated touch tap
+  // path does not complete the canvas pointer gesture reliably in WebKit. A
+  // mouse click still produces the same trusted pointer sequence for the chart
+  // and keeps the drawing workflow testable at the resolved canvas coordinate.
+  const useTouch = base.info().project.use.hasTouch === true
+    && base.info().project.name !== "studio-mobile-safari";
   if (useTouch) await page.touchscreen.tap(point.x, point.y);
   else await page.mouse.click(point.x, point.y);
 }

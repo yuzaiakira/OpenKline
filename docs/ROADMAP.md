@@ -1,5 +1,25 @@
 # Roadmap
 
+## Phase 16.5.14 — stabilization and release-readiness handoff
+
+Phase 16.5.14 is a bounded stabilization increment and remains **verification
+open**. API diagnostics now fail closed with a structured
+`BLOCKED_BASELINE_UNAVAILABLE` result when the protected historical baseline is
+not present in the checkout. RTL and Studio browser harnesses cover the
+Playwright Mobile WebKit wheel and pointer limitations without changing the
+public chart interaction contract.
+
+The core Node/type/package/distribution/stress gates, system-Chromium browser
+lanes, and standalone managed Firefox, Mobile Chrome, WebKit, and Mobile Safari
+lanes pass on the recorded source. The managed React/Studio Mobile Safari lane
+still has 58 passes, 9 failures, and 9 not-run records in a serial run; those
+remaining cases need focused compatibility or physical-device review. The
+protected API baseline, effective license/notices, formal accessibility and
+visual approval, physical devices, and owner publication decision remain open.
+The complete matrix and next-agent instructions are in
+`docs/PROJECT_HANDOFF.md`. No package publication, tag, release, or license
+activation is authorized by this phase.
+
 ## Phase 15 — Unified historical market replay
 
 Phase 15 is **implemented and locally verified; final acceptance remains
