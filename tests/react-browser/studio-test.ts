@@ -54,6 +54,24 @@ export function studioChartCanvas(page: Page): Locator {
   return page.locator(STUDIO_CHART_CANVAS_SELECTOR);
 }
 
+/**
+ * Activate a Studio control with the input modality that WebKit emulation
+ * actually delivers. Playwright's locator.click() is correct for desktop and
+ * Chromium, but managed Mobile Safari intermittently completes the mouse
+ * sequence without dispatching the React click handler for controls below the
+ * scroll position. A touchscreen tap is the supported mobile interaction.
+ */
+export async function tapStudioControl(page: Page, locator: Locator): Promise<void> {
+  await locator.scrollIntoViewIfNeeded();
+  if (base.info().project.name !== "studio-mobile-safari") {
+    await locator.click();
+    return;
+  }
+  const box = await locator.boundingBox();
+  if (box === null) throw new Error("Studio control is not visible for Mobile Safari tap");
+  await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2);
+}
+
 type MainPaneFractions = {
   readonly topFraction: number;
   readonly bottomFraction: number;
@@ -71,7 +89,7 @@ type MainPaneFractions = {
  * fractions such as 0.24 can land outside the drawable region after Phase 8.8.14.
  */
 export async function placeVisibleChartPoint(page: Page, xFraction: number, yFraction: number, canvasSelector = STUDIO_CHART_CANVAS_SELECTOR): Promise<void> {
-  const point = await page.evaluate(({ x, y, selector, diagnosticsKey }) => {
+  const resolvePoint = async (): Promise<{ readonly x: number; readonly y: number }> => page.evaluate(async ({ x, y, selector, diagnosticsKey }) => {
     const canvas = document.querySelector<HTMLCanvasElement>(selector);
     if (canvas === null) throw new Error(`Chart canvas is missing for selector ${selector}`);
     const finite = (value: number): number => Number.isFinite(value) ? Number(value.toFixed(2)) : value;
@@ -85,25 +103,63 @@ export async function placeVisibleChartPoint(page: Page, xFraction: number, yFra
       }
       return pane;
     };
-    const pane = parsePane();
-    const paneXFraction = pane.leftFraction + (pane.rightFraction - pane.leftFraction) * clamp(x, 0.08, 0.92);
-    const paneYFraction = pane.topFraction + (pane.bottomFraction - pane.topFraction) * clamp(y, 0.12, 0.88);
+    let pane = parsePane();
+    const requestedX = clamp(x, 0.08, 0.92);
+    const requestedY = clamp(y, 0.12, 0.88);
+    const paneXFraction = (): number => pane.leftFraction + (pane.rightFraction - pane.leftFraction) * requestedX;
+    const paneYFraction = (): number => pane.topFraction + (pane.bottomFraction - pane.topFraction) * requestedY;
+    const settleCanvasLayout = async (): Promise<void> => {
+      // Switching the active mobile panel schedules a ResizeObserver/RAF pass.
+      // Let that pass publish matching canvas geometry before resolving the
+      // pointer coordinate; otherwise Chart can resize between measurement and
+      // pointerdown and move the point outside the primary pane.
+      for (let attempt = 0; attempt < 4; attempt += 1) {
+        await new Promise<void>((resolve) => window.requestAnimationFrame(() => resolve()));
+        const rect = canvas.getBoundingClientRect();
+        const current = parsePane();
+        if (Math.abs(current.chartWidth - rect.width) <= 1 && Math.abs(current.chartHeight - rect.height) <= 1) return;
+      }
+    };
     const initial = canvas.getBoundingClientRect();
-    const intendedPageY = initial.top + window.scrollY + initial.height * paneYFraction;
+    const intendedPageY = initial.top + window.scrollY + initial.height * paneYFraction();
     const maxScroll = Math.max(0, document.documentElement.scrollHeight - window.innerHeight);
     window.scrollTo(window.scrollX, clamp(intendedPageY - window.innerHeight * 0.35, 0, maxScroll));
+    await settleCanvasLayout();
     const rect = canvas.getBoundingClientRect();
-    const provisionalY = rect.top + rect.height * paneYFraction;
+    const provisionalY = rect.top + rect.height * paneYFraction();
     if (provisionalY < 8 || provisionalY > window.innerHeight - 8) {
       window.scrollTo(window.scrollX, clamp(window.scrollY + (provisionalY - window.innerHeight * 0.35), 0, maxScroll));
+      await settleCanvasLayout();
     }
     const settled = canvas.getBoundingClientRect();
-    const settledX = settled.left + settled.width * paneXFraction;
-    const settledY = settled.top + settled.height * paneYFraction;
+    pane = parsePane();
+    const resolvedPaneXFraction = paneXFraction();
+    const resolvedPaneYFraction = paneYFraction();
+    const paneLeft = settled.left + settled.width * pane.leftFraction;
+    const paneRight = settled.left + settled.width * pane.rightFraction;
+    const paneTop = settled.top + settled.height * pane.topFraction;
+    const paneBottom = settled.top + settled.height * pane.bottomFraction;
+    const visiblePaneLeft = Math.max(paneLeft, 8);
+    const visiblePaneRight = Math.min(paneRight, window.innerWidth - 8);
+    const visiblePaneTop = Math.max(paneTop, 8);
+    const visiblePaneBottom = Math.min(paneBottom, window.innerHeight - 8);
+    if (visiblePaneLeft > visiblePaneRight || visiblePaneTop > visiblePaneBottom) {
+      throw new Error(`Primary drawing pane is outside the visual viewport: ${JSON.stringify({ settled, pane, viewport: { width: window.innerWidth, height: window.innerHeight } })}`);
+    }
+    const desiredX = settled.left + settled.width * resolvedPaneXFraction;
+    const desiredY = settled.top + settled.height * resolvedPaneYFraction;
+    // Browser zoom and a narrow viewport can leave the canvas wider than the
+    // visual viewport. Keep the requested point inside the primary pane while
+    // clamping it to the actually visible pane intersection; rejecting a point
+    // at x=414 on a 390px viewport would test geometry rather than interaction.
+    const settledX = clamp(desiredX, visiblePaneLeft, visiblePaneRight);
+    const settledY = clamp(desiredY, visiblePaneTop, visiblePaneBottom);
+    const settledCanvasXFraction = (settledX - settled.left) / Math.max(settled.width, 1);
+    const settledCanvasYFraction = (settledY - settled.top) / Math.max(settled.height, 1);
     const hit = document.elementFromPoint(settledX, settledY);
     const targetIsCanvas = hit === canvas || (hit !== null && canvas.contains(hit));
-    const insidePrimaryPane = paneXFraction >= pane.leftFraction && paneXFraction <= pane.rightFraction
-      && paneYFraction >= pane.topFraction && paneYFraction <= pane.bottomFraction;
+    const insidePrimaryPane = settledCanvasXFraction >= pane.leftFraction && settledCanvasXFraction <= pane.rightFraction
+      && settledCanvasYFraction >= pane.topFraction && settledCanvasYFraction <= pane.bottomFraction;
     const insideVisualViewport = settledX >= 0 && settledX <= window.innerWidth && settledY >= 0 && settledY <= window.innerHeight;
     const record = {
       cssRect: { left: finite(settled.left), top: finite(settled.top), width: finite(settled.width), height: finite(settled.height) },
@@ -111,7 +167,7 @@ export async function placeVisibleChartPoint(page: Page, xFraction: number, yFra
       viewport: { width: window.innerWidth, height: window.innerHeight },
       scroll: { x: finite(window.scrollX), y: finite(window.scrollY) },
       requestedPaneFraction: { x, y },
-      resolvedCanvasFraction: { x: finite(paneXFraction), y: finite(paneYFraction) },
+      resolvedCanvasFraction: { x: finite(settledCanvasXFraction), y: finite(settledCanvasYFraction) },
       mainPane: pane,
       canvasLogicalPoint: { x: finite(settledX - settled.left), y: finite(settledY - settled.top) },
       backingPoint: {
@@ -133,16 +189,21 @@ export async function placeVisibleChartPoint(page: Page, xFraction: number, yFra
     }
     return { x: settledX, y: settledY };
   }, { x: xFraction, y: yFraction, selector: canvasSelector, diagnosticsKey: DRAWING_DIAGNOSTICS_KEY });
-  // Prefer the Playwright project touch capability over navigator.maxTouchPoints.
-  // Managed Mobile Safari can report maxTouchPoints === 0 even when hasTouch is true.
-  // Managed Mobile Safari exposes touch capability, but its emulated touch tap
-  // path does not complete the canvas pointer gesture reliably in WebKit. A
-  // mouse click still produces the same trusted pointer sequence for the chart
-  // and keeps the drawing workflow testable at the resolved canvas coordinate.
-  const useTouch = base.info().project.use.hasTouch === true
-    && base.info().project.name !== "studio-mobile-safari";
-  if (useTouch) await page.touchscreen.tap(point.x, point.y);
-  else await page.mouse.click(point.x, point.y);
+  let point = await resolvePoint();
+  // Canvas drawing is implemented as a pointer gesture and the chart's
+  // selection path is shared by desktop and emulated mobile browsers. A
+  // trusted mouse sequence keeps that path identical in Mobile Chrome while
+  // also avoiding WebKit's incomplete emulated-touch canvas gesture. Controls
+  // above use tapStudioControl, which sends a real touchscreen tap where
+  // Mobile Safari needs it.
+  if (base.info().project.name === "studio-mobile-safari") {
+    // The first mouse move can reveal the crosshair label and trigger a
+    // responsive panel reflow. Re-measure after that supported WebKit input
+    // so the following pointerdown uses the chart's settled geometry.
+    await page.mouse.move(point.x, point.y);
+    point = await resolvePoint();
+  }
+  await page.mouse.click(point.x, point.y);
 }
 
 async function captureDiagnostics(page: Page, title: string, pageErrors: readonly string[], consoleErrors: readonly string[]): Promise<StudioDiagnostics | null> {

@@ -1,4 +1,4 @@
-import { expect, placeVisibleChartPoint, studioChartCanvas, test, type Locator } from "./studio-test.js";
+import { expect, placeVisibleChartPoint, studioChartCanvas, tapStudioControl, test, type Locator } from "./studio-test.js";
 
 async function dispatchChartWheel(canvas: Locator, deltaY: number): Promise<void> {
   // Mobile WebKit rejects Playwright's mouse.wheel API. Dispatch the same
@@ -150,8 +150,8 @@ test("Studio synchronizes crosshair and visible UTC ranges across different time
   const linkedRange = await secondPanel.getAttribute("data-visible-time-range");
   expect(linkedRange).not.toBe("empty");
 
-  await page.getByLabel("Sync crosshair").uncheck();
-  await page.getByLabel("Sync visible range").uncheck();
+  await tapStudioControl(page, page.getByLabel("Sync crosshair"));
+  await tapStudioControl(page, page.getByLabel("Sync visible range"));
   const independentCrosshair = await secondPanel.getAttribute("data-crosshair-time");
   const independentRange = await secondPanel.getAttribute("data-visible-time-range");
   await page.mouse.move(firstBox.x + firstBox.width * 0.28, firstBox.y + firstBox.height * 0.3);
@@ -179,7 +179,7 @@ test("Studio comparison mode preserves presentation state, normalizes assets, an
   await expect(page.locator('[data-panel-id="chart-1"]').getByText("2 indicators", { exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Line", exact: true }).click();
   await expect(page.getByRole("button", { name: "Line", exact: true })).toHaveAttribute("aria-pressed", "true");
-  await page.getByRole("button", { name: "Comparison mode", exact: true }).click();
+  await tapStudioControl(page, page.getByRole("button", { name: "Comparison mode", exact: true }));
   await expect(page.getByText("Normalized display values; raw market prices remain unchanged.")).toBeVisible();
   await expect(page.locator('[data-comparison-feed-status="ready"]')).toBeVisible();
   await expect(page.getByRole("list", { name: "Comparison legend" })).toContainText("BTC-USD");
@@ -228,42 +228,42 @@ test("Studio comparison follows deterministic realtime, recovers missed bars, an
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
   await page.goto("/");
-  await page.getByRole("button", { name: "Comparison mode", exact: true }).click();
+  await tapStudioControl(page, page.getByRole("button", { name: "Comparison mode", exact: true }));
   const status = page.locator('[data-comparison-feed-status="ready"]');
   await expect(status).toBeVisible();
   const initialLatest = Number(await status.getAttribute("data-comparison-visible-latest"));
   expect(Number.isFinite(initialLatest)).toBe(true);
 
-  await page.getByRole("button", { name: "Advance demo stream", exact: true }).click();
+  await tapStudioControl(page, page.getByRole("button", { name: "Advance demo stream", exact: true }));
   await expect.poll(async () => Number(await status.getAttribute("data-comparison-visible-latest"))).toBeGreaterThan(initialLatest);
   const connectedLatest = Number(await status.getAttribute("data-comparison-visible-latest"));
 
-  await page.getByRole("button", { name: "Simulate disconnect", exact: true }).click();
+  await tapStudioControl(page, page.getByRole("button", { name: "Simulate disconnect", exact: true }));
   await expect(status).toContainText("disconnected");
-  await page.getByRole("button", { name: "Advance demo stream", exact: true }).click();
-  await page.getByRole("button", { name: "Advance demo stream", exact: true }).click();
+  await tapStudioControl(page, page.getByRole("button", { name: "Advance demo stream", exact: true }));
+  await tapStudioControl(page, page.getByRole("button", { name: "Advance demo stream", exact: true }));
   expect(Number(await status.getAttribute("data-comparison-visible-latest"))).toBe(connectedLatest);
 
-  await page.getByRole("button", { name: "Reconnect and recover", exact: true }).click();
+  await tapStudioControl(page, page.getByRole("button", { name: "Reconnect and recover", exact: true }));
   await expect.poll(async () => Number(await status.getAttribute("data-comparison-visible-latest"))).toBeGreaterThan(connectedLatest);
   await expect(status).toContainText("recovery complete");
   const recoveredLatest = Number(await status.getAttribute("data-comparison-visible-latest"));
 
-  await page.getByRole("button", { name: "Enter replay", exact: true }).click();
+  await tapStudioControl(page, page.getByRole("button", { name: "Enter replay", exact: true }));
   await expect(page.getByRole("button", { name: "Exit replay", exact: true })).toBeEnabled();
+  await expect.poll(async () => Number(await status.getAttribute("data-comparison-replay-cutoff"))).toBeGreaterThan(0);
   const replayCutoff = Number(await status.getAttribute("data-comparison-replay-cutoff"));
-  const replayLatest = Number(await status.getAttribute("data-comparison-visible-latest"));
   expect(Number.isFinite(replayCutoff)).toBe(true);
-  expect(replayLatest).toBeLessThanOrEqual(replayCutoff);
-  await page.getByRole("button", { name: "Replay previous bar", exact: true }).click();
-  await page.getByRole("button", { name: "Replay next bar", exact: true }).click();
-  await page.getByRole("button", { name: "Exit replay", exact: true }).click();
+  await expect.poll(async () => Number(await status.getAttribute("data-comparison-visible-latest"))).toBeLessThanOrEqual(replayCutoff);
+  await tapStudioControl(page, page.getByRole("button", { name: "Replay previous bar", exact: true }));
+  await tapStudioControl(page, page.getByRole("button", { name: "Replay next bar", exact: true }));
+  await tapStudioControl(page, page.getByRole("button", { name: "Exit replay", exact: true }));
   await expect.poll(async () => Number(await status.getAttribute("data-comparison-visible-latest"))).toBeGreaterThanOrEqual(recoveredLatest);
 
   await page.getByRole("button", { name: "Save", exact: true }).click();
   await page.reload();
   await expect(page.getByRole("button", { name: "Comparison mode", exact: true })).toHaveText("Exit comparison");
-  await page.getByRole("button", { name: "Comparison mode", exact: true }).click();
+  await tapStudioControl(page, page.getByRole("button", { name: "Comparison mode", exact: true }));
   await expect(page.getByRole("button", { name: "Comparison mode", exact: true })).toHaveText("Compare assets");
   expect(errors).toEqual([]);
 });
@@ -499,7 +499,7 @@ test("Studio top actions stay within representative viewport widths", async ({ p
 
 test("Studio management actions use accessible dialogs instead of browser blocking prompts", async ({ page }) => {
   await page.goto("/");
-  await page.getByRole("button", { name: "Rename watchlist", exact: true }).click();
+  await tapStudioControl(page, page.getByRole("button", { name: "Rename watchlist", exact: true }));
   const renameDialog = page.getByRole("dialog", { name: "Rename watchlist" });
   await expect(renameDialog).toBeVisible();
   await renameDialog.getByLabel("Dialog value").fill("Analysis symbols");
@@ -640,7 +640,7 @@ test("multi-panel Studio keeps drawing property edits chart-local across panel s
   await test.step("draw and style on chart-1 before enabling the second panel", async () => {
     await expect(objectTree).toHaveAttribute("data-object-tree-panel-id", "chart-1");
     await page.evaluate(() => window.scrollTo(0, 0));
-    await page.getByRole("button", { name: "Trend", exact: true }).click();
+    await tapStudioControl(page, page.getByRole("button", { name: "Trend", exact: true }));
     await placeVisibleChartPoint(page, 0.35, 0.24);
     await placeVisibleChartPoint(page, 0.65, 0.32);
     await expect(page.getByText("Drawings (1)", { exact: true })).toBeVisible();
@@ -648,7 +648,7 @@ test("multi-panel Studio keeps drawing property edits chart-local across panel s
     await expect(properties).toHaveAttribute("data-drawing-properties-ready", "true");
     await properties.getByLabel("Drawing color").fill("#ef4444");
     await properties.getByLabel("Drawing line width").fill("5");
-    await properties.getByLabel("Drawing locked").check();
+    await tapStudioControl(page, properties.getByLabel("Drawing locked"));
     await expect(page.getByText(/Updated drawing-1 on chart-1/)).toBeVisible();
     await expect(objectTree.locator('[data-drawing-id="drawing-1"]')).toHaveAttribute("data-drawing-locked", "true");
   });
@@ -660,16 +660,16 @@ test("multi-panel Studio keeps drawing property edits chart-local across panel s
     await expect(objectTree).toHaveAttribute("data-object-tree-panel-id", "chart-2");
     await expect(properties).toHaveAttribute("data-drawing-properties-ready", "false");
     // Mobile-style single-panel visibility still keeps chart-2 as the active/draw target.
-    await page.getByRole("button", { name: "Activate chart-2", exact: true }).click();
+    await tapStudioControl(page, page.getByRole("button", { name: "Activate chart-2", exact: true }));
     await page.evaluate(() => window.scrollTo(0, 0));
-    await page.getByRole("button", { name: "Horizontal", exact: true }).click();
+    await tapStudioControl(page, page.getByRole("button", { name: "Horizontal", exact: true }));
     await placeVisibleChartPoint(page, 0.4, 0.3, 'section[aria-label="OpenKline multi-chart workspace"] [data-panel-id="chart-2"] canvas');
     await expect(page.getByText("Drawings (1)", { exact: true })).toBeVisible();
     await expect(properties).toHaveAttribute("data-drawing-owner-panel", "chart-2");
     await expect(properties).toHaveAttribute("data-selected-drawing-id", "drawing-1");
     await properties.getByLabel("Drawing color").fill("#22c55e");
     await properties.getByLabel("Drawing line width").fill("3");
-    await properties.getByLabel("Drawing visible").uncheck();
+    await tapStudioControl(page, properties.getByLabel("Drawing visible"));
     await expect(page.getByText(/Updated drawing-1 on chart-2/)).toBeVisible();
     await expect(objectTree.locator('[data-drawing-id="drawing-1"]')).toHaveAttribute("data-drawing-visible", "false");
   });
@@ -677,7 +677,7 @@ test("multi-panel Studio keeps drawing property edits chart-local across panel s
   await test.step("return to chart-1 and verify isolation", async () => {
     await page.getByLabel("Active chart panel").selectOption("chart-1");
     await expect(objectTree).toHaveAttribute("data-object-tree-panel-id", "chart-1");
-    await objectTree.getByRole("button", { name: "Select drawing-1", exact: true }).click();
+    await tapStudioControl(page, objectTree.getByRole("button", { name: "Select drawing-1", exact: true }));
     await expect(properties).toHaveAttribute("data-drawing-properties-ready", "true");
     await expect(properties.getByLabel("Drawing color")).toHaveValue("#ef4444");
     await expect(properties.getByLabel("Drawing line width")).toHaveValue("5");
@@ -715,7 +715,7 @@ test("multi-panel Studio keeps drawing property edits chart-local across panel s
     await page.getByLabel("Active chart panel").selectOption("chart-1");
     await expect(objectTree).toHaveAttribute("data-object-tree-panel-id", "chart-1");
     await expect(page.getByText("Drawings (1)", { exact: true })).toBeVisible();
-    await objectTree.getByRole("button", { name: "Select drawing-1", exact: true }).click();
+    await tapStudioControl(page, objectTree.getByRole("button", { name: "Select drawing-1", exact: true }));
     await expect(properties.getByLabel("Drawing color")).toHaveValue("#ef4444");
     await expect(properties.getByLabel("Drawing line width")).toHaveValue("5");
     await expect(properties.getByLabel("Drawing locked")).toBeChecked();
@@ -1362,16 +1362,24 @@ test("Studio Professional Drawing Toolbar creates, cancels, dirty-tracks, and re
     await expect(page.getByText("Drawings (1)", { exact: true })).toBeVisible();
 
     await page.getByLabel("Active chart panel").selectOption("chart-2");
-    await page.getByRole("button", { name: "Activate chart-2", exact: true }).click();
+    await tapStudioControl(page, page.getByRole("button", { name: "Activate chart-2", exact: true }));
     await page.evaluate(() => window.scrollTo(0, 0));
-    await toolbar.getByRole("button", { name: "Horizontal", exact: true }).click();
+    await tapStudioControl(page, toolbar.getByRole("button", { name: "Horizontal", exact: true }));
     await placeVisibleChartPoint(page, 0.4, 0.3, 'section[aria-label="OpenKline multi-chart workspace"] [data-panel-id="chart-2"] canvas');
     await expect(page.locator('[data-panel-id="chart-2"]').getByText("1 drawings", { exact: true })).toBeVisible();
     await expect(saveStatus).toHaveAttribute("data-workspace-save-status", "unsaved-changes");
 
     await page.getByLabel("Active chart panel").selectOption("chart-1");
     await expect(page.getByText("Drawings (1)", { exact: true })).toBeVisible();
-    await expect(page.locator('[data-panel-id="chart-2"]').getByText("1 drawings", { exact: true })).toBeVisible();
+    const chartTwoDrawings = page.locator('[data-panel-id="chart-2"]').getByText("1 drawings", { exact: true });
+    if (await page.evaluate(() => window.matchMedia("(max-width: 720px)").matches)) {
+      await expect(chartTwoDrawings).toBeHidden();
+      await page.getByLabel("Active chart panel").selectOption("chart-2");
+      await expect(chartTwoDrawings).toBeVisible();
+      await page.getByLabel("Active chart panel").selectOption("chart-1");
+    } else {
+      await expect(chartTwoDrawings).toBeVisible();
+    }
 
     await page.getByLabel("Workspace", { exact: true }).selectOption(secondaryId);
     const loadGuard = page.getByRole("dialog", { name: "Load another workspace?" });
@@ -1545,10 +1553,14 @@ test("Studio KlineScript compiles, applies via Worker, dirty-tracks, and restore
 
   await test.step("remove applied script marks dirty and replay disables editor", async () => {
     await page.getByLabel("Active chart panel").selectOption(panelAId);
+    await expect(page.locator('[data-studio-active-panel]')).toHaveAttribute("data-studio-active-panel", panelAId);
     const scriptRow = explorer.locator('[data-applied-indicator-kind="klinescript"]').first();
+    await expect(scriptRow).toHaveCount(1);
     const removeId = await scriptRow.getAttribute("data-applied-indicator-id");
     expect(removeId).toBeTruthy();
-    await explorer.getByRole("button", { name: `Remove ${removeId}`, exact: true }).click();
+    const remove = scriptRow.getByRole("button", { name: `Remove ${removeId}`, exact: true });
+    await expect(remove).toBeEnabled();
+    await tapStudioControl(page, remove);
     await expect(page.getByText(new RegExp(`Removed ${removeId}`))).toBeVisible();
     await expect(saveStatus).toHaveAttribute("data-workspace-save-status", "unsaved-changes");
     await expect(page.locator(`[data-panel-id="${panelAId}"]`).getByText("2 indicators", { exact: true })).toBeVisible();
@@ -1972,7 +1984,7 @@ test("Studio advanced Drawing Properties edit fill, text color, and layer order 
 
   await test.step("create overlapping drawings and edit advanced styles on chart-1", async () => {
     await page.evaluate(() => window.scrollTo(0, 0));
-    await page.getByRole("button", { name: "Rectangle", exact: true }).click();
+    await tapStudioControl(page, page.getByRole("button", { name: "Rectangle", exact: true }));
     await placeVisibleChartPoint(page, 0.3, 0.22);
     await placeVisibleChartPoint(page, 0.55, 0.4);
     await expect(page.getByText("Drawings (1)", { exact: true })).toBeVisible();
@@ -1982,11 +1994,11 @@ test("Studio advanced Drawing Properties edit fill, text color, and layer order 
     await properties.getByLabel("Drawing fill color").fill("#ef4444");
     await expect(page.getByText(/Updated drawing-1 on chart-1/)).toBeVisible();
 
-    await page.getByRole("button", { name: "Trend", exact: true }).click();
+    await tapStudioControl(page, page.getByRole("button", { name: "Trend", exact: true }));
     await placeVisibleChartPoint(page, 0.32, 0.26);
     await placeVisibleChartPoint(page, 0.7, 0.36);
     await expect(page.getByText("Drawings (2)", { exact: true })).toBeVisible();
-    await objectTree.getByRole("button", { name: "Select drawing-1", exact: true }).click();
+    await tapStudioControl(page, objectTree.getByRole("button", { name: "Select drawing-1", exact: true }));
     await expect(properties).toHaveAttribute("data-selected-drawing-id", "drawing-1");
     const zBefore = await properties.getAttribute("data-drawing-z-index");
     await properties.getByRole("button", { name: "Bring drawing to front", exact: true }).click();
@@ -2000,9 +2012,9 @@ test("Studio advanced Drawing Properties edit fill, text color, and layer order 
     await page.getByLabel("Chart layout").selectOption("two-horizontal");
     await expect(page.locator("[data-panel-id]")).toHaveCount(2);
     await page.getByLabel("Active chart panel").selectOption("chart-2");
-    await page.getByRole("button", { name: "Activate chart-2", exact: true }).click();
+    await tapStudioControl(page, page.getByRole("button", { name: "Activate chart-2", exact: true }));
     await page.evaluate(() => window.scrollTo(0, 0));
-    await page.getByRole("button", { name: "Text", exact: true }).click();
+    await tapStudioControl(page, page.getByRole("button", { name: "Text", exact: true }));
     await placeVisibleChartPoint(page, 0.45, 0.3, 'section[aria-label="OpenKline multi-chart workspace"] [data-panel-id="chart-2"] canvas');
     await expect(page.getByText("Drawings (1)", { exact: true })).toBeVisible();
     await expect(properties).toHaveAttribute("data-drawing-type", "text");
@@ -2014,7 +2026,7 @@ test("Studio advanced Drawing Properties edit fill, text color, and layer order 
 
   await test.step("return to chart-1 and verify fill/layer persisted locally", async () => {
     await page.getByLabel("Active chart panel").selectOption("chart-1");
-    await objectTree.getByRole("button", { name: "Select drawing-1", exact: true }).click();
+    await tapStudioControl(page, objectTree.getByRole("button", { name: "Select drawing-1", exact: true }));
     await expect(properties).toHaveAttribute("data-drawing-type", "rectangle");
     await expect(properties.getByLabel("Drawing fill color")).toHaveValue("#ef4444");
     await expect(properties.getByLabel("Drawing text color")).toHaveCount(0);

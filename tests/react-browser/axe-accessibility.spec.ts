@@ -1,5 +1,5 @@
 import AxeBuilder from "@axe-core/playwright";
-import { expect, placeVisibleChartPoint, studioChartCanvas, test } from "./studio-test.js";
+import { expect, placeVisibleChartPoint, studioChartCanvas, tapStudioControl, test } from "./studio-test.js";
 
 // Keep axe audits serial: Studio DOM mutations from parallel workers can race
 // with accessibility tree snapshots on the shared production server.
@@ -26,17 +26,17 @@ test("Studio home has no serious axe-core WCAG 2.2 AA violations in the initial 
 test("Studio dialog and Object Tree state changes remain free of serious axe violations", async ({ page }) => {
   await page.goto("/");
   await page.evaluate(() => window.scrollTo(0, 0));
-  await page.getByRole("button", { name: "Trend", exact: true }).click();
+  await tapStudioControl(page, page.getByRole("button", { name: "Trend", exact: true }));
   await placeVisibleChartPoint(page, 0.35, 0.3);
   await placeVisibleChartPoint(page, 0.7, 0.45);
   const objectTree = page.getByRole("complementary", { name: "Object tree" });
   await expect(objectTree).toHaveAttribute("data-object-tree-ready", "true");
-  await objectTree.getByRole("button", { name: "Hide drawing-1", exact: true }).click();
+  await tapStudioControl(page, objectTree.getByRole("button", { name: "Hide drawing-1", exact: true }));
   await expect(objectTree.locator('[data-drawing-id="drawing-1"]')).toHaveAttribute("data-drawing-visible", "false");
 
   const rename = page.getByRole("button", { name: "Rename watchlist", exact: true });
   await expect(rename).toBeVisible();
-  await rename.click();
+  await tapStudioControl(page, rename);
   const dialog = page.getByRole("dialog", { name: "Rename watchlist" });
   await expect(dialog).toBeVisible();
 
@@ -48,19 +48,19 @@ test("Studio dialog and Object Tree state changes remain free of serious axe vio
 
   const serious = results.violations.filter((item) => item.impact === "serious" || item.impact === "critical");
   expect(serious, JSON.stringify(serious, null, 2)).toEqual([]);
-  await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
+  await tapStudioControl(page, dialog.getByRole("button", { name: "Cancel", exact: true }));
   await expect(dialog).toBeHidden();
 });
 
 test("Studio Object Tree lock/unlock cycle stays free of serious axe WCAG 2.2 AA violations", async ({ page }) => {
   await page.goto("/");
   await page.evaluate(() => window.scrollTo(0, 0));
-  await page.getByRole("button", { name: "Trend", exact: true }).click();
+  await tapStudioControl(page, page.getByRole("button", { name: "Trend", exact: true }));
   await placeVisibleChartPoint(page, 0.32, 0.28);
   await placeVisibleChartPoint(page, 0.68, 0.48);
   const objectTree = page.getByRole("complementary", { name: "Object tree" });
   await expect(objectTree).toHaveAttribute("data-object-tree-ready", "true");
-  await objectTree.getByRole("button", { name: "Lock drawing-1", exact: true }).click();
+  await tapStudioControl(page, objectTree.getByRole("button", { name: "Lock drawing-1", exact: true }));
   await expect(objectTree.locator('[data-drawing-id="drawing-1"]')).toHaveAttribute("data-drawing-locked", "true");
 
   const results = await new AxeBuilder({ page })

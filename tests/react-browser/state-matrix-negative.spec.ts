@@ -1,4 +1,4 @@
-import { expect, placeVisibleChartPoint, studioChartCanvas, test } from "./studio-test.js";
+import { expect, placeVisibleChartPoint, studioChartCanvas, tapStudioControl, test } from "./studio-test.js";
 import { contrastPageHelpers } from "./contrast-utils.js";
 
 test.describe.configure({ mode: "serial" });
@@ -7,7 +7,7 @@ test("Rename watchlist empty submission keeps dialog open with aria-invalid and 
   await page.goto("/");
   const trigger = page.getByRole("button", { name: "Rename watchlist", exact: true });
   await expect(trigger).toBeVisible();
-  await trigger.click();
+  await tapStudioControl(page, trigger);
   const dialog = page.getByRole("dialog", { name: "Rename watchlist" });
   await expect(dialog).toBeVisible();
   const value = dialog.getByLabel("Dialog value");
@@ -44,10 +44,10 @@ test("Dialog cancel restores focus and leaves Object Tree semantics intact", asy
   await expect(objectTree).toHaveAttribute("data-object-tree-ready", "true");
 
   const trigger = page.getByRole("button", { name: "Rename watchlist", exact: true });
-  await trigger.click();
+  await tapStudioControl(page, trigger);
   const dialog = page.getByRole("dialog", { name: "Rename watchlist" });
   await expect(dialog).toBeVisible();
-  await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
+  await tapStudioControl(page, dialog.getByRole("button", { name: "Cancel", exact: true }));
   await expect(dialog).toBeHidden();
   await expect(trigger).toBeFocused();
   await expect(objectTree.locator('[data-drawing-id="drawing-1"]')).toHaveAttribute("data-drawing-visible", "true");

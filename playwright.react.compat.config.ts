@@ -1,4 +1,14 @@
+import { existsSync } from "node:fs";
 import { defineConfig, devices } from "@playwright/test";
+
+const chromiumExecutablePath =
+  process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH ??
+  (existsSync("/usr/bin/chromium") ? "/usr/bin/chromium" : undefined);
+
+const chromiumLaunchOptions = {
+  ...(chromiumExecutablePath ? { executablePath: chromiumExecutablePath } : {}),
+  args: ["--no-sandbox", "--disable-dev-shm-usage", "--disable-gpu"],
+};
 
 /**
  * Studio cross-browser compatibility lane.
@@ -25,10 +35,7 @@ export default defineConfig({
       name: "studio-chromium",
       use: {
         browserName: "chromium",
-        launchOptions: {
-          executablePath: "/usr/bin/chromium",
-          args: ["--no-sandbox", "--disable-dev-shm-usage", "--disable-gpu"],
-        },
+        launchOptions: chromiumLaunchOptions,
       },
     },
     {
@@ -44,10 +51,7 @@ export default defineConfig({
       use: {
         ...devices["Pixel 7"],
         browserName: "chromium",
-        launchOptions: {
-          executablePath: "/usr/bin/chromium",
-          args: ["--no-sandbox", "--disable-dev-shm-usage", "--disable-gpu"],
-        },
+        launchOptions: chromiumLaunchOptions,
       },
     },
     {

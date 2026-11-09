@@ -1,4 +1,4 @@
-import { expect, placeVisibleChartPoint, test } from "./studio-test.js";
+import { expect, placeVisibleChartPoint, tapStudioControl, test } from "./studio-test.js";
 import { contrastPageHelpers } from "./contrast-utils.js";
 
 /**
@@ -166,7 +166,7 @@ test("dense Object Tree selected/locked and settings chrome keep AA text contras
   await placeVisibleChartPoint(page, 0.65, 0.5);
   const objectTree = page.getByRole("complementary", { name: "Object tree" });
   await expect(objectTree).toHaveAttribute("data-object-tree-ready", "true");
-  await objectTree.getByRole("button", { name: "Lock drawing-1", exact: true }).click();
+  await tapStudioControl(page, objectTree.getByRole("button", { name: "Lock drawing-1", exact: true }));
   await expect(objectTree.locator('[data-drawing-id="drawing-1"]')).toHaveAttribute("data-drawing-locked", "true");
 
   const drawingName = objectTree.getByRole("button", { name: "Select drawing-1", exact: true });

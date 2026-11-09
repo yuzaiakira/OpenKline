@@ -1,4 +1,4 @@
-import { expect, test } from "./studio-test.js";
+import { expect, tapStudioControl, test } from "./studio-test.js";
 
 test("Studio runs a deterministic multi-instrument portfolio backtest and persists its bounded configuration", async ({ page }) => {
   const errors: string[] = [];
@@ -24,8 +24,8 @@ test("Studio runs a deterministic multi-instrument portfolio backtest and persis
   await expect(panel).toBeVisible();
   await expect(panel.locator('input[aria-label="Portfolio instrument BTC-USD"]')).toBeChecked();
   await expect(panel.locator('input[aria-label="Portfolio instrument ETH-USD"]')).toBeChecked();
-  await panel.locator('input[aria-label="Portfolio instrument AAPL"]').uncheck();
-  await panel.locator('input[aria-label="Portfolio instrument AAPL"]').check();
+  await tapStudioControl(page, panel.locator('input[aria-label="Portfolio instrument AAPL"]'));
+  await tapStudioControl(page, panel.locator('input[aria-label="Portfolio instrument AAPL"]'));
   await panel.getByLabel("Portfolio strategy BTC-USD").selectOption("EMA_TREND");
   await panel.getByLabel("Portfolio initial capital").fill("120000");
   await panel.getByLabel("Portfolio max gross exposure").fill("5000");

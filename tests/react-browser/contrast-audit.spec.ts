@@ -1,4 +1,4 @@
-import { expect, placeVisibleChartPoint, studioChartCanvas, test } from "./studio-test.js";
+import { expect, placeVisibleChartPoint, studioChartCanvas, tapStudioControl, test } from "./studio-test.js";
 import { contrastPageHelpers } from "./contrast-utils.js";
 
 test.describe.configure({ mode: "serial" });
@@ -66,7 +66,7 @@ test("Studio focus outline and control borders meet WCAG 1.4.11 non-text contras
 
 test("Studio KlineScript line numbers meet WCAG 1.4.3 after contrast hardening", async ({ page }) => {
   await page.goto("/");
-  await page.getByRole("button", { name: "KlineScript", exact: true }).click();
+  await tapStudioControl(page, page.getByRole("button", { name: "KlineScript", exact: true }));
   const editor = page.getByRole("region", { name: "KlineScript editor" });
   await expect(editor).toBeVisible();
   const lineNumbers = editor.locator("[class*='lineNumbers']").first();
@@ -92,10 +92,10 @@ test("Object Tree selected/locked state remains non-color-only and focusable", a
   await placeVisibleChartPoint(page, 0.7, 0.45);
   const objectTree = page.getByRole("complementary", { name: "Object tree" });
   await expect(objectTree).toHaveAttribute("data-object-tree-ready", "true");
-  await objectTree.getByRole("button", { name: "Lock drawing-1", exact: true }).click();
+  await tapStudioControl(page, objectTree.getByRole("button", { name: "Lock drawing-1", exact: true }));
   await expect(objectTree.locator('[data-drawing-id="drawing-1"]')).toHaveAttribute("data-drawing-locked", "true");
   await expect(objectTree.getByRole("button", { name: "Unlock drawing-1", exact: true })).toBeVisible();
-  await objectTree.getByRole("button", { name: "Hide drawing-1", exact: true }).click();
+  await tapStudioControl(page, objectTree.getByRole("button", { name: "Hide drawing-1", exact: true }));
   await expect(objectTree.getByRole("button", { name: "Show drawing-1", exact: true })).toBeVisible();
   await expect(studioChartCanvas(page)).toHaveCount(1);
 });

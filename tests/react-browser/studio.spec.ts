@@ -1,4 +1,4 @@
-import { expect, placeVisibleChartPoint, studioChartCanvas, STUDIO_CHART_CANVAS_SELECTOR, test, type Page } from "./studio-test.js";
+import { expect, placeVisibleChartPoint, studioChartCanvas, STUDIO_CHART_CANVAS_SELECTOR, tapStudioControl, test, type Page } from "./studio-test.js";
 
 /**
  * Exercise the product's touch fallback without relying on WebKit's optional
@@ -67,7 +67,7 @@ test("Studio preserves chart type, price scale, indicator, and drawing state thr
   // Keep pointer coordinates in the chart viewport after the sidebar select
   // has scrolled the compact Studio layout.
   await page.evaluate(() => window.scrollTo(0, 0));
-  await page.getByRole("button", { name: "Trend", exact: true }).click();
+  await tapStudioControl(page, page.getByRole("button", { name: "Trend", exact: true }));
   await placeVisibleChartPoint(page, 0.35, 0.24);
   await placeVisibleChartPoint(page, 0.65, 0.32);
   await expect(page.getByText("Drawings (1)", { exact: true })).toBeVisible();
@@ -75,13 +75,13 @@ test("Studio preserves chart type, price scale, indicator, and drawing state thr
   await expect(objectTree).toHaveAttribute("data-object-tree-ready", "true");
   const drawingRow = objectTree.locator('[data-drawing-id="drawing-1"]');
   await expect(drawingRow).toHaveAttribute("data-drawing-visible", "true");
-  await objectTree.getByRole("button", { name: "Lock drawing-1", exact: true }).click();
+  await tapStudioControl(page, objectTree.getByRole("button", { name: "Lock drawing-1", exact: true }));
   await expect(drawingRow).toHaveAttribute("data-drawing-locked", "true");
   await expect(objectTree.getByRole("button", { name: "Unlock drawing-1", exact: true })).toBeVisible();
-  await objectTree.getByRole("button", { name: "Hide drawing-1", exact: true }).click();
+  await tapStudioControl(page, objectTree.getByRole("button", { name: "Hide drawing-1", exact: true }));
   await expect(drawingRow).toHaveAttribute("data-drawing-visible", "false");
   await expect(objectTree.getByRole("button", { name: "Show drawing-1", exact: true })).toBeVisible();
-  await objectTree.getByRole("button", { name: "Show drawing-1", exact: true }).click();
+  await tapStudioControl(page, objectTree.getByRole("button", { name: "Show drawing-1", exact: true }));
   await expect(drawingRow).toHaveAttribute("data-drawing-visible", "true");
   await page.getByRole("button", { name: "Save", exact: true }).click();
   const anchorsBeforeLinear = await page.evaluate(() => {
@@ -141,7 +141,7 @@ test("Studio remains operable at a touch-sized viewport", async ({ page }) => {
   await expect(page.getByRole("button", { name: "OHLC", exact: true })).toHaveAttribute("aria-pressed", "true");
   await page.getByLabel("Price scale").selectOption("percentage");
   await expect(page.getByLabel("Price scale")).toHaveValue("percentage");
-  await page.getByRole("button", { name: "Enter replay", exact: true }).click();
+  await tapStudioControl(page, page.getByRole("button", { name: "Enter replay", exact: true }));
   await expect(page.getByText("Replay: ready", { exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Replay next bar", exact: true }).click();
   await expect(page.getByText("Replay: paused", { exact: true })).toBeVisible();
@@ -154,7 +154,7 @@ test("Studio accepts drawing anchors from touch events without pointer compatibi
   await page.goto("/");
   await expect(studioChartCanvas(page)).toHaveCount(1);
   await expect.poll(() => page.evaluate((selector) => document.querySelector<HTMLCanvasElement>(selector)?.height ?? 0, STUDIO_CHART_CANVAS_SELECTOR)).toBeGreaterThan(200);
-  await page.getByRole("button", { name: "Trend", exact: true }).click();
+  await tapStudioControl(page, page.getByRole("button", { name: "Trend", exact: true }));
   await expect(page.getByText(/Trend is active on chart-1/)).toBeVisible();
   const canvas = studioChartCanvas(page);
   await canvas.scrollIntoViewIfNeeded();
@@ -188,7 +188,7 @@ test("Studio exposes deterministic replay playback controls and restores the wor
     await placeVisibleChartPoint(page, 0.65, 0.32);
   });
   await expect(page.getByText("Drawings (1)", { exact: true })).toBeVisible();
-  await page.getByRole("button", { name: "Enter replay", exact: true }).click();
+  await tapStudioControl(page, page.getByRole("button", { name: "Enter replay", exact: true }));
   await expect(page.getByText("Replay: ready", { exact: true })).toBeVisible();
   await expect(page.getByLabel("Replay position")).toBeEnabled();
   await expect(page.getByText(/85 \/ 240/)).toBeVisible();
@@ -270,7 +270,7 @@ test("Studio provides KlineScript templates, diagnostics, autocomplete, local sa
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
   await page.goto("/");
-  await page.getByRole("button", { name: "KlineScript", exact: true }).click();
+  await tapStudioControl(page, page.getByRole("button", { name: "KlineScript", exact: true }));
   await expect(page.getByRole("region", { name: "KlineScript editor" })).toBeVisible();
   const source = page.getByLabel("KlineScript source");
   await expect(source).toHaveValue(/Studio EMA/);
@@ -316,9 +316,9 @@ test("Studio contextual drawing properties edit color, width, visibility, and lo
   await properties.getByLabel("Drawing color").fill("#ef4444");
   await expect(page.getByText(/Updated drawing-1 on chart-1/)).toBeVisible();
   await properties.getByLabel("Drawing line width").fill("5");
-  await properties.getByLabel("Drawing locked").check();
+  await tapStudioControl(page, properties.getByLabel("Drawing locked"));
   await expect(drawingRow).toHaveAttribute("data-drawing-locked", "true");
-  await properties.getByLabel("Drawing visible").uncheck();
+  await tapStudioControl(page, properties.getByLabel("Drawing visible"));
   await expect(drawingRow).toHaveAttribute("data-drawing-visible", "false");
 
   await page.getByRole("button", { name: "Save", exact: true }).click();
