@@ -1063,14 +1063,22 @@ export default function MultiChartStudioClient() {
     });
   };
 
-  useEffect(() => {
+  // Restore focus in layout phase so Mobile Safari does not paint the closed
+  // dialog with focus on the document body. A frame-level retry covers the
+  // native touch-to-keyboard transition without relying on a fixed delay.
+  useLayoutEffect(() => {
     if (dialog !== null) return undefined;
     if (!dialogWasOpenRef.current) return undefined;
     dialogWasOpenRef.current = false;
     const trigger = dialogTriggerRef.current;
     dialogTriggerRef.current = null;
-    if (trigger !== null && document.contains(trigger)) trigger.focus();
-    return undefined;
+    if (trigger === null || !document.contains(trigger)) return undefined;
+    trigger.focus();
+    if (document.activeElement === trigger) return undefined;
+    const retry = window.requestAnimationFrame(() => {
+      if (document.contains(trigger) && document.activeElement !== trigger) trigger.focus();
+    });
+    return () => window.cancelAnimationFrame(retry);
   }, [dialog]);
 
   // useLayoutEffect so initial focus lands before Playwright's focus assertion on WebKit/Safari.
