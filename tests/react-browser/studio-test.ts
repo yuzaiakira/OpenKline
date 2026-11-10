@@ -62,7 +62,6 @@ export function studioChartCanvas(page: Page): Locator {
  * scroll position. A touchscreen tap is the supported mobile interaction.
  */
 export async function tapStudioControl(page: Page, locator: Locator): Promise<void> {
-  await locator.scrollIntoViewIfNeeded();
   if (base.info().project.name !== "studio-mobile-safari") {
     await locator.click();
     return;
@@ -80,7 +79,6 @@ export async function fillStudioControl(page: Page, locator: Locator, value: str
     await locator.fill(value);
     return;
   }
-  await locator.scrollIntoViewIfNeeded();
   await locator.tap();
   await locator.press("ControlOrMeta+A");
   await locator.pressSequentially(value);
@@ -108,7 +106,6 @@ export async function selectStudioControl(page: Page, locator: Locator, value: s
     await locator.selectOption(value);
     return;
   }
-  await locator.scrollIntoViewIfNeeded();
   await locator.tap();
   await locator.selectOption(value);
   if (await locator.inputValue() !== value) {
