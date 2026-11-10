@@ -1095,10 +1095,11 @@ export default function MultiChartStudioClient() {
     fallback.focus();
     let attempts = 0;
     let retry = 0;
+    const maxFocusRetries = 24;
     const restoreOnFrame = (): void => {
       const current = resolveTrigger();
       if (current !== null && document.activeElement !== current) current.focus();
-      if (current !== null && document.activeElement !== current && attempts < 4) {
+      if (current !== null && document.activeElement !== current && attempts < maxFocusRetries) {
         attempts += 1;
         retry = window.requestAnimationFrame(restoreOnFrame);
       }
