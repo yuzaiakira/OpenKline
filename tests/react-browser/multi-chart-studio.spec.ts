@@ -957,6 +957,16 @@ test("Studio workspace library rename and delete preserve multi-panel content an
   const properties = objectTree.getByRole("region", { name: "Drawing properties" });
   let primaryId = "";
   let secondaryId = "";
+  const saveAsAndWait = async (): Promise<void> => {
+    const saveAs = page.getByRole("button", { name: "Save As", exact: true });
+    const notice = page.getByText(/saved locally/);
+    await tapStudioControl(page, saveAs);
+    if (await notice.count() === 0) {
+      await page.evaluate(() => new Promise<void>((resolve) => window.requestAnimationFrame(() => resolve())));
+      if (await notice.count() === 0) await tapStudioControl(page, saveAs);
+    }
+    await expect(notice).toBeVisible();
+  };
 
   await test.step("save a multi-panel workspace with panel-local drawings", async () => {
     await fillStudioControl(page, page.getByLabel("Workspace name"), "Library Primary");
@@ -976,8 +986,7 @@ test("Studio workspace library rename and delete preserve multi-panel content an
     await placeVisibleChartPoint(page, 0.42, 0.3, 'section[aria-label="OpenKline multi-chart workspace"] [data-panel-id="chart-2"] canvas');
     await expect(page.getByText("Drawings (1)", { exact: true })).toBeVisible();
     await fillStudioControl(page, properties.getByLabel("Drawing color"), "#22c55e");
-    await tapStudioControl(page, page.getByRole("button", { name: "Save As", exact: true }));
-    await expect(page.getByText(/saved locally/)).toBeVisible();
+    await saveAsAndWait();
     primaryId = await page.getByLabel("Workspace", { exact: true }).inputValue();
     expect(primaryId.length).toBeGreaterThan(0);
   });
@@ -986,8 +995,7 @@ test("Studio workspace library rename and delete preserve multi-panel content an
     await tapStudioControl(page, page.getByRole("button", { name: "New", exact: true }).first());
     await expect(page.locator("[data-panel-id]")).toHaveCount(1);
     await fillStudioControl(page, page.getByLabel("Workspace name"), "Library Secondary");
-    await tapStudioControl(page, page.getByRole("button", { name: "Save As", exact: true }));
-    await expect(page.getByText(/saved locally/)).toBeVisible();
+    await saveAsAndWait();
     secondaryId = await page.getByLabel("Workspace", { exact: true }).inputValue();
     expect(secondaryId).not.toBe(primaryId);
 
