@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, tapStudioControl, test } from "./studio-test.js";
 
 test("Studio Market Replay Lab exposes causal controls and bounded research panels", async ({ page }) => {
   const errors: string[] = [];
@@ -15,17 +15,17 @@ test("Studio Market Replay Lab exposes causal controls and bounded research pane
   await expect(lab).toHaveAttribute("data-replay-instrument", "BTC-USD");
 
   const initialCursor = await lab.getByText(/Cursor/).textContent();
-  await lab.getByRole("button", { name: "Next event", exact: true }).click();
+  await tapStudioControl(page, lab.getByRole("button", { name: "Next event", exact: true }));
   await expect(lab.getByText(/Cursor/)).not.toHaveText(initialCursor ?? "");
-  await lab.getByRole("button", { name: "Next completed candle", exact: true }).click();
+  await tapStudioControl(page, lab.getByRole("button", { name: "Next completed candle", exact: true }));
   await expect(lab.locator("[data-replay-state]")).toHaveAttribute("data-replay-state", /paused|completed/);
   await lab.getByLabel("Replay instrument").selectOption("ETH-USD");
   await expect(lab).toHaveAttribute("data-replay-instrument", "ETH-USD");
-  await lab.getByRole("button", { name: "Next event", exact: true }).click();
+  await tapStudioControl(page, lab.getByRole("button", { name: "Next event", exact: true }));
 
   await lab.getByLabel("Replay clock policy").selectOption("receive-time");
   await expect(lab.getByText(/receive-time/)).toBeVisible();
-  await lab.getByRole("button", { name: "Exit", exact: true }).click();
+  await tapStudioControl(page, lab.getByRole("button", { name: "Exit", exact: true }));
   await expect(lab.locator("[data-replay-state]")).toHaveAttribute("data-replay-state", "idle");
   expect(errors).toEqual([]);
 });
