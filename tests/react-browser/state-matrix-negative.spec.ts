@@ -113,7 +113,7 @@ test("Pressed chart-type control exposes aria-pressed and meets hover/pressed te
 test("Focused dialog content is not obscured by the viewport edge at 360px", async ({ page }) => {
   await page.setViewportSize({ width: 360, height: 720 });
   await page.goto("/");
-  await page.getByRole("button", { name: "Rename watchlist", exact: true }).click();
+  await tapStudioControl(page, page.getByRole("button", { name: "Rename watchlist", exact: true }));
   const value = page.getByRole("dialog", { name: "Rename watchlist" }).getByLabel("Dialog value");
   await expect(value).toBeFocused();
   const geometry = await value.evaluate((element) => {
