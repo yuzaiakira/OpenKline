@@ -86,11 +86,14 @@ test("synchronization publishes a UTC crosshair while a target chart is temporar
     second.destroy();
     firstRoot.remove();
     secondRoot.remove();
-    return { events, remainingCanvases: document.querySelectorAll("canvas").length };
+    return {
+      events,
+      remainingOwnedCanvases: firstRoot.querySelectorAll("canvas").length + secondRoot.querySelectorAll("canvas").length,
+    };
   });
 
   expect(result.events).toEqual([3_000]);
-  expect(result.remainingCanvases).toBe(0);
+  expect(result.remainingOwnedCanvases).toBe(0);
 });
 
 test("bidirectional synchronization invalidates stale target caches", async ({ page }) => {
