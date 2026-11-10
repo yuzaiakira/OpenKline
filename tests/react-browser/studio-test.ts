@@ -62,19 +62,23 @@ export function studioChartCanvas(page: Page): Locator {
  * scroll position. A touchscreen tap is the supported mobile interaction.
  */
 export async function tapStudioControl(page: Page, locator: Locator): Promise<void> {
-  if (base.info().project.name !== "studio-mobile-safari") {
+  const mobileProject = base.info().project.name.includes("mobile");
+  if (!mobileProject) {
     await locator.click();
-    return;
+  } else {
+    await locator.tap();
   }
-  await locator.tap();
   // Drawing-tool buttons expose their activation as aria-pressed. If WebKit
-  // completed the touch sequence without delivering the React click, retry
-  // once after the next layout frame; other toggle controls intentionally keep
-  // their one-tap semantics.
+  // (or a mobile Chromium input session) completed the touch sequence without
+  // delivering the React click, retry once after the next layout frame; other
+  // toggle controls intentionally keep their one-activation semantics.
   const drawingTool = await locator.evaluateAll((elements) => elements[0]?.getAttribute("data-drawing-tool") ?? null);
   if (drawingTool !== null && await locator.getAttribute("aria-pressed") !== "true") {
     await page.evaluate(() => new Promise<void>((resolve) => window.requestAnimationFrame(() => resolve())));
-    if (await locator.getAttribute("aria-pressed") !== "true") await locator.tap();
+    if (await locator.getAttribute("aria-pressed") !== "true") {
+      if (mobileProject) await locator.tap();
+      else await locator.click();
+    }
   }
 }
 
