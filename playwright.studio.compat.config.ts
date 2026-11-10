@@ -8,6 +8,10 @@ import { defineConfig, devices } from "@playwright/test";
 export default defineConfig({
   testDir: "tests/react-browser",
   testIgnore: "**/visual-regression-review.spec.ts",
+  // The Studio compatibility lane intentionally runs Next dev for source-level
+  // diagnostics. Serial workers avoid webpack/HMR navigation races that can
+  // destroy a page execution context while a long mobile workflow is active.
+  workers: 1,
   timeout: 30_000,
   expect: { timeout: 10_000 },
   use: {
