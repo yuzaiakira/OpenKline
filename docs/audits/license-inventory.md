@@ -35,20 +35,24 @@ asserted.
 
 | Source | Entries | Role | Included in root `openkline` tarball |
 | --- | ---: | --- | --- |
-| `package-lock.json` | 12 | Root development/build/test tree | No; root package has no runtime dependencies |
+| `package-lock.json` | 14 | Root development/build/test tree | No; root package has no runtime dependencies |
 | `examples/nextjs-app-router/package-lock.json` | 56 | Example consumer and Next.js production tree | No; example is private and separate |
 | Root `package.json` | 0 production dependencies | Published core package candidate | The package itself is pending license approval |
 | `packages/react/package.json` | Peer dependencies only | Separate React binding candidate | Not packed by root package; publication is not approved |
 
-The root lockfile records SPDX-like metadata for all 12 entries:
+The root lockfile records SPDX-like metadata for all 14 entries:
 
 - Apache-2.0: `@playwright/test`, `playwright`, `playwright-core`,
   `typescript`.
+- MPL-2.0: `@axe-core/playwright`, `axe-core`.
 - MIT: `@types/node`, `@types/react`, `@types/react-dom`, `csstype`, `react`,
   `react-dom`, `scheduler`, `undici-types`.
 
-The generated inventory currently contains 68 entries: 12 root development
-entries, 54 external Next.js example entries, and two local workspace entries.
+The previous Phase 16.5.16 review cited 68 entries. The current lockfiles
+contain 70 entries: 14 root development entries, 54 external Next.js example
+entries, and two local workspace entries. The inventory was regenerated for
+this phase so the two direct accessibility test packages (`@axe-core/playwright`
+and `axe-core`, both MPL-2.0) are recorded with their lockfile provenance.
 The Next.js example lockfile includes MIT, Apache-2.0, BSD-3-Clause, ISC,
 0BSD, CC-BY-4.0, and LGPL-3.0-or-later metadata. The LGPL entries are
 `@img/sharp-libvips-*`; combined metadata also appears for platform-specific

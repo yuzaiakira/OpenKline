@@ -1,14 +1,59 @@
 # OpenKline Project Handoff
 
-**Milestone:** Phase 16.5.16 Public API owner review and Developer Preview scope
+**Milestone:** Phase 16.5.17 Package surface hardening and Developer Preview rehearsal
 **Review date:** 2026-11-10
-**Starting source revision:** `1b7f1f4190e8c0b6574a1230f483f81e9ce804a4`
-**Compatibility-fix commit:** `505847435f0f623ce9bcbe720ad80c7e88b71d4e`
-**Owner-review source revision:** `b8b0981728a5a0da39e23c96e0a1ce4d25197a68`
-**Owner-review dossier:** `docs/reviews/public-api-owner-review-phase-16-5-16.md`
+**Starting source revision:** `5bd78565b981665230de61a53ded5789f0311c07`
+**Engineering hardening commit:** `76b5769c5d10bb2784988179aad88ba7ced94448`
+**Package verification report:** `docs/reports/phase-16-5-17-package-distribution-verification.md`
+**License audit:** `docs/release/developer-preview-license-audit.md`
 **Protected API baseline:** `4af4cc5e6d00bce7cde8a1666a95672947d5aa47`
 **Working branch:** `work`  
-**Release classification:** Developer Preview engineering handoff; Stable 1.0 and public release gates remain open.
+**Release classification:** Developer Preview engineering handoff; package artifacts and local consumers are technically ready, while owner, legal, Studio compatibility, and publication gates remain open.
+
+## Phase 16.5.17 outcome
+
+This increment hardens the package boundary and rehearses real consumer
+installations from the engineering source revision
+`76b5769c5d10bb2784988179aad88ba7ced94448`. The protected inventory remains
+**1,055 exports** (**319 runtime, 736 type**): Core `openkline` has 1,048
+exports (317 runtime, 731 type), and `@openkline/react` retains its seven
+baseline exports. The 101 accidental Studio helper exports identified in the
+previous review (64 runtime, 37 type) now live behind the private Studio entry;
+the root keeps only the 27 historical Studio compatibility names required by
+the protected baseline. Root declarations and the Core tarball contain no
+private Studio helper, Widget, Research Execution, or Studio-entry path.
+
+Core packaging passed with 522 files, 617,989 bytes packed, 3,638,682 bytes
+unpacked, and shasum
+`fd25e5f0bbdd28aaed9102c100c55316d6be42d5`. The React archive passed with five
+files, 6,521 bytes packed, and 29,359 bytes unpacked. Both packages have ESM
+and declaration export maps, `sideEffects: false`, and no runtime dependencies;
+React keeps peers `openkline: ^0.1.0` and `react: >=18`. The four baseline
+Studio compatibility modules remain packable by design; private Studio
+implementation remains excluded.
+
+Node, typecheck, unit/integration, package, distribution, stress, system
+Chromium, React Chromium, and five installed consumer rehearsals passed. The
+official pinned WebKit/Mobile Safari standalone lane passed 97 expected tests
+with 21 conditional skips and no unexpected results. The separate official
+private Studio Mobile Safari lane is **BLOCKED** at 68 expected, 3 skipped, and
+5 unexpected tests. `Chart.setDrawingZIndex` has direct Node and browser
+coverage for ordering, errors, locking, history, workspace, replay, events,
+rendering, and disposal, but its additive public adoption remains
+**OWNER APPROVAL REQUIRED**; the protected baseline was not rewritten.
+
+The current license inventory has 70 entries and validates successfully, but no
+license or NOTICE was activated. The complete evidence matrix is in
+[`docs/reports/phase-16-5-17-package-distribution-verification.md`](reports/phase-16-5-17-package-distribution-verification.md),
+and the legal inventory and decisions are in
+[`docs/release/developer-preview-license-audit.md`](release/developer-preview-license-audit.md).
+The package rehearsal is **TECHNICALLY READY** for engineering review and
+**CONDITIONALLY READY** as a Developer Preview candidate. Publication remains
+**BLOCKED** by the private Studio lane, effective license/notices, branch and
+release synchronization, physical devices, formal accessibility, and visual
+approval; API, licensing, version/channel, and publication decisions are
+**OWNER APPROVAL REQUIRED**. No package, tag, release, merge, or visibility
+change was made.
 
 ## Phase 16.5.16 outcome
 

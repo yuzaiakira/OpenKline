@@ -14,13 +14,18 @@ framework, or internet connection is required by the core package.
 
 ## Current status
 
-The current engineering handoff is Phase 16.5.14 stabilization. Core and React
-verification are passing locally, while private Studio managed-browser,
-protected API-baseline, legal, physical-device, accessibility, and release
-authorization gates remain open. Read the evidence matrix and next actions in
-[docs/PROJECT_HANDOFF.md](docs/PROJECT_HANDOFF.md). Official standalone
-Firefox, Mobile Chrome, WebKit, and Mobile Safari checks were run from the
-pinned Playwright image; system-Chromium results remain diagnostic evidence.
+The current engineering handoff is Phase 16.5.17 package surface hardening and
+Developer Preview rehearsal. Core and React package artifacts, boundary checks,
+and installed Vanilla/TypeScript/React/Next/browser consumers are technically
+ready for review. Private Studio managed-browser, additive API approval, legal,
+physical-device, accessibility, visual-baseline, and release-authorization
+gates remain open. Read the evidence matrix and next actions in
+[docs/PROJECT_HANDOFF.md](docs/PROJECT_HANDOFF.md), the
+[Phase 16.5.17 package report](docs/reports/phase-16-5-17-package-distribution-verification.md),
+and the [Developer Preview license audit](docs/release/developer-preview-license-audit.md).
+The official pinned Playwright WebKit/Mobile Safari standalone lane passed;
+the private Studio Mobile Safari lane remains blocked and system-Chromium
+results remain diagnostic evidence.
 
 The repository currently contains the Phase 1 chart foundation and the
 implemented Phase 2 analysis foundation:

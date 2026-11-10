@@ -1,5 +1,43 @@
 # Roadmap
 
+## Phase 16.5.17 — Package surface hardening and Developer Preview rehearsal
+
+Phase 16.5.17 is **technically ready for package and consumer review;
+publication remains blocked**. The work started at
+`5bd78565b981665230de61a53ded5789f0311c07` and the engineering hardening
+revision is `76b5769c5d10bb2784988179aad88ba7ced94448`. The protected API
+baseline remains `4af4cc5e6d00bce7cde8a1666a95672947d5aa47`.
+
+The deliberate preview surface is Core `openkline` plus the existing
+`@openkline/react` adapter: 1,048 Core exports (317 runtime, 731 type) and 7
+React exports (2 runtime, 5 type), for 1,055 total. The 101 accidental Studio
+helper exports from the previous review (64 runtime, 37 type) are isolated
+behind a private Studio entry and are absent from the root declarations and
+Core tarball. The 27 historical Studio compatibility exports remain because
+they are part of the protected baseline. Widget, Research Execution, and the
+private Studio application are excluded from the archive.
+
+The Core rehearsal produced a 522-file, 617,989-byte tarball and the React
+rehearsal a five-file, 6,521-byte tarball. ESM/declaration maps, workers,
+side-effects metadata, dependency boundaries, package contents, and installed
+Vanilla/TypeScript/React/Next/browser consumers passed. System Chromium was
+used for the host consumer lane because managed Chromium was unavailable; the
+official pinned WebKit/Mobile Safari standalone lane passed 97 expected tests
+with 21 conditional skips. The private Studio Mobile Safari Docker lane remains
+**BLOCKED** with 5 unexpected tests out of 68 expected.
+
+`Chart.setDrawingZIndex` now has focused Node and browser coverage for finite
+and invalid inputs, unknown and locked drawings, order/hit testing,
+undo/redo, workspace/replay, events, rendering, and disposal. Behavior is
+**TECHNICALLY VALIDATED**, but the additive public method remains
+**OWNER APPROVAL REQUIRED** and the baseline was not rewritten. The 70-entry
+license inventory validates, while effective license/NOTICE adoption remains
+blocked; see the [Phase 16.5.17 verification report](reports/phase-16-5-17-package-distribution-verification.md)
+and [Developer Preview license audit](release/developer-preview-license-audit.md).
+
+No publication, tag, release, license activation, merge, or visibility change
+is authorized by this phase.
+
 ## Phase 16.5.16 — Public API owner review and Developer Preview scope
 
 Phase 16.5.16 is **implemented as an owner-review dossier; API approval and

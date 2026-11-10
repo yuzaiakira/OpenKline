@@ -259,34 +259,6 @@
     },
     {
       "package": "openkline",
-      "name": "allocateStudioScriptInstanceId",
-      "kind": "runtime",
-      "module": "./studio/index.js",
-      "signatureHash": "e7b2af18bc84a549d44f8ef03c76fbbe6a9b049f7071803e2d0baa7a31f752fe"
-    },
-    {
-      "package": "openkline",
-      "name": "allocateStudioUserScriptId",
-      "kind": "runtime",
-      "module": "./studio/index.js",
-      "signatureHash": "f9d582c0adcf0a2ecd79aa109085269c330a87c611a56a961345f07e11a1e194"
-    },
-    {
-      "package": "openkline",
-      "name": "allocateStudioWorkspaceId",
-      "kind": "runtime",
-      "module": "./studio/index.js",
-      "signatureHash": "a625eb691664677e74eff0038905c2b59856b12cb3d3a1e46186ec2059e3c3d8"
-    },
-    {
-      "package": "openkline",
-      "name": "allocateStudioWorkspaceImportId",
-      "kind": "runtime",
-      "module": "./studio/index.js",
-      "signatureHash": "2f61da6a86546d9aead713c79e53d9d1c0a7e3def414c6f24367b6da6665fa66"
-    },
-    {
-      "package": "openkline",
       "name": "analyzeParameterSensitivity",
       "kind": "runtime",
       "module": "./optimization/index.js",
@@ -361,41 +333,6 @@
       "kind": "type",
       "module": "./volume-analytics.js",
       "signatureHash": "bafda5a957bd4726e00a6a25e088f62282355ae6f4bd2f29ab82c2c53060b594"
-    },
-    {
-      "package": "openkline",
-      "name": "applyScopedDrawingStyle",
-      "kind": "runtime",
-      "module": "./studio/index.js",
-      "signatureHash": "1979421820c66cd97ecc3d0cc5ab46a03393af48921322c241dafeccbd0cb86a"
-    },
-    {
-      "package": "openkline",
-      "name": "ApplyScopedDrawingStyleArgs",
-      "kind": "type",
-      "module": "./studio/index.js",
-      "signatureHash": "7b204dd79b8e547368839795b3f4256f0a4c4cfd34a5f87070fb7de38117f5e8"
-    },
-    {
-      "package": "openkline",
-      "name": "applyScopedDrawingZIndex",
-      "kind": "runtime",
-      "module": "./studio/index.js",
-      "signatureHash": "baae446e0ea5f80c0fce03dc5be400ba228566a5ca2cb9181cbdda6fff4ff4a8"
-    },
-    {
-      "package": "openkline",
-      "name": "ApplyScopedDrawingZIndexArgs",
-      "kind": "type",
-      "module": "./studio/index.js",
-      "signatureHash": "7783f139f95e1aa35fb27dcac8862c3ee880f1d9473809fb08f6789eb7656278"
-    },
-    {
-      "package": "openkline",
-      "name": "applyStudioKlineScriptIndicator",
-      "kind": "runtime",
-      "module": "./studio/index.js",
-      "signatureHash": "379e1ffd49b39fdb50079200739753e0df8d816f8c921c9034ce771432475a2c"
     },
     {
       "package": "openkline",
@@ -707,41 +644,6 @@
     },
     {
       "package": "openkline",
-      "name": "buildStudioAppliedScriptInspector",
-      "kind": "runtime",
-      "module": "./studio/index.js",
-      "signatureHash": "6d821095d8d450c78b456fad0b5eb54e1912a1326e112cb7878fa1e9a0fca93b"
-    },
-    {
-      "package": "openkline",
-      "name": "buildStudioDrawingToolbarCatalog",
-      "kind": "runtime",
-      "module": "./studio/index.js",
-      "signatureHash": "0cc6596d4b5b3df691853f2caf80a44c748a60b956cdff395ed18512465162f2"
-    },
-    {
-      "package": "openkline",
-      "name": "buildStudioIndicatorCatalog",
-      "kind": "runtime",
-      "module": "./studio/index.js",
-      "signatureHash": "0c32f39686fb36a6e7f5c73a5dc1f3f7b81ad11835f3b567075e0c5f70838fcf"
-    },
-    {
-      "package": "openkline",
-      "name": "buildStudioMobilePanelSummaries",
-      "kind": "runtime",
-      "module": "./studio/index.js",
-      "signatureHash": "b5ada80e82bee0d36bbc3e7b65cdd90ea1a26f66b3c7c446ab4c6d3566c8c5f4"
-    },
-    {
-      "package": "openkline",
-      "name": "buildStudioUserScriptCatalog",
-      "kind": "runtime",
-      "module": "./studio/index.js",
-      "signatureHash": "cd248d095ced3eb5576e96a0d1c3d5fb4628a23f411e374d3a22814349459785"
-    },
-    {
-      "package": "openkline",
       "name": "builtInDrawingTools",
       "kind": "runtime",
       "module": "./drawings/index.js",
@@ -844,13 +746,6 @@
       "kind": "runtime",
       "module": "./order-flow.js",
       "signatureHash": "d4f8687cf6b51fed89955ca78e994d9491f702bf38d311ca4876243d44c39e1f"
-    },
-    {
-      "package": "openkline",
-      "name": "cancelStudioInteractiveDrawing",
-      "kind": "runtime",
-      "module": "./studio/index.js",
-      "signatureHash": "5ac2efbeea332fbfcdcc7a6c7adba1675097c986e1e966dbc9efb1b40550d570"
     },
     {
       "package": "openkline",
@@ -1068,20 +963,6 @@
       "kind": "type",
       "module": "./types.js",
       "signatureHash": "8ab30cf737045d37c70543ae0c0f75fa32427f501afa84a120c1efa19b4099cd"
-    },
-    {
-      "package": "openkline",
-      "name": "clearScopedDrawingSelection",
-      "kind": "runtime",
-      "module": "./studio/index.js",
-      "signatureHash": "12e7436af74b9e3377063d409be251abf631382e24a43ef18e055582589fffcc"
-    },
-    {
-      "package": "openkline",
-      "name": "ClearScopedDrawingSelectionArgs",
-      "kind": "type",
-      "module": "./studio/index.js",
-      "signatureHash": "0e36ca25cc2936942fd6a57276b8d3cfc9928ca0aec9f00e176e273f24262c0e"
     },
     {
       "package": "openkline",
@@ -1348,13 +1229,6 @@
       "kind": "runtime",
       "module": "./klinescript/index.js",
       "signatureHash": "030f8875f6a5070d731b02c4077d6744ed416e2dd2fd7c982aa7ba54dfc13adb"
-    },
-    {
-      "package": "openkline",
-      "name": "compileStudioKlineScript",
-      "kind": "runtime",
-      "module": "./studio/index.js",
-      "signatureHash": "e56fb5da0158b128565a8cbe9ffc07de2005c1120887302b4328951a0f661d47"
     },
     {
       "package": "openkline",
@@ -1687,13 +1561,6 @@
     },
     {
       "package": "openkline",
-      "name": "createStudioWorkspaceBaseline",
-      "kind": "runtime",
-      "module": "./studio/index.js",
-      "signatureHash": "0968bc689ac6cd37a0f54cf36647443f6c01cd3dc3380f0a2ad747f6866fd3b7"
-    },
-    {
-      "package": "openkline",
       "name": "createUniverseFromWatchlist",
       "kind": "runtime",
       "module": "./screener/index.js",
@@ -1820,45 +1687,10 @@
     },
     {
       "package": "openkline",
-      "name": "deleteStudioWorkspaceRecord",
-      "kind": "runtime",
-      "module": "./studio/index.js",
-      "signatureHash": "2bf69d8f4f94463c7893086a56081d9c8f7aa0a17f75215f083f5d31dca5590d"
-    },
-    {
-      "package": "openkline",
-      "name": "DeleteStudioWorkspaceResult",
-      "kind": "type",
-      "module": "./studio/index.js",
-      "signatureHash": "020b4a22856dda70190bc0d067a847e3e83dd575226af41e0da43a62ffeb6bbf"
-    },
-    {
-      "package": "openkline",
       "name": "DepthDisplayOptions",
       "kind": "type",
       "module": "./order-flow.js",
       "signatureHash": "2ae4a2fe4b1fe6b7e9453737b92dd7e70b1bd862396ce8fa577c5dba1d7fa219"
-    },
-    {
-      "package": "openkline",
-      "name": "describeStudioMobileActivePanel",
-      "kind": "runtime",
-      "module": "./studio/index.js",
-      "signatureHash": "29b2d7e76cbc3fe75d6d4f4b6caccae0b600732b544ec11a32a3532f8f393a1b"
-    },
-    {
-      "package": "openkline",
-      "name": "describeStudioWorkspaceImportError",
-      "kind": "runtime",
-      "module": "./studio/index.js",
-      "signatureHash": "5f43f70f21fb6a88941e353a52322630ba054d44e9d302d7faf7a8369d1ed669"
-    },
-    {
-      "package": "openkline",
-      "name": "describeStudioWorkspaceSaveStatus",
-      "kind": "runtime",
-      "module": "./studio/index.js",
-      "signatureHash": "2322c0aaf4e2cb82f479f7462455704d0b4646f079d4f7b2856c7e276da028e6"
     },
     {
       "package": "openkline",
@@ -1887,20 +1719,6 @@
       "kind": "type",
       "module": "./screener/index.js",
       "signatureHash": "a9ac2b217857fc97b29a544a20095c257df669b5f698940359147e2b611ce71d"
-    },
-    {
-      "package": "openkline",
-      "name": "discoverStudioScriptInputs",
-      "kind": "runtime",
-      "module": "./studio/index.js",
-      "signatureHash": "03a451b3e8ae1762ad5d5714d7e590e364045394b58a29e6d7d30d07db67f192"
-    },
-    {
-      "package": "openkline",
-      "name": "dismissStudioPendingImportedScript",
-      "kind": "runtime",
-      "module": "./studio/index.js",
-      "signatureHash": "dc2db49ed06f1634da26b375351cd6d3ac6cc899ecb0a72490b22aed712f44f1"
     },
     {
       "package": "openkline",
@@ -2058,13 +1876,6 @@
     },
     {
       "package": "openkline",
-      "name": "duplicateStudioWorkspaceRecord",
-      "kind": "runtime",
-      "module": "./studio/index.js",
-      "signatureHash": "a85063260fa271738f5ff0353f8bab13945b4d4d7ae0d17aa4a884fc59ed7745"
-    },
-    {
-      "package": "openkline",
       "name": "emaCrossoverDefinition",
       "kind": "runtime",
       "module": "./strategies/index.js",
@@ -2156,34 +1967,6 @@
     },
     {
       "package": "openkline",
-      "name": "filterStudioDrawingToolbarCatalog",
-      "kind": "runtime",
-      "module": "./studio/index.js",
-      "signatureHash": "7c1e01eb6b80b91c429dd041f7decc6fce6a01de3dce06f3c286e2fe7ddb7a19"
-    },
-    {
-      "package": "openkline",
-      "name": "filterStudioIndicatorCatalog",
-      "kind": "runtime",
-      "module": "./studio/index.js",
-      "signatureHash": "ed60f58a81eb332d85e0ae2f5cd25f1e0e6249600a79e14e3014a89522247d96"
-    },
-    {
-      "package": "openkline",
-      "name": "filterStudioUserScriptCatalog",
-      "kind": "runtime",
-      "module": "./studio/index.js",
-      "signatureHash": "a97401c043c26aad2caf2bfde14082a1a7beb2ce0745d079a3aed922f546c565"
-    },
-    {
-      "package": "openkline",
-      "name": "finalizeStudioWorkspaceImport",
-      "kind": "runtime",
-      "module": "./studio/index.js",
-      "signatureHash": "dea4eeb0bf9d650e30c476833271121fdbb6d27afe045fc1b1ba03a99f383929"
-    },
-    {
-      "package": "openkline",
       "name": "fingerprintCandles",
       "kind": "runtime",
       "module": "./backtesting/index.js",
@@ -2261,31 +2044,10 @@
     },
     {
       "package": "openkline",
-      "name": "formatStudioMobilePanelDetail",
-      "kind": "runtime",
-      "module": "./studio/index.js",
-      "signatureHash": "0215498c87a811306b14ecdca91dfa71402437fceee285b08758ead910cdff56"
-    },
-    {
-      "package": "openkline",
-      "name": "formatStudioMobilePanelLabel",
-      "kind": "runtime",
-      "module": "./studio/index.js",
-      "signatureHash": "495f83184bf455e566422214e049c7ebda5ca4577e31245b06260ce3104ea44a"
-    },
-    {
-      "package": "openkline",
       "name": "formatTimeTick",
       "kind": "runtime",
       "module": "./core/scales.js",
       "signatureHash": "e45ce9e61c879a6fb2bb8253aeae0f23da0ae7bdfa731440a0fcfbbd804259a6"
-    },
-    {
-      "package": "openkline",
-      "name": "gateStudioKlineScriptCompile",
-      "kind": "runtime",
-      "module": "./studio/index.js",
-      "signatureHash": "eee98ba30d9e33d8cf231886e0fb1821310207ffa6daf0c9fb9aa062d9d3e023"
     },
     {
       "package": "openkline",
@@ -2573,27 +2335,6 @@
       "kind": "runtime",
       "module": "./screener/index.js",
       "signatureHash": "6a573eacf96f068d56c45336ba7c5daaa5d6d8ca28e894ef2154371c216effc8"
-    },
-    {
-      "package": "openkline",
-      "name": "isStudioAppliedScriptIndicator",
-      "kind": "runtime",
-      "module": "./studio/index.js",
-      "signatureHash": "52725c28894c2024857d6aef7233292bca7db11962315fc129a89b6a6019d8ea"
-    },
-    {
-      "package": "openkline",
-      "name": "isStudioDrawingColorValue",
-      "kind": "runtime",
-      "module": "./studio/index.js",
-      "signatureHash": "428e0f5345dcd5cc656b3e082a45dbb5657af2f2af37e19bfa4da8cd05548399"
-    },
-    {
-      "package": "openkline",
-      "name": "isStudioMobileViewportWidth",
-      "kind": "runtime",
-      "module": "./studio/index.js",
-      "signatureHash": "2c61437825b57530b25f0a72553b7f414a488f18abd6364647af9e9790c60976"
     },
     {
       "package": "openkline",
@@ -2916,20 +2657,6 @@
       "kind": "runtime",
       "module": "./optimization/index.js",
       "signatureHash": "296ce8383529997186c956819cb1866372cb9d9758dfb1a959fcadf169197e3b"
-    },
-    {
-      "package": "openkline",
-      "name": "listStudioDrawingToolGroups",
-      "kind": "runtime",
-      "module": "./studio/index.js",
-      "signatureHash": "c41b50fee2a9d9ab46b7c7cfcd215aa7f2346d04ae0c5073d4cfd7f255a04343"
-    },
-    {
-      "package": "openkline",
-      "name": "listStudioIndicatorCategories",
-      "kind": "runtime",
-      "module": "./studio/index.js",
-      "signatureHash": "b55eab43169fd0078ad881049f61d78364fd99321c1037aceef3df679866ab03"
     },
     {
       "package": "openkline",
@@ -3672,13 +3399,6 @@
       "kind": "runtime",
       "module": "./screener/index.js",
       "signatureHash": "da27e3e9ac0953b9c6500c92f3885302c642a1ead5e6ccd9d53bf4351ee57043"
-    },
-    {
-      "package": "openkline",
-      "name": "normalizeStudioWorkspaceName",
-      "kind": "runtime",
-      "module": "./studio/index.js",
-      "signatureHash": "d2fc05cf05845fbcbdfd8161783971a367782d76cbecd552842749aaf64c43d6"
     },
     {
       "package": "openkline",
@@ -4788,20 +4508,6 @@
     },
     {
       "package": "openkline",
-      "name": "parseStudioWorkspaceCollection",
-      "kind": "runtime",
-      "module": "./studio/index.js",
-      "signatureHash": "b95ee5dae952a9954bf7ca2e3bcc26fb483acf67b4b210f85765c3d89bb143bd"
-    },
-    {
-      "package": "openkline",
-      "name": "parseStudioWorkspaceImportText",
-      "kind": "runtime",
-      "module": "./studio/index.js",
-      "signatureHash": "092582b3b13be3808c4a1ac2f49952b4a21fddbae82cea492ea7f7be662e12b7"
-    },
-    {
-      "package": "openkline",
       "name": "parseWatchlistDocument",
       "kind": "runtime",
       "module": "./studio/index.js",
@@ -4813,13 +4519,6 @@
       "kind": "runtime",
       "module": "./workspace.js",
       "signatureHash": "624fc307890879edd105086a391e48eb248d096405538bcabbd48b4b472c8632"
-    },
-    {
-      "package": "openkline",
-      "name": "partitionStudioAppliedIndicators",
-      "kind": "runtime",
-      "module": "./studio/index.js",
-      "signatureHash": "9c31cecf72bb9a5c42322a12affa474e51566bf0a2d73f5afb46b0ca7287e350"
     },
     {
       "package": "openkline",
@@ -5460,27 +5159,6 @@
     },
     {
       "package": "openkline",
-      "name": "PreparedStudioWorkspaceImport",
-      "kind": "type",
-      "module": "./studio/index.js",
-      "signatureHash": "07e4dc9311d657587698ed9e2c89989a5123f5063212a10236538adc6cff01e0"
-    },
-    {
-      "package": "openkline",
-      "name": "prepareStudioWorkspaceImport",
-      "kind": "runtime",
-      "module": "./studio/index.js",
-      "signatureHash": "52ddf45e8ac4f5bdc91b6e54306b7d90d7a62702cf49ad02ef1f08a0f50b6b4b"
-    },
-    {
-      "package": "openkline",
-      "name": "PrepareStudioWorkspaceImportOptions",
-      "kind": "type",
-      "module": "./studio/index.js",
-      "signatureHash": "9a82b1fbe846af522089c1de75a8e55d6b9d7f1781b7011ebd2a04bfea543d14"
-    },
-    {
-      "package": "openkline",
       "name": "PreviousTimeframeLevel",
       "kind": "type",
       "module": "./multi-timeframe.js",
@@ -5551,13 +5229,6 @@
     },
     {
       "package": "openkline",
-      "name": "quarantineStudioImportedScripts",
-      "kind": "runtime",
-      "module": "./studio/index.js",
-      "signatureHash": "58eba743b4f78ddf0a023a4ffde5b215380286933a48084de5cc94c08218be81"
-    },
-    {
-      "package": "openkline",
       "name": "QuoteProvider",
       "kind": "type",
       "module": "./studio/index.js",
@@ -5593,24 +5264,10 @@
     },
     {
       "package": "openkline",
-      "name": "reapplyStudioKlineScriptIndicator",
-      "kind": "runtime",
-      "module": "./studio/index.js",
-      "signatureHash": "c436d3d93a77cd0ea60109371527a1af174852c87d3d330f3fa68c6324668690"
-    },
-    {
-      "package": "openkline",
       "name": "rectangleTool",
       "kind": "runtime",
       "module": "./drawings/index.js",
       "signatureHash": "d89d60c305cd30f8c5ece9b8cdbb73512e7344023b2ffed365ecab6a2ee262c7"
-    },
-    {
-      "package": "openkline",
-      "name": "renameStudioWorkspaceRecord",
-      "kind": "runtime",
-      "module": "./studio/index.js",
-      "signatureHash": "fa973b09e3238f7edef6b847d9876ecd38d2737611f869249658471cf10c93b8"
     },
     {
       "package": "openkline",
@@ -5716,34 +5373,6 @@
       "kind": "type",
       "module": "./volume-analytics.js",
       "signatureHash": "5424ae7215b0733370472e7f57dcd44c1b4172f1028b569da61193c256c9b4c6"
-    },
-    {
-      "package": "openkline",
-      "name": "resolveStudioDrawingLayerZIndex",
-      "kind": "runtime",
-      "module": "./studio/index.js",
-      "signatureHash": "d693e626b881beb55665160d703d944b79c3e4a569a82c63bd8e423ce2eb8599"
-    },
-    {
-      "package": "openkline",
-      "name": "resolveStudioDrawingPropertyCapabilities",
-      "kind": "runtime",
-      "module": "./studio/index.js",
-      "signatureHash": "9960f9a052444c3d6d34ba17ec6564a85e3c3d8178088bd723230905f5ba5018"
-    },
-    {
-      "package": "openkline",
-      "name": "resolveStudioScriptApplyTarget",
-      "kind": "runtime",
-      "module": "./studio/index.js",
-      "signatureHash": "fb866b06ab2d3e0c77a0b1859cadf50c2c545494fba2fa0dc51cbb032c309dce"
-    },
-    {
-      "package": "openkline",
-      "name": "resolveStudioWorkspaceSaveStatus",
-      "kind": "runtime",
-      "module": "./studio/index.js",
-      "signatureHash": "d448195a1dd6142a0ecc8ec43a8d8f567509c1f37db30a2ad8b3972cd5de936d"
     },
     {
       "package": "openkline",
@@ -5891,27 +5520,6 @@
       "kind": "runtime",
       "module": "./screener/index.js",
       "signatureHash": "c494bbbbcd6f0cd3ca89cc4eb2d5efa9c3c43e5bdfd4a254c0bc0fbcffa067b9"
-    },
-    {
-      "package": "openkline",
-      "name": "ScopedDrawingChart",
-      "kind": "type",
-      "module": "./studio/index.js",
-      "signatureHash": "b05fc49978b175ac14b5f9475b7c91e02ea858c601014850c19c4ad7022a0d43"
-    },
-    {
-      "package": "openkline",
-      "name": "ScopedDrawingMutationFailure",
-      "kind": "type",
-      "module": "./studio/index.js",
-      "signatureHash": "00f6eec14f7fb6f35213d09397d06703ad3cc5342b707b3d698071e555ae1daa"
-    },
-    {
-      "package": "openkline",
-      "name": "ScopedDrawingMutationResult",
-      "kind": "type",
-      "module": "./studio/index.js",
-      "signatureHash": "38883fd9b7695983cb69e3331ed977131260ec29930381a225fc39010d978b50"
     },
     {
       "package": "openkline",
@@ -6734,13 +6342,6 @@
     },
     {
       "package": "openkline",
-      "name": "stableStudioJsonFingerprint",
-      "kind": "runtime",
-      "module": "./studio/index.js",
-      "signatureHash": "0f7deeb46e13fc2f7bf1e031217ab40e1d6f602938be9744c3b874887eca13af"
-    },
-    {
-      "package": "openkline",
       "name": "stochasticDefinition",
       "kind": "runtime",
       "module": "./indicators/index.js",
@@ -6916,48 +6517,6 @@
     },
     {
       "package": "openkline",
-      "name": "STUDIO_KLINESCRIPT_TEMPLATES",
-      "kind": "runtime",
-      "module": "./studio/index.js",
-      "signatureHash": "1990b9c1bfdde0bb86e4723a7c75735e9c4ec2e092c97cbd5a35bd8ade58e92c"
-    },
-    {
-      "package": "openkline",
-      "name": "STUDIO_MOBILE_BREAKPOINT_PX",
-      "kind": "runtime",
-      "module": "./studio/index.js",
-      "signatureHash": "ba3f95066729d1a8e821f877f83836f60533ea3662bf949ae263cfae9c6eb662"
-    },
-    {
-      "package": "openkline",
-      "name": "STUDIO_WORKSPACE_IMPORT_MAX_BYTES",
-      "kind": "runtime",
-      "module": "./studio/index.js",
-      "signatureHash": "f491ba98c8fc8f30ac7f577b934b5edff6e0acb1170194a276178f71d523b3a1"
-    },
-    {
-      "package": "openkline",
-      "name": "STUDIO_WORKSPACE_NAME_MAX_LENGTH",
-      "kind": "runtime",
-      "module": "./studio/index.js",
-      "signatureHash": "6c2cfe522efc4b6df97d58dd7fc15c1a94f0cc595148a2253973cc7bc6b5e670"
-    },
-    {
-      "package": "openkline",
-      "name": "StudioAppliedIndicatorRef",
-      "kind": "type",
-      "module": "./studio/index.js",
-      "signatureHash": "025606bf01acfed12aae22f1241a386c03189174f6d4cb08631d58fc8c51fdbb"
-    },
-    {
-      "package": "openkline",
-      "name": "StudioAppliedScriptInspectorModel",
-      "kind": "type",
-      "module": "./studio/index.js",
-      "signatureHash": "996fc6aff03f6018b73f761f66809d746aa8165d093fe7c6844a09e8210a2ce6"
-    },
-    {
-      "package": "openkline",
       "name": "StudioChartPanelDocument",
       "kind": "type",
       "module": "./studio/index.js",
@@ -6972,178 +6531,10 @@
     },
     {
       "package": "openkline",
-      "name": "StudioDrawingLayerAction",
-      "kind": "type",
-      "module": "./studio/index.js",
-      "signatureHash": "f1fa94a2721f960f64cf554a23aef0a3ffaaea2d38fc4e127fb440d921d61ac6"
-    },
-    {
-      "package": "openkline",
-      "name": "studioDrawingLayerActionLabel",
-      "kind": "runtime",
-      "module": "./studio/index.js",
-      "signatureHash": "2048560e8894ac70a1945ed3d6337de1cbb4e3b787a59175c99ebf3b40a7a4ec"
-    },
-    {
-      "package": "openkline",
-      "name": "StudioDrawingLayerCandidate",
-      "kind": "type",
-      "module": "./studio/index.js",
-      "signatureHash": "d2158a3cee2b41f2d104b2769a88e4d0912f22f1f79a8d27c605274c1451931d"
-    },
-    {
-      "package": "openkline",
-      "name": "StudioDrawingPropertyCapabilities",
-      "kind": "type",
-      "module": "./studio/index.js",
-      "signatureHash": "ee0803e9cd6a22ddc55a622bcfb23e686495dfd79c3b448865b13d088deaf648"
-    },
-    {
-      "package": "openkline",
-      "name": "StudioDrawingStyleField",
-      "kind": "type",
-      "module": "./studio/index.js",
-      "signatureHash": "72fe37f6f5756386ae5888bdd0fdcdb8448904f4872828b56d26ae8a4f16f1b1"
-    },
-    {
-      "package": "openkline",
-      "name": "studioDrawingSupportsStyleField",
-      "kind": "runtime",
-      "module": "./studio/index.js",
-      "signatureHash": "acf502c6aa364a64a3083573b1a5a9c4829c015f1e75af306b4359b365e132d6"
-    },
-    {
-      "package": "openkline",
-      "name": "StudioDrawingToolbarFilter",
-      "kind": "type",
-      "module": "./studio/index.js",
-      "signatureHash": "c935cddf39b8c7fc56d56e2c87b74bd390bb729fcf83d90c8e71eba35ab0dcb7"
-    },
-    {
-      "package": "openkline",
-      "name": "StudioDrawingToolEntry",
-      "kind": "type",
-      "module": "./studio/index.js",
-      "signatureHash": "f263b32b89c0b0dd9d9f6e03c437c45fec6fd646ddcf265b1b73c3f62890cdbe"
-    },
-    {
-      "package": "openkline",
-      "name": "StudioDrawingToolGroup",
-      "kind": "type",
-      "module": "./studio/index.js",
-      "signatureHash": "90112a12b3a9a6b567eec4db114533c21d85f697ccfe5e2542874eab17b2542d"
-    },
-    {
-      "package": "openkline",
-      "name": "studioDrawingToolGroupLabel",
-      "kind": "runtime",
-      "module": "./studio/index.js",
-      "signatureHash": "85b11efcad5c78fe34e873446fff9dc80258c049149e8a2399c4d8ca4334f5a8"
-    },
-    {
-      "package": "openkline",
-      "name": "StudioIndicatorCatalogEntry",
-      "kind": "type",
-      "module": "./studio/index.js",
-      "signatureHash": "e872cab1bb69ef1a893282b106f7043596beae4454a66182b355ed19254148d4"
-    },
-    {
-      "package": "openkline",
-      "name": "StudioIndicatorCatalogFilter",
-      "kind": "type",
-      "module": "./studio/index.js",
-      "signatureHash": "e82cd48c53280217d6de7da3215a96194e24d9a907d403210aaf3cad5f19ccd6"
-    },
-    {
-      "package": "openkline",
-      "name": "studioIndicatorDefaultPane",
-      "kind": "runtime",
-      "module": "./studio/index.js",
-      "signatureHash": "3fc67ac0dbfa19b6b66232cbb2febd96dfccce33736de202d08774a3eba25d54"
-    },
-    {
-      "package": "openkline",
       "name": "StudioLayout",
       "kind": "type",
       "module": "./studio/index.js",
       "signatureHash": "292449498c5d41c4a27592316c3fa22d79592e29b6f2e545373cd4a41c926a99"
-    },
-    {
-      "package": "openkline",
-      "name": "StudioMobilePanelSummary",
-      "kind": "type",
-      "module": "./studio/index.js",
-      "signatureHash": "ff5c202898a7a88abf72078f489268bd4eb2d8c98975610db97d641905129142"
-    },
-    {
-      "package": "openkline",
-      "name": "StudioPendingImportedScript",
-      "kind": "type",
-      "module": "./studio/index.js",
-      "signatureHash": "ef317dee7a226f33133ee2ba4b521dab74fc2ce391846b3f2b608f3ecd1dc358"
-    },
-    {
-      "package": "openkline",
-      "name": "StudioPendingImportedScriptDocument",
-      "kind": "type",
-      "module": "./studio/index.js",
-      "signatureHash": "59ea9de8d1453e4eddcbb00f174f26d65f8d1fc0d37834bc5daf5af4e95bd978"
-    },
-    {
-      "package": "openkline",
-      "name": "StudioScriptApplyFailureReason",
-      "kind": "type",
-      "module": "./studio/index.js",
-      "signatureHash": "a1047db0c7a31fda3b5939937a267a42e77eb31b725c2d1c96a910266a24de14"
-    },
-    {
-      "package": "openkline",
-      "name": "StudioScriptApplyTargetArgs",
-      "kind": "type",
-      "module": "./studio/index.js",
-      "signatureHash": "8bd1f3a84056f234f6a264661c17bda1b643ef6eac3b166b76b4baa6240b8b79"
-    },
-    {
-      "package": "openkline",
-      "name": "StudioScriptApplyTargetResult",
-      "kind": "type",
-      "module": "./studio/index.js",
-      "signatureHash": "f18758d6c94c7100bbebfdcb0f8709ee58d91a29916f178291bc55b2850da0f3"
-    },
-    {
-      "package": "openkline",
-      "name": "StudioScriptCompileGateArgs",
-      "kind": "type",
-      "module": "./studio/index.js",
-      "signatureHash": "a8b9367ba7ca8af744331f71883bbc50dabef70454b9f52c93f607ded26f86cb"
-    },
-    {
-      "package": "openkline",
-      "name": "StudioScriptCompileGateResult",
-      "kind": "type",
-      "module": "./studio/index.js",
-      "signatureHash": "9eeebaa29d62e3f17c02334b0756fa8858d3d56a8b105fffe833c805ac149541"
-    },
-    {
-      "package": "openkline",
-      "name": "StudioScriptCompileRequest",
-      "kind": "type",
-      "module": "./studio/index.js",
-      "signatureHash": "6c64904424adf1380e9c6dd07fb0f46fd5f19f183a494809caa70245889cb812"
-    },
-    {
-      "package": "openkline",
-      "name": "StudioScriptCompileSnapshot",
-      "kind": "type",
-      "module": "./studio/index.js",
-      "signatureHash": "ae50e9b984f4c464839fde395a68fe70d466394622e3a80313d81777d2042002"
-    },
-    {
-      "package": "openkline",
-      "name": "StudioScriptTargetChart",
-      "kind": "type",
-      "module": "./studio/index.js",
-      "signatureHash": "d4febf3a2d961fc7ebf73d6510f62a10270a20f76129f32edf323054e5f109ed"
     },
     {
       "package": "openkline",
@@ -7175,94 +6566,10 @@
     },
     {
       "package": "openkline",
-      "name": "StudioUserScriptCatalogFilter",
-      "kind": "type",
-      "module": "./studio/index.js",
-      "signatureHash": "9d10c3053e45816596b8b8f952be03713ec3b19892c74e1ea301298e6e13bb9b"
-    },
-    {
-      "package": "openkline",
-      "name": "StudioUserScriptDefinition",
-      "kind": "type",
-      "module": "./studio/index.js",
-      "signatureHash": "c5589d699013509eeb86f853e294922a40d49e64560f58d60b1a697b2cc67206"
-    },
-    {
-      "package": "openkline",
-      "name": "StudioWorkspaceBaseline",
-      "kind": "type",
-      "module": "./studio/index.js",
-      "signatureHash": "9611a893d25c2f9ee0e44ea8b92c9ef0e7e0d77918a226eaf69c903f43927b87"
-    },
-    {
-      "package": "openkline",
-      "name": "StudioWorkspaceCollection",
-      "kind": "type",
-      "module": "./studio/index.js",
-      "signatureHash": "d99a4a1b14f80aab7dc67bb276ab9eb19b4fd0e82bc232a94a64641926bfd681"
-    },
-    {
-      "package": "openkline",
-      "name": "studioWorkspaceContentFingerprint",
-      "kind": "runtime",
-      "module": "./studio/index.js",
-      "signatureHash": "a8fbbe9782d1f09a8774800bc0b535e6f54a8b9d2bbae9cef19549f3ba896059"
-    },
-    {
-      "package": "openkline",
       "name": "StudioWorkspaceDocument",
       "kind": "type",
       "module": "./studio/index.js",
       "signatureHash": "fe70a83d60b5a57d5a80d77b1da2a9b8f1cc898b78622b307c8a990f7d0642a1"
-    },
-    {
-      "package": "openkline",
-      "name": "StudioWorkspaceImportError",
-      "kind": "runtime",
-      "module": "./studio/index.js",
-      "signatureHash": "b7f1cad77c939ca90d312e7887789e97bfdb3360d27880278e889b82825e85a4"
-    },
-    {
-      "package": "openkline",
-      "name": "StudioWorkspaceImportFailureReason",
-      "kind": "type",
-      "module": "./studio/index.js",
-      "signatureHash": "9d5422a2ef10f33b94543b0fa15b1a35a82098cd945baeeae3af5a4f6d54df91"
-    },
-    {
-      "package": "openkline",
-      "name": "StudioWorkspaceLibraryError",
-      "kind": "runtime",
-      "module": "./studio/index.js",
-      "signatureHash": "fbae6a2e92256e20f05c192737baa3a44ae8c913c489e5988a585c5faa52fb17"
-    },
-    {
-      "package": "openkline",
-      "name": "studioWorkspaceNeedsNavigationGuard",
-      "kind": "runtime",
-      "module": "./studio/index.js",
-      "signatureHash": "e0ac901eb85d7ffad20e35e0b55c6403d3ab07a5717d2e4a96dd70a27fc887a9"
-    },
-    {
-      "package": "openkline",
-      "name": "StudioWorkspaceSaveStatus",
-      "kind": "type",
-      "module": "./studio/index.js",
-      "signatureHash": "5994b257076d5a105cf2e9b1a812c8b8cdaeffc955a78c7428966e1d7322ef0e"
-    },
-    {
-      "package": "openkline",
-      "name": "studioWorkspaceSaveStatusAnnouncement",
-      "kind": "runtime",
-      "module": "./studio/index.js",
-      "signatureHash": "d284a7600314c6fc7a3905d5fa168e931ed79cf036b07a63e23015fed5555537"
-    },
-    {
-      "package": "openkline",
-      "name": "studioWorkspaceSelectorLabel",
-      "kind": "runtime",
-      "module": "./studio/index.js",
-      "signatureHash": "9bc6830554c5eee338377078db2ca138b4c14d4720b34ae321d84f98fdded6ee"
     },
     {
       "package": "openkline",
@@ -7340,13 +6647,6 @@
       "kind": "runtime",
       "module": "./order-flow.js",
       "signatureHash": "11626033c2853d5dbcfc615e3032f3dbf957952bba91ec746dede53485307b3f"
-    },
-    {
-      "package": "openkline",
-      "name": "toStudioDrawingColorInput",
-      "kind": "runtime",
-      "module": "./studio/index.js",
-      "signatureHash": "ebdaae66886f52d4b3b47c3823dd9d6eafab5870465561e9565c06038415810a"
     },
     {
       "package": "openkline",
@@ -7627,13 +6927,6 @@
       "kind": "runtime",
       "module": "./screener/index.js",
       "signatureHash": "25d2831d8f391a07f622d9dd2c5635e321f38efe1b1ffd0476f1d009d69a64e1"
-    },
-    {
-      "package": "openkline",
-      "name": "validateStudioScriptParameters",
-      "kind": "runtime",
-      "module": "./studio/index.js",
-      "signatureHash": "40a66657a9e3c91e05b8e3ae2b07e6b86a546ec37940e40c402612886f24bf45"
     },
     {
       "package": "openkline",
@@ -8171,34 +7464,6 @@
     },
     {
       "package": "openkline",
-      "name": "allocateStudioScriptInstanceId",
-      "kind": "runtime",
-      "module": "./studio/index.js",
-      "signatureHash": "e7b2af18bc84a549d44f8ef03c76fbbe6a9b049f7071803e2d0baa7a31f752fe"
-    },
-    {
-      "package": "openkline",
-      "name": "allocateStudioUserScriptId",
-      "kind": "runtime",
-      "module": "./studio/index.js",
-      "signatureHash": "f9d582c0adcf0a2ecd79aa109085269c330a87c611a56a961345f07e11a1e194"
-    },
-    {
-      "package": "openkline",
-      "name": "allocateStudioWorkspaceId",
-      "kind": "runtime",
-      "module": "./studio/index.js",
-      "signatureHash": "a625eb691664677e74eff0038905c2b59856b12cb3d3a1e46186ec2059e3c3d8"
-    },
-    {
-      "package": "openkline",
-      "name": "allocateStudioWorkspaceImportId",
-      "kind": "runtime",
-      "module": "./studio/index.js",
-      "signatureHash": "2f61da6a86546d9aead713c79e53d9d1c0a7e3def414c6f24367b6da6665fa66"
-    },
-    {
-      "package": "openkline",
       "name": "analyzeParameterSensitivity",
       "kind": "runtime",
       "module": "./optimization/index.js",
@@ -8224,27 +7489,6 @@
       "kind": "runtime",
       "module": "./indicators/index.js",
       "signatureHash": "43254e9c416b7758d53327d7d8508770c8435850fb2ee0a238eb4ec69cc41e34"
-    },
-    {
-      "package": "openkline",
-      "name": "applyScopedDrawingStyle",
-      "kind": "runtime",
-      "module": "./studio/index.js",
-      "signatureHash": "1979421820c66cd97ecc3d0cc5ab46a03393af48921322c241dafeccbd0cb86a"
-    },
-    {
-      "package": "openkline",
-      "name": "applyScopedDrawingZIndex",
-      "kind": "runtime",
-      "module": "./studio/index.js",
-      "signatureHash": "baae446e0ea5f80c0fce03dc5be400ba228566a5ca2cb9181cbdda6fff4ff4a8"
-    },
-    {
-      "package": "openkline",
-      "name": "applyStudioKlineScriptIndicator",
-      "kind": "runtime",
-      "module": "./studio/index.js",
-      "signatureHash": "379e1ffd49b39fdb50079200739753e0df8d816f8c921c9034ce771432475a2c"
     },
     {
       "package": "openkline",
@@ -8301,41 +7545,6 @@
       "kind": "runtime",
       "module": "./indicators/index.js",
       "signatureHash": "301493ee6b3238aca54bad6c1ffef3a8a2a923ec2ad30a3e150b6ba859cba949"
-    },
-    {
-      "package": "openkline",
-      "name": "buildStudioAppliedScriptInspector",
-      "kind": "runtime",
-      "module": "./studio/index.js",
-      "signatureHash": "6d821095d8d450c78b456fad0b5eb54e1912a1326e112cb7878fa1e9a0fca93b"
-    },
-    {
-      "package": "openkline",
-      "name": "buildStudioDrawingToolbarCatalog",
-      "kind": "runtime",
-      "module": "./studio/index.js",
-      "signatureHash": "0cc6596d4b5b3df691853f2caf80a44c748a60b956cdff395ed18512465162f2"
-    },
-    {
-      "package": "openkline",
-      "name": "buildStudioIndicatorCatalog",
-      "kind": "runtime",
-      "module": "./studio/index.js",
-      "signatureHash": "0c32f39686fb36a6e7f5c73a5dc1f3f7b81ad11835f3b567075e0c5f70838fcf"
-    },
-    {
-      "package": "openkline",
-      "name": "buildStudioMobilePanelSummaries",
-      "kind": "runtime",
-      "module": "./studio/index.js",
-      "signatureHash": "b5ada80e82bee0d36bbc3e7b65cdd90ea1a26f66b3c7c446ab4c6d3566c8c5f4"
-    },
-    {
-      "package": "openkline",
-      "name": "buildStudioUserScriptCatalog",
-      "kind": "runtime",
-      "module": "./studio/index.js",
-      "signatureHash": "cd248d095ced3eb5576e96a0d1c3d5fb4628a23f411e374d3a22814349459785"
     },
     {
       "package": "openkline",
@@ -8444,13 +7653,6 @@
     },
     {
       "package": "openkline",
-      "name": "cancelStudioInteractiveDrawing",
-      "kind": "runtime",
-      "module": "./studio/index.js",
-      "signatureHash": "5ac2efbeea332fbfcdcc7a6c7adba1675097c986e1e966dbc9efb1b40550d570"
-    },
-    {
-      "package": "openkline",
       "name": "CandleStore",
       "kind": "runtime",
       "module": "./core/candle-store.js",
@@ -8521,13 +7723,6 @@
     },
     {
       "package": "openkline",
-      "name": "clearScopedDrawingSelection",
-      "kind": "runtime",
-      "module": "./studio/index.js",
-      "signatureHash": "12e7436af74b9e3377063d409be251abf631382e24a43ef18e055582589fffcc"
-    },
-    {
-      "package": "openkline",
       "name": "compareOptimizationScores",
       "kind": "runtime",
       "module": "./optimization/index.js",
@@ -8553,13 +7748,6 @@
       "kind": "runtime",
       "module": "./klinescript/index.js",
       "signatureHash": "030f8875f6a5070d731b02c4077d6744ed416e2dd2fd7c982aa7ba54dfc13adb"
-    },
-    {
-      "package": "openkline",
-      "name": "compileStudioKlineScript",
-      "kind": "runtime",
-      "module": "./studio/index.js",
-      "signatureHash": "e56fb5da0158b128565a8cbe9ffc07de2005c1120887302b4328951a0f661d47"
     },
     {
       "package": "openkline",
@@ -8752,13 +7940,6 @@
     },
     {
       "package": "openkline",
-      "name": "createStudioWorkspaceBaseline",
-      "kind": "runtime",
-      "module": "./studio/index.js",
-      "signatureHash": "0968bc689ac6cd37a0f54cf36647443f6c01cd3dc3380f0a2ad747f6866fd3b7"
-    },
-    {
-      "package": "openkline",
       "name": "createUniverseFromWatchlist",
       "kind": "runtime",
       "module": "./screener/index.js",
@@ -8822,34 +8003,6 @@
     },
     {
       "package": "openkline",
-      "name": "deleteStudioWorkspaceRecord",
-      "kind": "runtime",
-      "module": "./studio/index.js",
-      "signatureHash": "2bf69d8f4f94463c7893086a56081d9c8f7aa0a17f75215f083f5d31dca5590d"
-    },
-    {
-      "package": "openkline",
-      "name": "describeStudioMobileActivePanel",
-      "kind": "runtime",
-      "module": "./studio/index.js",
-      "signatureHash": "29b2d7e76cbc3fe75d6d4f4b6caccae0b600732b544ec11a32a3532f8f393a1b"
-    },
-    {
-      "package": "openkline",
-      "name": "describeStudioWorkspaceImportError",
-      "kind": "runtime",
-      "module": "./studio/index.js",
-      "signatureHash": "5f43f70f21fb6a88941e353a52322630ba054d44e9d302d7faf7a8369d1ed669"
-    },
-    {
-      "package": "openkline",
-      "name": "describeStudioWorkspaceSaveStatus",
-      "kind": "runtime",
-      "module": "./studio/index.js",
-      "signatureHash": "2322c0aaf4e2cb82f479f7462455704d0b4646f079d4f7b2856c7e276da028e6"
-    },
-    {
-      "package": "openkline",
       "name": "deserializePaperTradingDocument",
       "kind": "runtime",
       "module": "./paper-trading/index.js",
@@ -8868,20 +8021,6 @@
       "kind": "runtime",
       "module": "./screener/index.js",
       "signatureHash": "681477c1100c48d36224301fc7c17793bc68a21913c0f83fe8f4c96f0eb124cb"
-    },
-    {
-      "package": "openkline",
-      "name": "discoverStudioScriptInputs",
-      "kind": "runtime",
-      "module": "./studio/index.js",
-      "signatureHash": "03a451b3e8ae1762ad5d5714d7e590e364045394b58a29e6d7d30d07db67f192"
-    },
-    {
-      "package": "openkline",
-      "name": "dismissStudioPendingImportedScript",
-      "kind": "runtime",
-      "module": "./studio/index.js",
-      "signatureHash": "dc2db49ed06f1634da26b375351cd6d3ac6cc899ecb0a72490b22aed712f44f1"
     },
     {
       "package": "openkline",
@@ -8917,13 +8056,6 @@
       "kind": "runtime",
       "module": "./drawings/index.js",
       "signatureHash": "958270006b06e4776400e4c73dfc8aececc02c58d83d630b8ace9aa3731e67a1"
-    },
-    {
-      "package": "openkline",
-      "name": "duplicateStudioWorkspaceRecord",
-      "kind": "runtime",
-      "module": "./studio/index.js",
-      "signatureHash": "a85063260fa271738f5ff0353f8bab13945b4d4d7ae0d17aa4a884fc59ed7745"
     },
     {
       "package": "openkline",
@@ -8976,34 +8108,6 @@
     },
     {
       "package": "openkline",
-      "name": "filterStudioDrawingToolbarCatalog",
-      "kind": "runtime",
-      "module": "./studio/index.js",
-      "signatureHash": "7c1e01eb6b80b91c429dd041f7decc6fce6a01de3dce06f3c286e2fe7ddb7a19"
-    },
-    {
-      "package": "openkline",
-      "name": "filterStudioIndicatorCatalog",
-      "kind": "runtime",
-      "module": "./studio/index.js",
-      "signatureHash": "ed60f58a81eb332d85e0ae2f5cd25f1e0e6249600a79e14e3014a89522247d96"
-    },
-    {
-      "package": "openkline",
-      "name": "filterStudioUserScriptCatalog",
-      "kind": "runtime",
-      "module": "./studio/index.js",
-      "signatureHash": "a97401c043c26aad2caf2bfde14082a1a7beb2ce0745d079a3aed922f546c565"
-    },
-    {
-      "package": "openkline",
-      "name": "finalizeStudioWorkspaceImport",
-      "kind": "runtime",
-      "module": "./studio/index.js",
-      "signatureHash": "dea4eeb0bf9d650e30c476833271121fdbb6d27afe045fc1b1ba03a99f383929"
-    },
-    {
-      "package": "openkline",
       "name": "fingerprintCandles",
       "kind": "runtime",
       "module": "./backtesting/index.js",
@@ -9025,31 +8129,10 @@
     },
     {
       "package": "openkline",
-      "name": "formatStudioMobilePanelDetail",
-      "kind": "runtime",
-      "module": "./studio/index.js",
-      "signatureHash": "0215498c87a811306b14ecdca91dfa71402437fceee285b08758ead910cdff56"
-    },
-    {
-      "package": "openkline",
-      "name": "formatStudioMobilePanelLabel",
-      "kind": "runtime",
-      "module": "./studio/index.js",
-      "signatureHash": "495f83184bf455e566422214e049c7ebda5ca4577e31245b06260ce3104ea44a"
-    },
-    {
-      "package": "openkline",
       "name": "formatTimeTick",
       "kind": "runtime",
       "module": "./core/scales.js",
       "signatureHash": "e45ce9e61c879a6fb2bb8253aeae0f23da0ae7bdfa731440a0fcfbbd804259a6"
-    },
-    {
-      "package": "openkline",
-      "name": "gateStudioKlineScriptCompile",
-      "kind": "runtime",
-      "module": "./studio/index.js",
-      "signatureHash": "eee98ba30d9e33d8cf231886e0fb1821310207ffa6daf0c9fb9aa062d9d3e023"
     },
     {
       "package": "openkline",
@@ -9200,27 +8283,6 @@
     },
     {
       "package": "openkline",
-      "name": "isStudioAppliedScriptIndicator",
-      "kind": "runtime",
-      "module": "./studio/index.js",
-      "signatureHash": "52725c28894c2024857d6aef7233292bca7db11962315fc129a89b6a6019d8ea"
-    },
-    {
-      "package": "openkline",
-      "name": "isStudioDrawingColorValue",
-      "kind": "runtime",
-      "module": "./studio/index.js",
-      "signatureHash": "428e0f5345dcd5cc656b3e082a45dbb5657af2f2af37e19bfa4da8cd05548399"
-    },
-    {
-      "package": "openkline",
-      "name": "isStudioMobileViewportWidth",
-      "kind": "runtime",
-      "module": "./studio/index.js",
-      "signatureHash": "2c61437825b57530b25f0a72553b7f414a488f18abd6364647af9e9790c60976"
-    },
-    {
-      "package": "openkline",
       "name": "isTradingCalendarEngine",
       "kind": "runtime",
       "module": "./session-visualization.js",
@@ -9288,20 +8350,6 @@
       "kind": "runtime",
       "module": "./optimization/index.js",
       "signatureHash": "296ce8383529997186c956819cb1866372cb9d9758dfb1a959fcadf169197e3b"
-    },
-    {
-      "package": "openkline",
-      "name": "listStudioDrawingToolGroups",
-      "kind": "runtime",
-      "module": "./studio/index.js",
-      "signatureHash": "c41b50fee2a9d9ab46b7c7cfcd215aa7f2346d04ae0c5073d4cfd7f255a04343"
-    },
-    {
-      "package": "openkline",
-      "name": "listStudioIndicatorCategories",
-      "kind": "runtime",
-      "module": "./studio/index.js",
-      "signatureHash": "b55eab43169fd0078ad881049f61d78364fd99321c1037aceef3df679866ab03"
     },
     {
       "package": "openkline",
@@ -9477,13 +8525,6 @@
       "kind": "runtime",
       "module": "./screener/index.js",
       "signatureHash": "da27e3e9ac0953b9c6500c92f3885302c642a1ead5e6ccd9d53bf4351ee57043"
-    },
-    {
-      "package": "openkline",
-      "name": "normalizeStudioWorkspaceName",
-      "kind": "runtime",
-      "module": "./studio/index.js",
-      "signatureHash": "d2fc05cf05845fbcbdfd8161783971a367782d76cbecd552842749aaf64c43d6"
     },
     {
       "package": "openkline",
@@ -9886,20 +8927,6 @@
     },
     {
       "package": "openkline",
-      "name": "parseStudioWorkspaceCollection",
-      "kind": "runtime",
-      "module": "./studio/index.js",
-      "signatureHash": "b95ee5dae952a9954bf7ca2e3bcc26fb483acf67b4b210f85765c3d89bb143bd"
-    },
-    {
-      "package": "openkline",
-      "name": "parseStudioWorkspaceImportText",
-      "kind": "runtime",
-      "module": "./studio/index.js",
-      "signatureHash": "092582b3b13be3808c4a1ac2f49952b4a21fddbae82cea492ea7f7be662e12b7"
-    },
-    {
-      "package": "openkline",
       "name": "parseWatchlistDocument",
       "kind": "runtime",
       "module": "./studio/index.js",
@@ -9911,13 +8938,6 @@
       "kind": "runtime",
       "module": "./workspace.js",
       "signatureHash": "624fc307890879edd105086a391e48eb248d096405538bcabbd48b4b472c8632"
-    },
-    {
-      "package": "openkline",
-      "name": "partitionStudioAppliedIndicators",
-      "kind": "runtime",
-      "module": "./studio/index.js",
-      "signatureHash": "9c31cecf72bb9a5c42322a12affa474e51566bf0a2d73f5afb46b0ca7287e350"
     },
     {
       "package": "openkline",
@@ -10012,13 +9032,6 @@
     },
     {
       "package": "openkline",
-      "name": "prepareStudioWorkspaceImport",
-      "kind": "runtime",
-      "module": "./studio/index.js",
-      "signatureHash": "52ddf45e8ac4f5bdc91b6e54306b7d90d7a62702cf49ad02ef1f08a0f50b6b4b"
-    },
-    {
-      "package": "openkline",
       "name": "priceRangeTool",
       "kind": "runtime",
       "module": "./drawings/index.js",
@@ -10040,13 +9053,6 @@
     },
     {
       "package": "openkline",
-      "name": "quarantineStudioImportedScripts",
-      "kind": "runtime",
-      "module": "./studio/index.js",
-      "signatureHash": "58eba743b4f78ddf0a023a4ffde5b215380286933a48084de5cc94c08218be81"
-    },
-    {
-      "package": "openkline",
       "name": "rateOfChangeDefinition",
       "kind": "runtime",
       "module": "./indicators/index.js",
@@ -10061,24 +9067,10 @@
     },
     {
       "package": "openkline",
-      "name": "reapplyStudioKlineScriptIndicator",
-      "kind": "runtime",
-      "module": "./studio/index.js",
-      "signatureHash": "c436d3d93a77cd0ea60109371527a1af174852c87d3d330f3fa68c6324668690"
-    },
-    {
-      "package": "openkline",
       "name": "rectangleTool",
       "kind": "runtime",
       "module": "./drawings/index.js",
       "signatureHash": "d89d60c305cd30f8c5ece9b8cdbb73512e7344023b2ffed365ecab6a2ee262c7"
-    },
-    {
-      "package": "openkline",
-      "name": "renameStudioWorkspaceRecord",
-      "kind": "runtime",
-      "module": "./studio/index.js",
-      "signatureHash": "fa973b09e3238f7edef6b847d9876ecd38d2737611f869249658471cf10c93b8"
     },
     {
       "package": "openkline",
@@ -10114,34 +9106,6 @@
       "kind": "runtime",
       "module": "./replay/index.js",
       "signatureHash": "193eb21dc073ef98106b28722680b439ada6c19e2e6f9e8d6cb3ae92106438c8"
-    },
-    {
-      "package": "openkline",
-      "name": "resolveStudioDrawingLayerZIndex",
-      "kind": "runtime",
-      "module": "./studio/index.js",
-      "signatureHash": "d693e626b881beb55665160d703d944b79c3e4a569a82c63bd8e423ce2eb8599"
-    },
-    {
-      "package": "openkline",
-      "name": "resolveStudioDrawingPropertyCapabilities",
-      "kind": "runtime",
-      "module": "./studio/index.js",
-      "signatureHash": "9960f9a052444c3d6d34ba17ec6564a85e3c3d8178088bd723230905f5ba5018"
-    },
-    {
-      "package": "openkline",
-      "name": "resolveStudioScriptApplyTarget",
-      "kind": "runtime",
-      "module": "./studio/index.js",
-      "signatureHash": "fb866b06ab2d3e0c77a0b1859cadf50c2c545494fba2fa0dc51cbb032c309dce"
-    },
-    {
-      "package": "openkline",
-      "name": "resolveStudioWorkspaceSaveStatus",
-      "kind": "runtime",
-      "module": "./studio/index.js",
-      "signatureHash": "d448195a1dd6142a0ecc8ec43a8d8f567509c1f37db30a2ad8b3972cd5de936d"
     },
     {
       "package": "openkline",
@@ -10439,13 +9403,6 @@
     },
     {
       "package": "openkline",
-      "name": "stableStudioJsonFingerprint",
-      "kind": "runtime",
-      "module": "./studio/index.js",
-      "signatureHash": "0f7deeb46e13fc2f7bf1e031217ab40e1d6f602938be9744c3b874887eca13af"
-    },
-    {
-      "package": "openkline",
       "name": "stochasticDefinition",
       "kind": "runtime",
       "module": "./indicators/index.js",
@@ -10481,108 +9438,10 @@
     },
     {
       "package": "openkline",
-      "name": "STUDIO_KLINESCRIPT_TEMPLATES",
-      "kind": "runtime",
-      "module": "./studio/index.js",
-      "signatureHash": "1990b9c1bfdde0bb86e4723a7c75735e9c4ec2e092c97cbd5a35bd8ade58e92c"
-    },
-    {
-      "package": "openkline",
-      "name": "STUDIO_MOBILE_BREAKPOINT_PX",
-      "kind": "runtime",
-      "module": "./studio/index.js",
-      "signatureHash": "ba3f95066729d1a8e821f877f83836f60533ea3662bf949ae263cfae9c6eb662"
-    },
-    {
-      "package": "openkline",
-      "name": "STUDIO_WORKSPACE_IMPORT_MAX_BYTES",
-      "kind": "runtime",
-      "module": "./studio/index.js",
-      "signatureHash": "f491ba98c8fc8f30ac7f577b934b5edff6e0acb1170194a276178f71d523b3a1"
-    },
-    {
-      "package": "openkline",
-      "name": "STUDIO_WORKSPACE_NAME_MAX_LENGTH",
-      "kind": "runtime",
-      "module": "./studio/index.js",
-      "signatureHash": "6c2cfe522efc4b6df97d58dd7fc15c1a94f0cc595148a2253973cc7bc6b5e670"
-    },
-    {
-      "package": "openkline",
-      "name": "studioDrawingLayerActionLabel",
-      "kind": "runtime",
-      "module": "./studio/index.js",
-      "signatureHash": "2048560e8894ac70a1945ed3d6337de1cbb4e3b787a59175c99ebf3b40a7a4ec"
-    },
-    {
-      "package": "openkline",
-      "name": "studioDrawingSupportsStyleField",
-      "kind": "runtime",
-      "module": "./studio/index.js",
-      "signatureHash": "acf502c6aa364a64a3083573b1a5a9c4829c015f1e75af306b4359b365e132d6"
-    },
-    {
-      "package": "openkline",
-      "name": "studioDrawingToolGroupLabel",
-      "kind": "runtime",
-      "module": "./studio/index.js",
-      "signatureHash": "85b11efcad5c78fe34e873446fff9dc80258c049149e8a2399c4d8ca4334f5a8"
-    },
-    {
-      "package": "openkline",
-      "name": "studioIndicatorDefaultPane",
-      "kind": "runtime",
-      "module": "./studio/index.js",
-      "signatureHash": "3fc67ac0dbfa19b6b66232cbb2febd96dfccce33736de202d08774a3eba25d54"
-    },
-    {
-      "package": "openkline",
       "name": "StudioSynchronizationController",
       "kind": "runtime",
       "module": "./studio/index.js",
       "signatureHash": "704f3b5402143cf700871b8160e1063bee6c99741d1ef19a3d321074fe89b82b"
-    },
-    {
-      "package": "openkline",
-      "name": "studioWorkspaceContentFingerprint",
-      "kind": "runtime",
-      "module": "./studio/index.js",
-      "signatureHash": "a8fbbe9782d1f09a8774800bc0b535e6f54a8b9d2bbae9cef19549f3ba896059"
-    },
-    {
-      "package": "openkline",
-      "name": "StudioWorkspaceImportError",
-      "kind": "runtime",
-      "module": "./studio/index.js",
-      "signatureHash": "b7f1cad77c939ca90d312e7887789e97bfdb3360d27880278e889b82825e85a4"
-    },
-    {
-      "package": "openkline",
-      "name": "StudioWorkspaceLibraryError",
-      "kind": "runtime",
-      "module": "./studio/index.js",
-      "signatureHash": "fbae6a2e92256e20f05c192737baa3a44ae8c913c489e5988a585c5faa52fb17"
-    },
-    {
-      "package": "openkline",
-      "name": "studioWorkspaceNeedsNavigationGuard",
-      "kind": "runtime",
-      "module": "./studio/index.js",
-      "signatureHash": "e0ac901eb85d7ffad20e35e0b55c6403d3ab07a5717d2e4a96dd70a27fc887a9"
-    },
-    {
-      "package": "openkline",
-      "name": "studioWorkspaceSaveStatusAnnouncement",
-      "kind": "runtime",
-      "module": "./studio/index.js",
-      "signatureHash": "d284a7600314c6fc7a3905d5fa168e931ed79cf036b07a63e23015fed5555537"
-    },
-    {
-      "package": "openkline",
-      "name": "studioWorkspaceSelectorLabel",
-      "kind": "runtime",
-      "module": "./studio/index.js",
-      "signatureHash": "9bc6830554c5eee338377078db2ca138b4c14d4720b34ae321d84f98fdded6ee"
     },
     {
       "package": "openkline",
@@ -10618,13 +9477,6 @@
       "kind": "runtime",
       "module": "./order-flow.js",
       "signatureHash": "11626033c2853d5dbcfc615e3032f3dbf957952bba91ec746dede53485307b3f"
-    },
-    {
-      "package": "openkline",
-      "name": "toStudioDrawingColorInput",
-      "kind": "runtime",
-      "module": "./studio/index.js",
-      "signatureHash": "ebdaae66886f52d4b3b47c3823dd9d6eafab5870465561e9565c06038415810a"
     },
     {
       "package": "openkline",
@@ -10702,13 +9554,6 @@
       "kind": "runtime",
       "module": "./screener/index.js",
       "signatureHash": "25d2831d8f391a07f622d9dd2c5635e321f38efe1b1ffd0476f1d009d69a64e1"
-    },
-    {
-      "package": "openkline",
-      "name": "validateStudioScriptParameters",
-      "kind": "runtime",
-      "module": "./studio/index.js",
-      "signatureHash": "40a66657a9e3c91e05b8e3ae2b07e6b86a546ec37940e40c402612886f24bf45"
     },
     {
       "package": "openkline",
@@ -11012,20 +9857,6 @@
       "kind": "type",
       "module": "./volume-analytics.js",
       "signatureHash": "bafda5a957bd4726e00a6a25e088f62282355ae6f4bd2f29ab82c2c53060b594"
-    },
-    {
-      "package": "openkline",
-      "name": "ApplyScopedDrawingStyleArgs",
-      "kind": "type",
-      "module": "./studio/index.js",
-      "signatureHash": "7b204dd79b8e547368839795b3f4256f0a4c4cfd34a5f87070fb7de38117f5e8"
-    },
-    {
-      "package": "openkline",
-      "name": "ApplyScopedDrawingZIndexArgs",
-      "kind": "type",
-      "module": "./studio/index.js",
-      "signatureHash": "7783f139f95e1aa35fb27dcac8862c3ee880f1d9473809fb08f6789eb7656278"
     },
     {
       "package": "openkline",
@@ -11425,13 +10256,6 @@
       "kind": "type",
       "module": "./types.js",
       "signatureHash": "8ab30cf737045d37c70543ae0c0f75fa32427f501afa84a120c1efa19b4099cd"
-    },
-    {
-      "package": "openkline",
-      "name": "ClearScopedDrawingSelectionArgs",
-      "kind": "type",
-      "module": "./studio/index.js",
-      "signatureHash": "0e36ca25cc2936942fd6a57276b8d3cfc9928ca0aec9f00e176e273f24262c0e"
     },
     {
       "package": "openkline",
@@ -11873,13 +10697,6 @@
       "kind": "type",
       "module": "./types.js",
       "signatureHash": "be6c72e6510c851e665a13031cbb02f8f4a2d44ac4a4a1ec47cf21786d449e7a"
-    },
-    {
-      "package": "openkline",
-      "name": "DeleteStudioWorkspaceResult",
-      "kind": "type",
-      "module": "./studio/index.js",
-      "signatureHash": "020b4a22856dda70190bc0d067a847e3e83dd575226af41e0da43a62ffeb6bbf"
     },
     {
       "package": "openkline",
@@ -14326,20 +13143,6 @@
     },
     {
       "package": "openkline",
-      "name": "PreparedStudioWorkspaceImport",
-      "kind": "type",
-      "module": "./studio/index.js",
-      "signatureHash": "07e4dc9311d657587698ed9e2c89989a5123f5063212a10236538adc6cff01e0"
-    },
-    {
-      "package": "openkline",
-      "name": "PrepareStudioWorkspaceImportOptions",
-      "kind": "type",
-      "module": "./studio/index.js",
-      "signatureHash": "9a82b1fbe846af522089c1de75a8e55d6b9d7f1781b7011ebd2a04bfea543d14"
-    },
-    {
-      "package": "openkline",
       "name": "PreviousTimeframeLevel",
       "kind": "type",
       "module": "./multi-timeframe.js",
@@ -14533,27 +13336,6 @@
       "kind": "type",
       "module": "./strategies/index.js",
       "signatureHash": "016575eee1b657a4f9615dcc202076cce0532af6f72117ff717234d90874ea69"
-    },
-    {
-      "package": "openkline",
-      "name": "ScopedDrawingChart",
-      "kind": "type",
-      "module": "./studio/index.js",
-      "signatureHash": "b05fc49978b175ac14b5f9475b7c91e02ea858c601014850c19c4ad7022a0d43"
-    },
-    {
-      "package": "openkline",
-      "name": "ScopedDrawingMutationFailure",
-      "kind": "type",
-      "module": "./studio/index.js",
-      "signatureHash": "00f6eec14f7fb6f35213d09397d06703ad3cc5342b707b3d698071e555ae1daa"
-    },
-    {
-      "package": "openkline",
-      "name": "ScopedDrawingMutationResult",
-      "kind": "type",
-      "module": "./studio/index.js",
-      "signatureHash": "38883fd9b7695983cb69e3331ed977131260ec29930381a225fc39010d978b50"
     },
     {
       "package": "openkline",
@@ -15313,20 +14095,6 @@
     },
     {
       "package": "openkline",
-      "name": "StudioAppliedIndicatorRef",
-      "kind": "type",
-      "module": "./studio/index.js",
-      "signatureHash": "025606bf01acfed12aae22f1241a386c03189174f6d4cb08631d58fc8c51fdbb"
-    },
-    {
-      "package": "openkline",
-      "name": "StudioAppliedScriptInspectorModel",
-      "kind": "type",
-      "module": "./studio/index.js",
-      "signatureHash": "996fc6aff03f6018b73f761f66809d746aa8165d093fe7c6844a09e8210a2ce6"
-    },
-    {
-      "package": "openkline",
       "name": "StudioChartPanelDocument",
       "kind": "type",
       "module": "./studio/index.js",
@@ -15341,150 +14109,10 @@
     },
     {
       "package": "openkline",
-      "name": "StudioDrawingLayerAction",
-      "kind": "type",
-      "module": "./studio/index.js",
-      "signatureHash": "f1fa94a2721f960f64cf554a23aef0a3ffaaea2d38fc4e127fb440d921d61ac6"
-    },
-    {
-      "package": "openkline",
-      "name": "StudioDrawingLayerCandidate",
-      "kind": "type",
-      "module": "./studio/index.js",
-      "signatureHash": "d2158a3cee2b41f2d104b2769a88e4d0912f22f1f79a8d27c605274c1451931d"
-    },
-    {
-      "package": "openkline",
-      "name": "StudioDrawingPropertyCapabilities",
-      "kind": "type",
-      "module": "./studio/index.js",
-      "signatureHash": "ee0803e9cd6a22ddc55a622bcfb23e686495dfd79c3b448865b13d088deaf648"
-    },
-    {
-      "package": "openkline",
-      "name": "StudioDrawingStyleField",
-      "kind": "type",
-      "module": "./studio/index.js",
-      "signatureHash": "72fe37f6f5756386ae5888bdd0fdcdb8448904f4872828b56d26ae8a4f16f1b1"
-    },
-    {
-      "package": "openkline",
-      "name": "StudioDrawingToolbarFilter",
-      "kind": "type",
-      "module": "./studio/index.js",
-      "signatureHash": "c935cddf39b8c7fc56d56e2c87b74bd390bb729fcf83d90c8e71eba35ab0dcb7"
-    },
-    {
-      "package": "openkline",
-      "name": "StudioDrawingToolEntry",
-      "kind": "type",
-      "module": "./studio/index.js",
-      "signatureHash": "f263b32b89c0b0dd9d9f6e03c437c45fec6fd646ddcf265b1b73c3f62890cdbe"
-    },
-    {
-      "package": "openkline",
-      "name": "StudioDrawingToolGroup",
-      "kind": "type",
-      "module": "./studio/index.js",
-      "signatureHash": "90112a12b3a9a6b567eec4db114533c21d85f697ccfe5e2542874eab17b2542d"
-    },
-    {
-      "package": "openkline",
-      "name": "StudioIndicatorCatalogEntry",
-      "kind": "type",
-      "module": "./studio/index.js",
-      "signatureHash": "e872cab1bb69ef1a893282b106f7043596beae4454a66182b355ed19254148d4"
-    },
-    {
-      "package": "openkline",
-      "name": "StudioIndicatorCatalogFilter",
-      "kind": "type",
-      "module": "./studio/index.js",
-      "signatureHash": "e82cd48c53280217d6de7da3215a96194e24d9a907d403210aaf3cad5f19ccd6"
-    },
-    {
-      "package": "openkline",
       "name": "StudioLayout",
       "kind": "type",
       "module": "./studio/index.js",
       "signatureHash": "292449498c5d41c4a27592316c3fa22d79592e29b6f2e545373cd4a41c926a99"
-    },
-    {
-      "package": "openkline",
-      "name": "StudioMobilePanelSummary",
-      "kind": "type",
-      "module": "./studio/index.js",
-      "signatureHash": "ff5c202898a7a88abf72078f489268bd4eb2d8c98975610db97d641905129142"
-    },
-    {
-      "package": "openkline",
-      "name": "StudioPendingImportedScript",
-      "kind": "type",
-      "module": "./studio/index.js",
-      "signatureHash": "ef317dee7a226f33133ee2ba4b521dab74fc2ce391846b3f2b608f3ecd1dc358"
-    },
-    {
-      "package": "openkline",
-      "name": "StudioPendingImportedScriptDocument",
-      "kind": "type",
-      "module": "./studio/index.js",
-      "signatureHash": "59ea9de8d1453e4eddcbb00f174f26d65f8d1fc0d37834bc5daf5af4e95bd978"
-    },
-    {
-      "package": "openkline",
-      "name": "StudioScriptApplyFailureReason",
-      "kind": "type",
-      "module": "./studio/index.js",
-      "signatureHash": "a1047db0c7a31fda3b5939937a267a42e77eb31b725c2d1c96a910266a24de14"
-    },
-    {
-      "package": "openkline",
-      "name": "StudioScriptApplyTargetArgs",
-      "kind": "type",
-      "module": "./studio/index.js",
-      "signatureHash": "8bd1f3a84056f234f6a264661c17bda1b643ef6eac3b166b76b4baa6240b8b79"
-    },
-    {
-      "package": "openkline",
-      "name": "StudioScriptApplyTargetResult",
-      "kind": "type",
-      "module": "./studio/index.js",
-      "signatureHash": "f18758d6c94c7100bbebfdcb0f8709ee58d91a29916f178291bc55b2850da0f3"
-    },
-    {
-      "package": "openkline",
-      "name": "StudioScriptCompileGateArgs",
-      "kind": "type",
-      "module": "./studio/index.js",
-      "signatureHash": "a8b9367ba7ca8af744331f71883bbc50dabef70454b9f52c93f607ded26f86cb"
-    },
-    {
-      "package": "openkline",
-      "name": "StudioScriptCompileGateResult",
-      "kind": "type",
-      "module": "./studio/index.js",
-      "signatureHash": "9eeebaa29d62e3f17c02334b0756fa8858d3d56a8b105fffe833c805ac149541"
-    },
-    {
-      "package": "openkline",
-      "name": "StudioScriptCompileRequest",
-      "kind": "type",
-      "module": "./studio/index.js",
-      "signatureHash": "6c64904424adf1380e9c6dd07fb0f46fd5f19f183a494809caa70245889cb812"
-    },
-    {
-      "package": "openkline",
-      "name": "StudioScriptCompileSnapshot",
-      "kind": "type",
-      "module": "./studio/index.js",
-      "signatureHash": "ae50e9b984f4c464839fde395a68fe70d466394622e3a80313d81777d2042002"
-    },
-    {
-      "package": "openkline",
-      "name": "StudioScriptTargetChart",
-      "kind": "type",
-      "module": "./studio/index.js",
-      "signatureHash": "d4febf3a2d961fc7ebf73d6510f62a10270a20f76129f32edf323054e5f109ed"
     },
     {
       "package": "openkline",
@@ -15509,52 +14137,10 @@
     },
     {
       "package": "openkline",
-      "name": "StudioUserScriptCatalogFilter",
-      "kind": "type",
-      "module": "./studio/index.js",
-      "signatureHash": "9d10c3053e45816596b8b8f952be03713ec3b19892c74e1ea301298e6e13bb9b"
-    },
-    {
-      "package": "openkline",
-      "name": "StudioUserScriptDefinition",
-      "kind": "type",
-      "module": "./studio/index.js",
-      "signatureHash": "c5589d699013509eeb86f853e294922a40d49e64560f58d60b1a697b2cc67206"
-    },
-    {
-      "package": "openkline",
-      "name": "StudioWorkspaceBaseline",
-      "kind": "type",
-      "module": "./studio/index.js",
-      "signatureHash": "9611a893d25c2f9ee0e44ea8b92c9ef0e7e0d77918a226eaf69c903f43927b87"
-    },
-    {
-      "package": "openkline",
-      "name": "StudioWorkspaceCollection",
-      "kind": "type",
-      "module": "./studio/index.js",
-      "signatureHash": "d99a4a1b14f80aab7dc67bb276ab9eb19b4fd0e82bc232a94a64641926bfd681"
-    },
-    {
-      "package": "openkline",
       "name": "StudioWorkspaceDocument",
       "kind": "type",
       "module": "./studio/index.js",
       "signatureHash": "fe70a83d60b5a57d5a80d77b1da2a9b8f1cc898b78622b307c8a990f7d0642a1"
-    },
-    {
-      "package": "openkline",
-      "name": "StudioWorkspaceImportFailureReason",
-      "kind": "type",
-      "module": "./studio/index.js",
-      "signatureHash": "9d5422a2ef10f33b94543b0fa15b1a35a82098cd945baeeae3af5a4f6d54df91"
-    },
-    {
-      "package": "openkline",
-      "name": "StudioWorkspaceSaveStatus",
-      "kind": "type",
-      "module": "./studio/index.js",
-      "signatureHash": "5994b257076d5a105cf2e9b1a812c8b8cdaeffc955a78c7428966e1d7322ef0e"
     },
     {
       "package": "openkline",
@@ -16199,5 +14785,5 @@
     "Signature hashes are compared for actual exported declarations; formatting-only source changes are not a compatibility failure.",
     "Additive exports are reported separately from removals and signature changes."
   ],
-  "generatedFrom": "b8b0981728a5a0da39e23c96e0a1ce4d25197a68"
+  "generatedFrom": "76b5769c5d10bb2784988179aad88ba7ced94448"
 }
