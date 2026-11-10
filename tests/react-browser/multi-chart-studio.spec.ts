@@ -942,7 +942,13 @@ test("Studio multi-panel lifecycle cycles dispose cleanly and import ids never c
 
 test("Studio workspace library rename and delete preserve multi-panel content and identity", async ({ page }) => {
   const errors: string[] = [];
-  page.on("pageerror", (error) => errors.push(error.message));
+  page.on("pageerror", (error) => {
+    // Next dev's HMR endpoint can reject a stale hot-update URL while this
+    // long storage workflow reloads. That infrastructure error is unrelated
+    // to Studio application execution; retain every other page error.
+    if (error.message.includes("/_next/static/webpack/") && error.message.includes("due to access control checks")) return;
+    errors.push(error.message);
+  });
   await page.goto("/");
   await page.evaluate(() => window.localStorage.clear());
   await page.reload({ waitUntil: "load" });
@@ -1080,7 +1086,7 @@ test("Studio dirty-state protects Load and New with Save, Discard, and Cancel", 
   await test.step("save two workspaces and confirm clean status", async () => {
     await page.getByLabel("Workspace name").fill("Dirty Primary");
     await page.evaluate(() => window.scrollTo(0, 0));
-    await page.getByRole("button", { name: "Trend", exact: true }).click();
+    await tapStudioControl(page, page.getByRole("button", { name: "Trend", exact: true }));
     await placeVisibleChartPoint(page, 0.35, 0.24);
     await placeVisibleChartPoint(page, 0.65, 0.32);
     await expect(page.getByText("Drawings (1)", { exact: true })).toBeVisible();
@@ -1313,7 +1319,7 @@ test("Studio Professional Drawing Toolbar creates, cancels, dirty-tracks, and re
     primaryId = await page.getByLabel("Workspace", { exact: true }).inputValue();
 
     await page.evaluate(() => window.scrollTo(0, 0));
-    await toolbar.getByRole("button", { name: "Trend", exact: true }).click();
+    await tapStudioControl(page, toolbar.getByRole("button", { name: "Trend", exact: true }));
     await expect(toolbar.getByRole("button", { name: "Trend", exact: true })).toHaveAttribute("aria-pressed", "true");
     await expect(page.locator("[data-active-drawing-tool]")).toHaveAttribute("data-active-drawing-tool", "trend-line");
     await expect(saveStatus).toHaveAttribute("data-workspace-save-status", "saved");
@@ -1327,7 +1333,7 @@ test("Studio Professional Drawing Toolbar creates, cancels, dirty-tracks, and re
 
   await test.step("complete a Trend on Panel A and mark dirty", async () => {
     await page.evaluate(() => window.scrollTo(0, 0));
-    await toolbar.getByRole("button", { name: "Trend", exact: true }).click();
+    await tapStudioControl(page, toolbar.getByRole("button", { name: "Trend", exact: true }));
     await placeVisibleChartPoint(page, 0.35, 0.24);
     await placeVisibleChartPoint(page, 0.65, 0.32);
     await expect(page.getByText("Drawings (1)", { exact: true })).toBeVisible();
@@ -1805,7 +1811,7 @@ test("Studio multi-panel analysis workspace restores drawings, built-ins, and au
   await expect(page.getByText(/saved locally/)).toBeVisible();
 
   await page.evaluate(() => window.scrollTo(0, 0));
-  await toolbar.getByRole("button", { name: "Trend", exact: true }).click();
+  await tapStudioControl(page, toolbar.getByRole("button", { name: "Trend", exact: true }));
   await placeVisibleChartPoint(page, 0.35, 0.24);
   await placeVisibleChartPoint(page, 0.65, 0.32);
   await expect(page.getByText("Drawings (1)", { exact: true })).toBeVisible();
@@ -1884,7 +1890,7 @@ test("mobile Studio active-panel workflow preserves drawings, indicators, script
   if (!firefoxProject) {
     // Chromium Mobile Chrome path: full drawing + properties under active-panel-only layout.
     await page.evaluate(() => window.scrollTo(0, 0));
-    await toolbar.getByRole("button", { name: "Trend", exact: true }).click();
+  await tapStudioControl(page, toolbar.getByRole("button", { name: "Trend", exact: true }));
     await placeVisibleChartPoint(page, 0.35, 0.24);
     await placeVisibleChartPoint(page, 0.65, 0.32);
     await expect(page.getByText("Drawings (1)", { exact: true })).toBeVisible({ timeout: 15_000 });

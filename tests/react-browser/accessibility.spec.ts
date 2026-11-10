@@ -1,4 +1,4 @@
-import { expect, placeVisibleChartPoint, studioChartCanvas, test } from "./studio-test.js";
+import { expect, placeVisibleChartPoint, studioChartCanvas, tapStudioControl, test } from "./studio-test.js";
 
 // Serialize accessibility dialog cases: shared Studio state + focus timing are
 // sensitive under default multi-worker contention on the Next.js app.
@@ -104,7 +104,9 @@ test("Reduced-motion mode has no decorative Studio animation path", async ({ pag
 test("Object Tree drawing controls expose names and toggle state for keyboard users", async ({ page }) => {
   await page.goto("/");
   await page.evaluate(() => window.scrollTo(0, 0));
-  await page.getByRole("button", { name: "Trend", exact: true }).click();
+  const trend = page.getByRole("button", { name: "Trend", exact: true });
+  await tapStudioControl(page, trend);
+  await expect(trend).toHaveAttribute("aria-pressed", "true");
   await placeVisibleChartPoint(page, 0.4, 0.3);
   await placeVisibleChartPoint(page, 0.7, 0.4);
   const objectTree = page.getByRole("complementary", { name: "Object tree" });
@@ -132,7 +134,9 @@ test("Object Tree drawing controls expose names and toggle state for keyboard us
 test("Object Tree interactive controls meet WCAG 2.2 AA 24px minimum target size", async ({ page }) => {
   await page.goto("/");
   await page.evaluate(() => window.scrollTo(0, 0));
-  await page.getByRole("button", { name: "Trend", exact: true }).click();
+  const trend = page.getByRole("button", { name: "Trend", exact: true });
+  await tapStudioControl(page, trend);
+  await expect(trend).toHaveAttribute("aria-pressed", "true");
   await placeVisibleChartPoint(page, 0.35, 0.28);
   await placeVisibleChartPoint(page, 0.65, 0.42);
   const objectTree = page.getByRole("complementary", { name: "Object tree" });

@@ -26,7 +26,9 @@ test("Studio home has no serious axe-core WCAG 2.2 AA violations in the initial 
 test("Studio dialog and Object Tree state changes remain free of serious axe violations", async ({ page }) => {
   await page.goto("/");
   await page.evaluate(() => window.scrollTo(0, 0));
-  await tapStudioControl(page, page.getByRole("button", { name: "Trend", exact: true }));
+  const trend = page.getByRole("button", { name: "Trend", exact: true });
+  await tapStudioControl(page, trend);
+  await expect(trend).toHaveAttribute("aria-pressed", "true");
   await placeVisibleChartPoint(page, 0.35, 0.3);
   await placeVisibleChartPoint(page, 0.7, 0.45);
   const objectTree = page.getByRole("complementary", { name: "Object tree" });
@@ -55,7 +57,9 @@ test("Studio dialog and Object Tree state changes remain free of serious axe vio
 test("Studio Object Tree lock/unlock cycle stays free of serious axe WCAG 2.2 AA violations", async ({ page }) => {
   await page.goto("/");
   await page.evaluate(() => window.scrollTo(0, 0));
-  await tapStudioControl(page, page.getByRole("button", { name: "Trend", exact: true }));
+  const trend = page.getByRole("button", { name: "Trend", exact: true });
+  await tapStudioControl(page, trend);
+  await expect(trend).toHaveAttribute("aria-pressed", "true");
   await placeVisibleChartPoint(page, 0.32, 0.28);
   await placeVisibleChartPoint(page, 0.68, 0.48);
   const objectTree = page.getByRole("complementary", { name: "Object tree" });

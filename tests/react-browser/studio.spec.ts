@@ -182,7 +182,7 @@ test("Studio exposes deterministic replay playback controls and restores the wor
   await page.getByRole("button", { name: "Add", exact: true }).click();
   await expect(page.getByText("Indicators (3)", { exact: true })).toBeVisible();
   await page.evaluate(() => window.scrollTo(0, 0));
-  await page.getByRole("button", { name: "Trend", exact: true }).click();
+  await tapStudioControl(page, page.getByRole("button", { name: "Trend", exact: true }));
   await test.step("place replay drawing anchors with the active input modality", async () => {
     await placeVisibleChartPoint(page, 0.35, 0.24);
     await placeVisibleChartPoint(page, 0.65, 0.32);
@@ -301,7 +301,7 @@ test("Studio contextual drawing properties edit color, width, visibility, and lo
   await page.reload({ waitUntil: "load" });
   await expect(studioChartCanvas(page)).toHaveCount(1);
   await page.evaluate(() => window.scrollTo(0, 0));
-  await page.getByRole("button", { name: "Trend", exact: true }).click();
+  await tapStudioControl(page, page.getByRole("button", { name: "Trend", exact: true }));
   await placeVisibleChartPoint(page, 0.35, 0.24);
   await placeVisibleChartPoint(page, 0.65, 0.32);
   await expect(page.getByText("Drawings (1)", { exact: true })).toBeVisible();
