@@ -1085,17 +1085,25 @@ export default function MultiChartStudioClient() {
     dialogTriggerRef.current = null;
     dialogTriggerLabelRef.current = null;
     dialogTriggerTextRef.current = null;
-    const fallback = trigger !== null && document.contains(trigger)
+    const resolveTrigger = (): HTMLElement | null => trigger !== null && document.contains(trigger)
       ? trigger
       : triggerLabel === null
         ? Array.from(document.querySelectorAll<HTMLElement>("button")).find((candidate) => candidate.textContent?.trim() === triggerText) ?? null
         : Array.from(document.querySelectorAll<HTMLElement>("[aria-label]")).find((candidate) => candidate.getAttribute("aria-label") === triggerLabel) ?? null;
+    const fallback = resolveTrigger();
     if (fallback === null) return undefined;
     fallback.focus();
-    if (document.activeElement === fallback) return undefined;
-    const retry = window.requestAnimationFrame(() => {
-      if (document.contains(fallback) && document.activeElement !== fallback) fallback.focus();
-    });
+    let attempts = 0;
+    let retry = 0;
+    const restoreOnFrame = (): void => {
+      const current = resolveTrigger();
+      if (current !== null && document.activeElement !== current) current.focus();
+      if (current !== null && document.activeElement !== current && attempts < 4) {
+        attempts += 1;
+        retry = window.requestAnimationFrame(restoreOnFrame);
+      }
+    };
+    retry = window.requestAnimationFrame(restoreOnFrame);
     return () => window.cancelAnimationFrame(retry);
   }, [dialog]);
 
