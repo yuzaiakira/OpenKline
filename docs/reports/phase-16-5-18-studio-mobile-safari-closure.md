@@ -5,6 +5,7 @@
 **Starting documentation SHA:** `853b9c8ad47fb5fa427423dc59eda8ef4260e9b6`  
 **Runtime closure SHA:** `6905f66634f374315f712e4bf954394aaf325ab7`  
 **Latest engineering/inventory SHA before this report:** `8f1784b3f9b6ada55d0e19c4b82546e8c5615a84`  
+**Final readiness artifact:** `artifacts/release-readiness/2026-11-10T08-07-21-810Z/summary.json` (run on `a379132e5fd7d579022e8a265c2d79e5cdf88eff`)
 **Protected API baseline:** `4af4cc5e6d00bce7cde8a1666a95672947d5aa47`  
 **Official browser image:** `mcr.microsoft.com/playwright:v1.64.1-jammy`  
 
@@ -145,9 +146,11 @@ owner gate. No API baseline rewrite occurred.
 
 ## Release-readiness reconciliation
 
-The latest recorded readiness artifact before this report is
-`artifacts/release-readiness/2026-11-10T07-49-50-216Z/summary.json` (commit
-`b25bb88e191beb31d3c135a5d8b8a28989babd2e`), with status **NOT READY**. Its
+The final readiness artifact is
+`artifacts/release-readiness/2026-11-10T08-07-21-810Z/summary.json` (commit
+`a379132e5fd7d579022e8a265c2d79e5cdf88eff`), with status **NOT READY**. It
+records a clean checkout and passing typecheck, unit, package, distribution,
+audit, Next production build, and managed-browser compatibility gates. Its
 blockers are classified rather than hidden:
 
 - **Repository synchronization — BLOCKED:** branch `work` has no approved
