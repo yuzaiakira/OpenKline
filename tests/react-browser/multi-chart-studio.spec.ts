@@ -1,4 +1,4 @@
-import { expect, fillStudioControl, placeVisibleChartPoint, studioChartCanvas, tapStudioControl, test, type Locator } from "./studio-test.js";
+import { expect, fillStudioControl, placeVisibleChartPoint, selectStudioControl, studioChartCanvas, tapStudioControl, test, type Locator } from "./studio-test.js";
 
 async function dispatchChartWheel(canvas: Locator, deltaY: number): Promise<void> {
   // Mobile WebKit rejects Playwright's mouse.wheel API. Dispatch the same
@@ -985,7 +985,7 @@ test("Studio workspace library rename and delete preserve multi-panel content an
     secondaryId = await page.getByLabel("Workspace", { exact: true }).inputValue();
     expect(secondaryId).not.toBe(primaryId);
 
-    await page.getByLabel("Workspace", { exact: true }).selectOption(primaryId);
+    await selectStudioControl(page, page.getByLabel("Workspace", { exact: true }), primaryId);
     await expect(page.locator("[data-panel-id]")).toHaveCount(2);
     const before = await page.evaluate(() => window.localStorage.getItem("openkline-studio-workspaces-v1"));
     await tapStudioControl(page, page.getByRole("button", { name: "Rename", exact: true }));
@@ -1010,7 +1010,7 @@ test("Studio workspace library rename and delete preserve multi-panel content an
     expect(renamedId).toBe(primaryId);
 
     await tapStudioControl(page, page.getByRole("button", { name: "New", exact: true }).first());
-    await page.getByLabel("Workspace", { exact: true }).selectOption(primaryId);
+    await selectStudioControl(page, page.getByLabel("Workspace", { exact: true }), primaryId);
     await expect(page.locator("[data-panel-id]")).toHaveCount(2);
     await expect(page.locator('[data-workspace-restore-panels="2"]')).toBeVisible();
     await page.getByLabel("Active chart panel").selectOption("chart-1");
@@ -1023,7 +1023,7 @@ test("Studio workspace library rename and delete preserve multi-panel content an
   });
 
   await test.step("delete the other saved workspace without replacing live charts", async () => {
-    await page.getByLabel("Workspace", { exact: true }).selectOption(secondaryId);
+    await selectStudioControl(page, page.getByLabel("Workspace", { exact: true }), secondaryId);
     await expect(page.locator("[data-panel-id]")).toHaveCount(1);
     await page.getByLabel("Chart layout").selectOption("two-horizontal");
     await expect(page.locator("[data-panel-id]")).toHaveCount(2);

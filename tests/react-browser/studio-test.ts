@@ -85,6 +85,20 @@ export async function fillStudioControl(page: Page, locator: Locator, value: str
   await locator.pressSequentially(value);
 }
 
+/**
+ * Select an option after entering the native mobile control session. WebKit
+ * can leave a controlled React select unchanged when selectOption is invoked
+ * before a touch interaction has focused the control.
+ */
+export async function selectStudioControl(page: Page, locator: Locator, value: string): Promise<void> {
+  if (base.info().project.name !== "studio-mobile-safari") {
+    await locator.selectOption(value);
+    return;
+  }
+  await locator.tap();
+  await locator.selectOption(value);
+}
+
 type MainPaneFractions = {
   readonly topFraction: number;
   readonly bottomFraction: number;
