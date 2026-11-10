@@ -87,7 +87,13 @@ test("Studio KlineScript line numbers meet WCAG 1.4.3 after contrast hardening",
 test("Object Tree selected/locked state remains non-color-only and focusable", async ({ page }) => {
   await page.goto("/");
   await page.evaluate(() => window.scrollTo(0, 0));
-  await tapStudioControl(page, page.getByRole("button", { name: "Trend", exact: true }));
+  const trend = page.getByRole("button", { name: "Trend", exact: true });
+  await tapStudioControl(page, trend);
+  // Mobile WebKit can deliver the touch sequence before React has committed
+  // the active drawing tool. Wait for the observable toolbar state before the
+  // trusted canvas gesture so the first anchor cannot be interpreted as a
+  // crosshair move.
+  await expect(trend).toHaveAttribute("aria-pressed", "true");
   await placeVisibleChartPoint(page, 0.35, 0.3);
   await placeVisibleChartPoint(page, 0.7, 0.45);
   const objectTree = page.getByRole("complementary", { name: "Object tree" });

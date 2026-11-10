@@ -12,7 +12,7 @@ test("Rename watchlist empty submission keeps dialog open with aria-invalid and 
   await expect(dialog).toBeVisible();
   const value = dialog.getByLabel("Dialog value");
   await value.fill("   ");
-  await dialog.getByRole("button", { name: "Apply", exact: true }).click();
+  await tapStudioControl(page, dialog.getByRole("button", { name: "Apply", exact: true }));
   await expect(dialog).toBeVisible();
   await expect(value).toHaveAttribute("aria-invalid", "true");
   const alert = dialog.getByRole("alert");
@@ -29,7 +29,7 @@ test("Rename watchlist empty submission keeps dialog open with aria-invalid and 
   expect(contrast.pass, JSON.stringify(contrast)).toBe(true);
 
   await value.fill("Valid Watchlist Name");
-  await dialog.getByRole("button", { name: "Apply", exact: true }).click();
+  await tapStudioControl(page, dialog.getByRole("button", { name: "Apply", exact: true }));
   await expect(dialog).toBeHidden();
   await expect(trigger).toBeFocused();
 });
