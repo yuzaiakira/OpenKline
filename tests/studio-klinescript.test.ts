@@ -23,7 +23,7 @@ import {
   validateStudioScriptParameters,
   type StudioScriptTargetChart,
   type WorkspaceDocument,
-} from "../src/index.js";
+} from "../src/studio-entry.js";
 
 test("buildStudioUserScriptCatalog separates user scripts from built-in naming", () => {
   const catalog = buildStudioUserScriptCatalog([

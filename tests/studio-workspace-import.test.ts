@@ -12,7 +12,7 @@ import {
   parseStudioWorkspaceImportText,
   prepareStudioWorkspaceImport,
   type WorkspaceDocument,
-} from "../src/index.js";
+} from "../src/studio-entry.js";
 
 function chartWorkspace(): WorkspaceDocument {
   return {

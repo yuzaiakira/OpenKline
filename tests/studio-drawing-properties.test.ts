@@ -10,7 +10,7 @@ import {
   studioDrawingSupportsStyleField,
   toStudioDrawingColorInput,
   type ScopedDrawingChart,
-} from "../src/index.js";
+} from "../src/studio-entry.js";
 
 test("drawing property capabilities expose fill and text only where the engine uses them", () => {
   assert.equal(resolveStudioDrawingPropertyCapabilities("trend-line").fillColor, false);

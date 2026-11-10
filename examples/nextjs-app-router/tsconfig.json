@@ -16,7 +16,7 @@
     "baseUrl": ".",
     "paths": {
       "openkline": [
-        "../../src/index.ts"
+        "../../src/studio-entry.ts"
       ]
     },
     "resolveJsonModule": true,

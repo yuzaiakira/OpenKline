@@ -88,6 +88,53 @@ test("drawings support locked editing, undo/redo, and versioned round trips", ()
   assert.throws(() => engine.getAll(), DrawingLifecycleError);
 });
 
+test("drawing z-index has deterministic render and hit-test semantics", () => {
+  const engine = new DrawingEngine();
+  const back = engine.create("horizontal-line", {
+    id: "z-back",
+    points: [{ time: 10, price: 50 }],
+    zIndex: 0,
+    style: { color: "#ef4444" },
+  });
+  const front = engine.create("horizontal-line", {
+    id: "z-front",
+    points: [{ time: 10, price: 50 }],
+    zIndex: 1,
+    style: { color: "#3b82f6" },
+  });
+
+  assert.deepEqual(engine.getAll().map((drawing) => drawing.id), [back.id, front.id]);
+  assert.deepEqual(engine.getRenderItems(converter, bounds).map((item) => item.snapshot.id), [back.id, front.id]);
+  assert.equal(engine.hitTest(50, 50, converter, bounds)?.id, front.id);
+
+  engine.setZIndex(back.id, 5);
+  assert.deepEqual(engine.getAll().map((drawing) => drawing.id), [front.id, back.id]);
+  assert.deepEqual(engine.getRenderItems(converter, bounds).map((item) => item.snapshot.id), [front.id, back.id]);
+  assert.equal(engine.hitTest(50, 50, converter, bounds)?.id, back.id);
+  assert.equal(engine.undo(), true);
+  assert.deepEqual(engine.getAll().map((drawing) => drawing.id), [back.id, front.id]);
+  assert.equal(engine.redo(), true);
+  assert.deepEqual(engine.getAll().map((drawing) => drawing.id), [front.id, back.id]);
+
+  assert.throws(() => engine.setZIndex(back.id, Number.NaN), /must be finite/);
+  assert.throws(() => engine.setZIndex(back.id, Number.POSITIVE_INFINITY), /must be finite/);
+  assert.throws(() => engine.setZIndex("missing", 2), /Unknown drawing/);
+
+  front.setLocked(true);
+  engine.setZIndex(front.id, 99);
+  assert.equal(engine.get(front.id).zIndex, 1);
+
+  const saved = engine.serialize();
+  engine.restore({ version: 1, drawings: [] });
+  engine.restore(saved);
+  assert.deepEqual(engine.getAll().map((drawing) => ({ id: drawing.id, zIndex: drawing.zIndex })), [
+    { id: front.id, zIndex: 1 },
+    { id: back.id, zIndex: 5 },
+  ]);
+  engine.dispose();
+  assert.throws(() => engine.setZIndex(back.id, 0), DrawingLifecycleError);
+});
+
 test("drawing style patches merge color, width, visibility, and lock for property editors", () => {
   const engine = new DrawingEngine();
   const line = engine.create("trend-line", {

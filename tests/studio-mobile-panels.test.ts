@@ -7,7 +7,7 @@ import {
   formatStudioMobilePanelDetail,
   formatStudioMobilePanelLabel,
   isStudioMobileViewportWidth,
-} from "../src/index.js";
+} from "../src/studio-entry.js";
 
 test("isStudioMobileViewportWidth matches the 720px Studio compact breakpoint", () => {
   assert.equal(STUDIO_MOBILE_BREAKPOINT_PX, 720);

@@ -9,7 +9,7 @@ import {
   parseWatchlistDocument,
   StudioSynchronizationController,
   createPortfolioBacktestWorkspace,
-} from "../src/index.js";
+} from "../src/studio-entry.js";
 import type { WorkspaceDocument } from "../src/workspace.js";
 
 function legacyWorkspace(): WorkspaceDocument {

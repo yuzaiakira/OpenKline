@@ -41,6 +41,12 @@ chart.restoreDrawings(document);
 - `serializeDrawings()` and `restoreDrawings(document)` implement versioned
   persistence.
 
+`Chart.setDrawingZIndex` is implemented for the internal Studio layer and has
+focused Chart and DrawingEngine coverage. It remains an additive API under
+owner review for the Developer Preview: finite values are required, unknown
+IDs throw, locked drawings are unchanged, and drawing structure is read-only
+while replay is active. The protected API baseline is intentionally unchanged.
+
 ## Built-in types and options
 
 The built-in types are `horizontal-line`, `vertical-line`, `trend-line`,

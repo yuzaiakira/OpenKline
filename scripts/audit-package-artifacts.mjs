@@ -37,12 +37,16 @@ const results = packages.map(({ directory, name, allowReadme }) => {
   }
   const packed = pack(directory);
   const names = packed.files.map((file) => file.path);
+  const privateImplementation = name === "openkline"
+    ? /^(?:dist\/src\/(?:widget|research-execution)(?:\/|$)|dist\/src\/studio-entry\.|dist\/src\/studio\/(?:internal|drawing-ownership|drawing-properties|drawing-toolbar|indicator-explorer|klinescript-studio|mobile-panels|workspace-dirty|workspace-import|workspace-library)\.)/
+    : null;
   for (const file of names) {
     const allowed = file === "package.json" || (allowReadme && file === "README.md") || file.startsWith("dist/");
     if (!allowed) throw new Error(`${name} archive contains an unexpected file: ${file}`);
     if (/^(?:node_modules|\.env|artifacts|src)\//.test(file) || /(?:^|\/)(?:id_rsa|\.npmrc)$/i.test(file)) {
       throw new Error(`${name} archive contains a prohibited path: ${file}`);
     }
+    if (privateImplementation?.test(file)) throw new Error(`${name} archive contains a private implementation path: ${file}`);
   }
   return {
     name,

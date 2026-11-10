@@ -13,7 +13,7 @@ import {
   studioWorkspaceSelectorLabel,
   type StudioWorkspaceCollection,
   type WorkspaceDocument,
-} from "../src/index.js";
+} from "../src/studio-entry.js";
 
 function chartWorkspace(drawingId: string, color: string, locked = false, visible = true): WorkspaceDocument {
   return {

@@ -22,8 +22,10 @@ const dryRun = JSON.parse(execFileSync("npm", ["pack", "--dry-run", "--json", "-
   env: { ...process.env, NPM_CONFIG_CACHE: process.env.NPM_CONFIG_CACHE ?? "/tmp/openkline-npm-cache" },
 }))[0];
 const files = dryRun.files.map((file) => file.path);
+const privateImplementation = /^(?:dist\/src\/(?:widget|research-execution)(?:\/|$)|dist\/src\/studio-entry\.|dist\/src\/studio\/(?:internal|drawing-ownership|drawing-properties|drawing-toolbar|indicator-explorer|klinescript-studio|mobile-panels|workspace-dirty|workspace-import|workspace-library)\.)/;
 for (const file of files) {
   if (file.startsWith("examples/") || file.startsWith("src/") || file.startsWith("tests/") || file.startsWith("scripts/")) problems.push(`unintended package path: ${file}`);
+  if (privateImplementation.test(file)) problems.push(`private implementation leaked into package: ${file}`);
 }
 for (const file of ["dist/src/index.js", "dist/src/index.d.ts", "dist/src/klinescript/worker.js", "dist/src/screener/worker.js"]) {
   if (!files.includes(file)) problems.push(`required package file is absent from npm pack output: ${file}`);

@@ -12,7 +12,7 @@ import {
   studioDrawingToolGroupLabel,
   studioWorkspaceContentFingerprint,
   type WorkspaceDocument,
-} from "../src/index.js";
+} from "../src/studio-entry.js";
 import {
   hasInteractiveDrawingCancellation,
   registerInteractiveDrawingCancellation,

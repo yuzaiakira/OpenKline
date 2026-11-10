@@ -8,7 +8,7 @@ import {
   studioWorkspaceContentFingerprint,
   studioWorkspaceNeedsNavigationGuard,
   type WorkspaceDocument,
-} from "../src/index.js";
+} from "../src/studio-entry.js";
 
 function chartWorkspace(drawingColor: string): WorkspaceDocument {
   return {

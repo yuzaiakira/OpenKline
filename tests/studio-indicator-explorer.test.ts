@@ -11,7 +11,7 @@ import {
   studioIndicatorDefaultPane,
   studioWorkspaceContentFingerprint,
   type WorkspaceDocument,
-} from "../src/index.js";
+} from "../src/studio-entry.js";
 
 const SUPPORTED = [
   "SMA", "EMA", "RSI", "MACD", "BOLLINGER_BANDS", "ATR", "STOCHASTIC", "VWAP",

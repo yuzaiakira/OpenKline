@@ -5,7 +5,7 @@ import {
   clearScopedDrawingSelection,
   type DrawingStyle,
   type ScopedDrawingChart,
-} from "../src/index.js";
+} from "../src/studio-entry.js";
 
 function mockChart(initial: { id: string; style: DrawingStyle; selected?: boolean }): ScopedDrawingChart & {
   readonly state: { drawings: Array<{ id: string; style: DrawingStyle }>; selectedDrawingId: string | null };

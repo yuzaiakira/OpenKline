@@ -731,6 +731,101 @@ test("corporate-action split adjustment remains causal through replay seek and r
   expect(result.restored.close).toBeCloseTo(result.sourceClose / 2, 8);
 });
 
+test("Chart.setDrawingZIndex preserves ordering, history, workspace, replay, and lifecycle contracts", async ({ page }) => {
+  await page.goto("/examples/vanilla/index.html");
+  const result = await page.evaluate(() => {
+    type Candle = { time: number; open: number; high: number; low: number; close: number };
+    type Drawing = { id: string; zIndex: number; style: { locked?: boolean } };
+    type Replay = { start(): void; exit(): void; dispose(): void };
+    type Chart = {
+      getData(): Candle[];
+      addDrawing(type: string, options: object): { id: string };
+      getDrawings(): Drawing[];
+      setDrawingZIndex(id: string, zIndex: number): void;
+      setDrawingLocked(id: string, locked: boolean): void;
+      undoDrawing(): boolean;
+      redoDrawing(): boolean;
+      serializeWorkspace(): unknown;
+      restoreWorkspace(document: unknown): unknown;
+      createReplay(options: { source: Candle[]; startAt: number }): Replay;
+      subscribe(name: string, listener: (event: unknown) => void): () => void;
+      destroy(): void;
+    };
+    const chart = (globalThis as unknown as { __openklineChart: Chart }).__openklineChart;
+    const data = chart.getData();
+    const point = { time: data[30]!.time, price: data[30]!.close };
+    const back = chart.addDrawing("horizontal-line", { id: "z-back", points: [point], zIndex: 0, style: { color: "#ef4444", lineWidth: 4 } });
+    const front = chart.addDrawing("horizontal-line", { id: "z-front", points: [point], zIndex: 1, style: { color: "#3b82f6", lineWidth: 4 } });
+    let selectionEvents = 0;
+    const unsubscribe = chart.subscribe("drawingSelection", () => { selectionEvents += 1; });
+    const beforeRender = (document.querySelector("canvas") as HTMLCanvasElement).toDataURL();
+    chart.setDrawingZIndex(back.id, 5);
+    const afterRender = (document.querySelector("canvas") as HTMLCanvasElement).toDataURL();
+    const afterValid = chart.getDrawings().map((drawing) => ({ id: drawing.id, zIndex: drawing.zIndex }));
+
+    const invalid: string[] = [];
+    for (const value of [Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY]) {
+      try { chart.setDrawingZIndex(back.id, value); } catch (error) { invalid.push(error instanceof Error ? error.message : String(error)); }
+    }
+    let unknown = "";
+    try { chart.setDrawingZIndex("missing", 2); } catch (error) { unknown = error instanceof Error ? error.message : String(error); }
+
+    const undoChanged = chart.undoDrawing();
+    const afterUndo = chart.getDrawings().map((drawing) => ({ id: drawing.id, zIndex: drawing.zIndex }));
+    const redoChanged = chart.redoDrawing();
+    const afterRedo = chart.getDrawings().map((drawing) => ({ id: drawing.id, zIndex: drawing.zIndex }));
+    chart.setDrawingLocked(front.id, true);
+    chart.setDrawingZIndex(front.id, 99);
+    const locked = chart.getDrawings().find((drawing) => drawing.id === front.id);
+
+    const saved = chart.serializeWorkspace();
+    chart.setDrawingZIndex(back.id, -5);
+    chart.restoreWorkspace(saved);
+    const restored = chart.getDrawings().map((drawing) => ({ id: drawing.id, zIndex: drawing.zIndex }));
+
+    const replay = chart.createReplay({ source: data, startAt: data[0]!.time });
+    replay.start();
+    let replayError = "";
+    try { chart.setDrawingZIndex(back.id, 7); } catch (error) { replayError = error instanceof Error ? error.message : String(error); }
+    replay.exit();
+    replay.dispose();
+    unsubscribe();
+    chart.destroy();
+    let disposed = "";
+    try { chart.setDrawingZIndex(back.id, 0); } catch (error) { disposed = error instanceof Error ? error.message : String(error); }
+    return {
+      afterValid,
+      renderChanged: beforeRender !== afterRender,
+      selectionEvents,
+      invalid,
+      unknown,
+      locked,
+      undoChanged,
+      afterUndo,
+      redoChanged,
+      afterRedo,
+      restored,
+      replayError,
+      disposed,
+    };
+  });
+
+  expect(result.afterValid).toEqual([{ id: "z-front", zIndex: 1 }, { id: "z-back", zIndex: 5 }]);
+  expect(result.renderChanged).toBe(true);
+  expect(result.selectionEvents).toBeGreaterThanOrEqual(1);
+  expect(result.invalid).toHaveLength(3);
+  expect(result.invalid.every((message) => message.includes("finite"))).toBe(true);
+  expect(result.unknown).toMatch(/Unknown drawing/);
+  expect(result.locked).toMatchObject({ id: "z-front", zIndex: 1, style: { locked: true } });
+  expect(result.undoChanged).toBe(true);
+  expect(result.afterUndo).toEqual([{ id: "z-back", zIndex: 0 }, { id: "z-front", zIndex: 1 }]);
+  expect(result.redoChanged).toBe(true);
+  expect(result.afterRedo).toEqual([{ id: "z-front", zIndex: 1 }, { id: "z-back", zIndex: 5 }]);
+  expect(result.restored).toEqual([{ id: "z-front", zIndex: 1 }, { id: "z-back", zIndex: 5 }]);
+  expect(result.replayError).toMatch(/Chart structure is read-only during replay/);
+  expect(result.disposed).toMatch(/destroyed|disposed|lifecycle/i);
+});
+
 test("chart destroy detaches the canvas and releases its pixel backing store", async ({ page }) => {
   await page.goto("/examples/vanilla/index.html");
   const result = await page.evaluate(async () => {
