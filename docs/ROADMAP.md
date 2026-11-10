@@ -1,5 +1,41 @@
 # Roadmap
 
+## Phase 16.5.18 — Studio Mobile Safari closure and release-gate reconciliation
+
+Phase 16.5.18 is **ENGINEERING COMPLETE**. The authoritative managed WebKit
+Studio artifact is
+`artifacts/studio-browser-verification/2026-11-10T07-26-51-917Z/summary.json`:
+the serial `studio-mobile-safari` project passed **76 expected, 0 skipped, 0
+unexpected, and 0 flaky** with Playwright 1.64.1 and WebKit 27.2. The old
+Phase 16.5.17 count of 68 expected is reconciled by the current 76-spec
+inventory; the previous five unexpected failures and three serial-cascade
+records are all accounted for. The official Studio Chromium, Firefox, and
+Mobile Chrome projects passed **228/228**, and the standalone managed matrix
+passed **256 expected, 44 conditional skips, 0 unexpected, 0 flaky**.
+
+The five failures were caused by a Strict Mode synchronization cleanup race,
+hidden-panel crosshair event handling, and Mobile WebKit touch/focus assumptions
+in drawing controls and controlled workspace dialogs. The app now defers
+controller cleanup safely, emits a resolved UTC crosshair time for hidden
+targets, restores detached dialog focus, and uses observable touch/state helpers
+for mobile controls. The fixes preserve inactive-panel ownership and desktop
+Studio behavior; they do not weaken assertions or add broad skips.
+
+Core/React boundaries remain **1,055 exports** (1,048 Core and 7 React); 101
+private Studio helpers remain out of the root package and 27 historical
+compatibility names remain in the protected baseline. `Chart.setDrawingZIndex`
+and effective licensing remain **OWNER APPROVAL REQUIRED**. Package and
+installed-consumer checks are **TECHNICALLY READY** and a Developer Preview is
+**CONDITIONALLY READY**. Publication is **BLOCKED** by branch/upstream
+synchronization, unavailable `/usr/bin/chromium` paths in two legacy scripts,
+offline cache metadata, legal/notices, physical devices, formal AT/WCAG,
+visual approval, and release authorization. See
+[`docs/reports/phase-16-5-18-studio-mobile-safari-closure.md`](reports/phase-16-5-18-studio-mobile-safari-closure.md)
+for exact test identities, errors, root causes, artifacts, and manual checklists.
+
+No publication, tag, release, merge, visibility change, baseline rewrite, or
+license activation is authorized by this phase.
+
 ## Phase 16.5.17 — Package surface hardening and Developer Preview rehearsal
 
 Phase 16.5.17 is **technically ready for package and consumer review;

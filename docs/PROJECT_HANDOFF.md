@@ -1,5 +1,38 @@
 # OpenKline Project Handoff
 
+## Phase 16.5.18 addendum — Studio Mobile Safari closure and release-gate reconciliation
+
+Phase 16.5.18 is **ENGINEERING COMPLETE**. The official serial
+`studio-mobile-safari` run in
+`mcr.microsoft.com/playwright:v1.64.1-jammy` passed **76 expected, 0 skipped,
+0 unexpected, and 0 flaky** on managed WebKit 27.2. The authoritative evidence
+is [`docs/reports/phase-16-5-18-studio-mobile-safari-closure.md`](reports/phase-16-5-18-studio-mobile-safari-closure.md)
+and `artifacts/studio-browser-verification/2026-11-10T07-26-51-917Z/summary.json`.
+The prior five failures were reproduced from the Phase 16.5.17 artifact,
+classified, fixed, and covered by touch/focus/lifecycle regressions; the old
+68-expected inventory is reconciled as 76 current specs (five unexpected plus
+three serial-cascade records in the old report).
+
+The same managed Studio workflow passed **228/228** across Chromium, Firefox,
+and Mobile Chrome. The standalone managed matrix passed **256 expected, 44
+conditional skips, 0 unexpected, and 0 flaky**. The Core/React inventory is
+unchanged at **1,055 exports** (Core 1,048; React 7), the 101 private Studio
+helpers remain isolated, and the protected API baseline remains unchanged.
+`Chart.setDrawingZIndex` is still **OWNER APPROVAL REQUIRED**.
+
+The code and installed-package consumers are **TECHNICALLY READY**, and the
+Developer Preview is **CONDITIONALLY READY**. Publication remains **BLOCKED**:
+`work` has no approved upstream synchronization, the legacy browser scripts
+require unavailable `/usr/bin/chromium` in the pinned image, offline cache
+metadata is incomplete, and physical-device, formal accessibility, visual,
+legal/notices, API, and release-authorization gates remain open. No package,
+tag, release, merge, visibility change, or license activation was performed.
+
+The prepared physical-device and accessibility checklists are in the Phase
+16.5.18 report. They must be executed on physical iPhone/iPad and Android
+devices and with VoiceOver, TalkBack, NVDA, keyboard-only, chart alternatives,
+reduced-motion, contrast, and WCAG review before a public release decision.
+
 **Milestone:** Phase 16.5.17 Package surface hardening and Developer Preview rehearsal
 **Review date:** 2026-11-10
 **Starting source revision:** `5bd78565b981665230de61a53ded5789f0311c07`
