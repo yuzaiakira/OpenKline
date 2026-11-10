@@ -1569,7 +1569,10 @@ test("Studio KlineScript compiles, applies via Worker, dirty-tracks, and restore
     await expect(scriptRow).toHaveCount(1);
     const removeId = await scriptRow.getAttribute("data-applied-indicator-id");
     expect(removeId).toBeTruthy();
-    const remove = scriptRow.getByRole("button", { name: `Remove ${removeId}`, exact: true });
+    // The applied row is the authoritative scope; its generated instance id
+    // can be renumbered while a mobile panel is restored, so match the remove
+    // action by its stable accessible prefix.
+    const remove = scriptRow.getByRole("button", { name: /^Remove / });
     await expect(remove).toBeEnabled();
     await tapStudioControl(page, remove);
     await expect(page.getByText(new RegExp(`Removed ${removeId}`))).toBeVisible();

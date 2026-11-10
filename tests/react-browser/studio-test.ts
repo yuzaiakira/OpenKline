@@ -67,6 +67,15 @@ export async function tapStudioControl(page: Page, locator: Locator): Promise<vo
     return;
   }
   await locator.tap();
+  // Drawing-tool buttons expose their activation as aria-pressed. If WebKit
+  // completed the touch sequence without delivering the React click, retry
+  // once after the next layout frame; other toggle controls intentionally keep
+  // their one-tap semantics.
+  const drawingTool = await locator.evaluateAll((elements) => elements[0]?.getAttribute("data-drawing-tool") ?? null);
+  if (drawingTool !== null && await locator.getAttribute("aria-pressed") !== "true") {
+    await page.evaluate(() => new Promise<void>((resolve) => window.requestAnimationFrame(() => resolve())));
+    if (await locator.getAttribute("aria-pressed") !== "true") await locator.tap();
+  }
 }
 
 /**
