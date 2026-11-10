@@ -62,19 +62,22 @@ test("public chart synchronization follows UTC timestamps and cleans up registra
 test("synchronization publishes a UTC crosshair while a target chart is temporarily hidden", async ({ page }) => {
   await page.goto("/examples/vanilla/index.html");
   const result = await page.evaluate(async () => {
-    const module = await import("/dist/src/index.js");
+    const moduleUrl: string = "/dist/src/index.js";
+    const module = await import(moduleUrl);
+    const ChartSynchronizationController = module.ChartSynchronizationController as typeof import("../../src/synchronization.js").ChartSynchronizationController;
+    const createChart = module.createChart as typeof import("../../src/chart.js").createChart;
     const firstRoot = document.createElement("div");
     const secondRoot = document.createElement("div");
     firstRoot.style.cssText = "width: 400px; height: 240px";
     secondRoot.style.cssText = "display: none; width: 400px; height: 240px";
     document.body.append(firstRoot, secondRoot);
-    const first = module.createChart(firstRoot, { width: 400, height: 240 });
-    const second = module.createChart(secondRoot, { autoSize: true });
+    const first = createChart(firstRoot, { width: 400, height: 240 });
+    const second = createChart(secondRoot, { autoSize: true });
     const candle = (time: number, close: number) => ({ time, open: close - 1, high: close + 1, low: close - 2, close, volume: 1 });
     first.addCandlestickSeries({ id: "first" }).setData([candle(1_000, 10), candle(2_000, 11), candle(3_000, 12)]);
     second.addCandlestickSeries({ id: "second" }).setData([candle(1_000, 20), candle(3_000, 21), candle(5_000, 22)]);
     second.fitContent();
-    const controller = new module.ChartSynchronizationController({ crosshair: true });
+    const controller = new ChartSynchronizationController({ crosshair: true });
     controller.addChart("first", first);
     controller.addChart("second", second);
     const events: Array<number | null> = [];

@@ -87,7 +87,7 @@ export async function tapStudioControl(page: Page, locator: Locator): Promise<vo
  * controlled React input unchanged when locator.fill() runs before the page's
  * touch/input session is focused, so focus it with a real tap first.
  */
-export async function fillStudioControl(page: Page, locator: Locator, value: string): Promise<void> {
+export async function fillStudioControl(_page: Page, locator: Locator, value: string): Promise<void> {
   if (base.info().project.name !== "studio-mobile-safari") {
     await locator.fill(value);
     return;
@@ -119,7 +119,7 @@ export async function fillStudioControl(page: Page, locator: Locator, value: str
  * can leave a controlled React select unchanged when selectOption is invoked
  * before a touch interaction has focused the control.
  */
-export async function selectStudioControl(page: Page, locator: Locator, value: string): Promise<void> {
+export async function selectStudioControl(_page: Page, locator: Locator, value: string): Promise<void> {
   if (base.info().project.name !== "studio-mobile-safari") {
     await locator.selectOption(value);
     return;
