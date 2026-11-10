@@ -1,5 +1,43 @@
 # Roadmap
 
+## Phase 16.5.16 — Public API owner review and Developer Preview scope
+
+Phase 16.5.16 is **implemented as an owner-review dossier; API approval and
+release remain open**. The reviewed source is
+`b8b0981728a5a0da39e23c96e0a1ce4d25197a68` on branch `work`, and the protected
+baseline remains `4af4cc5e6d00bce7cde8a1666a95672947d5aa47`. Previous milestone
+commits `505847435f0f623ce9bcbe720ad80c7e88b71d4e` and
+`b8b0981728a5a0da39e23c96e0a1ce4d25197a68` are present in the checkout.
+
+The current inventory is **1,156 exports** (383 runtime, 773 type) versus
+1,055 in the baseline. The additive delta contains **101 root Studio exports**
+(64 runtime, 37 type), all classified `INTERNAL_ONLY`; the recommended action
+is to remove or redesign their root exposure before claiming a deliberate Core
+preview. `Chart.setDrawingZIndex` is reviewed separately and remains
+`DEFERRED` pending direct Chart tests, documentation, and owner acceptance of
+locked, error, replay, event, and lifecycle semantics. No React export is
+additive in this delta; the seven existing adapter exports remain conditional
+preview candidates.
+
+`npm run build` and `npm run api:inventory` pass, with inventory generation
+reporting `baselineWritten: false`. `npm run api:diagnostics` returns
+`PASS_ADDITIVE_REVIEW_REQUIRED` with no removals; strict `npm run api:check`
+remains an expected owner-gate failure for the Chart hash and additive root
+surface. The complete inventory, grouped recommendations, Core/React/Studio/
+Widget/Research boundary review, package metadata review, security findings,
+and owner checklist are in
+[`docs/reviews/public-api-owner-review-phase-16-5-16.md`](reviews/public-api-owner-review-phase-16-5-16.md).
+
+The proposed Developer Preview is conditional: an explicit framework-
+independent `openkline` allowlist plus the optional React adapter. KlineScript
+and advanced analytics require experimental labels and host trust boundaries;
+Studio, Widget, Research Execution, broker/live execution, hosted services,
+and credentials remain excluded. License/NOTICE adoption, React prerelease
+peer/version policy, physical-device and manual accessibility review, GitHub
+Actions verification, owner API approval, and publication authorization remain
+open. No baseline rewrite, package publication, tag, release, merge, or
+visibility change is authorized by this phase.
+
 ## Phase 16.5.15 — Mobile Safari closure and API baseline recovery
 
 Phase 16.5.15 is **implemented and automated-browser verified; external

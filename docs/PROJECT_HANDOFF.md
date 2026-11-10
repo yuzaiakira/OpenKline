@@ -1,11 +1,44 @@
 # OpenKline Project Handoff
 
-**Milestone:** Phase 16.5.15 Mobile Safari closure and API baseline recovery
-**Review date:** 2026-11-09  
+**Milestone:** Phase 16.5.16 Public API owner review and Developer Preview scope
+**Review date:** 2026-11-10
 **Starting source revision:** `1b7f1f4190e8c0b6574a1230f483f81e9ce804a4`
 **Compatibility-fix commit:** `505847435f0f623ce9bcbe720ad80c7e88b71d4e`
+**Owner-review source revision:** `b8b0981728a5a0da39e23c96e0a1ce4d25197a68`
+**Owner-review dossier:** `docs/reviews/public-api-owner-review-phase-16-5-16.md`
+**Protected API baseline:** `4af4cc5e6d00bce7cde8a1666a95672947d5aa47`
 **Working branch:** `work`  
 **Release classification:** Developer Preview engineering handoff; Stable 1.0 and public release gates remain open.
+
+## Phase 16.5.16 outcome
+
+This increment produces an owner-review dossier for the public contract at
+`b8b0981728a5a0da39e23c96e0a1ce4d25197a68`. The current inventory contains
+**1,156 exports** (**383 runtime, 773 type**), compared with **1,055** in the
+protected baseline. The additive delta is **101 root exports** (**64 runtime,
+37 type**), all from `./studio/index.js`; the React package has no additive
+entry in this delta. Every one of those Studio exports is classified
+`INTERNAL_ONLY`, with a recommended root-boundary `REMOVE_OR_REDESIGN` action.
+`Chart.setDrawingZIndex` is reviewed separately and remains `DEFERRED` pending
+direct Chart tests, documentation, and owner acceptance of its event, lock,
+replay, and lifecycle behavior.
+
+`npm run build` and `npm run api:inventory` pass. Inventory generation reports
+`baselineWritten: false`. `npm run api:diagnostics` returns
+`PASS_ADDITIVE_REVIEW_REQUIRED` with no removed exports and a structural
+additive Chart method. `npm run api:check` remains an intentional owner-gate
+failure because the strict Chart hash changed and 101 additive exports require
+review. The protected baseline was not modified.
+
+The proposed Developer Preview is a conditional, allowlisted Core plus React
+scope. Studio, Widget, and Research Execution remain private or excluded;
+KlineScript and advanced analytics require explicit experimental labeling and
+host trust boundaries. The current ESM export maps, declarations, source maps,
+tree-shaking metadata, lifecycle behavior, React peer range, and package
+metadata are recorded in the dossier. Effective license/NOTICE adoption,
+physical-device and manual accessibility review, GitHub Actions verification,
+owner API approval, and publication authorization remain open. No package,
+tag, release, merge, or visibility change is authorized by this phase.
 
 ## Phase 16.5.15 outcome
 
@@ -103,6 +136,7 @@ stabilization changes in this handoff:
 | Official managed React/Studio Firefox + Mobile Chrome | PASS | Same pinned image and serial React/compat config: 152 passed, 0 failed, 0 skipped after the conditional Chromium executable-path fix. |
 | `npm run api:check` | FAIL / owner gate | The tracked baseline and historical source commit are available. Strict compatibility fails only because the current revision adds `Chart.setDrawingZIndex` and 101 root exports; no removals or changed declarations were reported. |
 | `npm run api:diagnostics` | PASS_ADDITIVE_REVIEW_REQUIRED | Baseline `4af4cc5e6d00bce7cde8a1666a95672947d5aa47` was recovered with an exact remote fetch. Diagnostics exit 0 and require owner review; the baseline was not rewritten. |
+| `npm run api:inventory` | PASS | Current inventory is generated from `b8b0981728a5a0da39e23c96e0a1ce4d25197a68` with 383 runtime and 773 type exports; `baselineWritten: false`. |
 | `npm run browser:verify` on the host | BLOCKED | Playwright-managed browser executables are absent. Direct execution in the pinned official image supplied the standalone evidence above. |
 | `npm run release:readiness` | BLOCKED by repository state | The current branch is `work` without an upstream; the policy also requires clean synchronized `main`/`origin/main`. This is an external release-state gate, not a product pass. |
 
@@ -162,11 +196,16 @@ visual baselines remain unverified.
 ## Decisions still requiring an owner
 
 - Restore the exact protected API baseline or approve a reviewed baseline
-  adoption for the `Chart`, workspace, and calendar-resolver additive surface.
-  The baseline file and historical commit are now available; the remaining
-  decision is owner review of the additive inventory.
+  adoption only after the Phase 16.5.16 dossier's exact inventory is accepted.
+  All 101 additive Studio root exports are currently `INTERNAL_ONLY`; the
+  `Chart.setDrawingZIndex` method is `DEFERRED` pending direct Chart evidence.
+- Approve an exact framework-independent Core allowlist and the seven existing
+  React adapter exports for a conditional Developer Preview; resolve the
+  React prerelease peer range, lifecycle/SSR contract, and package metadata.
+- Keep Widget and Research Execution excluded, and decide whether KlineScript
+  and advanced analytics receive an explicitly experimental preview label.
 - Obtain qualified legal/counsel clearance, adopt an effective license and
-  notices, and decide the exact Core/React distribution scope.
+  notices, and complete the third-party attribution review.
 - Approve the supported browser/device matrix, accessibility and visual review,
   and any Mobile Safari exceptions.
 - Explicitly authorize package publication, tags, GitHub release, and registry
