@@ -31,9 +31,10 @@ the Playwright-managed WebKit executable
 `/ms-playwright/webkit-2370/pw_run.sh`, and no page or console errors. This is
 managed iPhone 13 emulation evidence, not physical iOS acceptance.
 
-The same official Studio workflow passed **228 expected, 0 skipped, 0
-unexpected, 0 flaky** across `studio-chromium`, `studio-firefox`, and
-`studio-mobile-chrome`. The standalone portable matrix passed **256 expected,
+The same official Studio workflow passed **76/76** in each of
+`studio-chromium`, `studio-firefox`, and `studio-mobile-chrome` (**228
+expected, 0 skipped, 0 unexpected, 0 flaky** in aggregate). The standalone
+portable matrix passed **256 expected,
 44 conditional skips, 0 unexpected, 0 flaky** across Chromium, Firefox, WebKit,
 Mobile Chrome, and Mobile Safari. Its artifact is
 `artifacts/browser-verification/2026-11-10T07-35-42-890Z/summary.json` and its
@@ -163,7 +164,8 @@ blockers are classified rather than hidden:
 - **Offline consumer smoke — BLOCKED by environment cache:** the isolated
   offline cache lacked registry metadata; the CA-backed installed-package run
   passed online.
-- **Effective license and third-party notices — OWNER APPROVAL REQUIRED /`BLOCKED`:**
+- **Effective license and third-party notices — OWNER APPROVAL REQUIRED /
+  BLOCKED:**
   the 70-entry inventory validates, but no license or NOTICE text was activated
   and legal review is still open.
 - **Physical devices — BLOCKED:** no physical iPhone, iPad, or Android run was
