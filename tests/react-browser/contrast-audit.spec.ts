@@ -87,7 +87,7 @@ test("Studio KlineScript line numbers meet WCAG 1.4.3 after contrast hardening",
 test("Object Tree selected/locked state remains non-color-only and focusable", async ({ page }) => {
   await page.goto("/");
   await page.evaluate(() => window.scrollTo(0, 0));
-  await page.getByRole("button", { name: "Trend", exact: true }).click();
+  await tapStudioControl(page, page.getByRole("button", { name: "Trend", exact: true }));
   await placeVisibleChartPoint(page, 0.35, 0.3);
   await placeVisibleChartPoint(page, 0.7, 0.45);
   const objectTree = page.getByRole("complementary", { name: "Object tree" });

@@ -37,7 +37,7 @@ test("Rename watchlist empty submission keeps dialog open with aria-invalid and 
 test("Dialog cancel restores focus and leaves Object Tree semantics intact", async ({ page }) => {
   await page.goto("/");
   await page.evaluate(() => window.scrollTo(0, 0));
-  await page.getByRole("button", { name: "Trend", exact: true }).click();
+  await tapStudioControl(page, page.getByRole("button", { name: "Trend", exact: true }));
   await placeVisibleChartPoint(page, 0.3, 0.35);
   await placeVisibleChartPoint(page, 0.65, 0.5);
   const objectTree = page.getByRole("complementary", { name: "Object tree" });
@@ -56,7 +56,7 @@ test("Dialog cancel restores focus and leaves Object Tree semantics intact", asy
 test("Hiding a drawing while its Hide control is focused remaps to Show without focus loss", async ({ page }) => {
   await page.goto("/");
   await page.evaluate(() => window.scrollTo(0, 0));
-  await page.getByRole("button", { name: "Trend", exact: true }).click();
+  await tapStudioControl(page, page.getByRole("button", { name: "Trend", exact: true }));
   await placeVisibleChartPoint(page, 0.32, 0.28);
   await placeVisibleChartPoint(page, 0.7, 0.48);
   const objectTree = page.getByRole("complementary", { name: "Object tree" });
@@ -74,13 +74,13 @@ test("Hiding a drawing while its Hide control is focused remaps to Show without 
 test("Locking a selected drawing updates locked state while selection control remains named", async ({ page }) => {
   await page.goto("/");
   await page.evaluate(() => window.scrollTo(0, 0));
-  await page.getByRole("button", { name: "Trend", exact: true }).click();
+  await tapStudioControl(page, page.getByRole("button", { name: "Trend", exact: true }));
   await placeVisibleChartPoint(page, 0.4, 0.3);
   await placeVisibleChartPoint(page, 0.72, 0.44);
   const objectTree = page.getByRole("complementary", { name: "Object tree" });
   await expect(objectTree).toHaveAttribute("data-object-tree-ready", "true");
-  await objectTree.getByRole("button", { name: "Select drawing-1", exact: true }).click();
-  await objectTree.getByRole("button", { name: "Lock drawing-1", exact: true }).click();
+  await tapStudioControl(page, objectTree.getByRole("button", { name: "Select drawing-1", exact: true }));
+  await tapStudioControl(page, objectTree.getByRole("button", { name: "Lock drawing-1", exact: true }));
   await expect(objectTree.locator('[data-drawing-id="drawing-1"]')).toHaveAttribute("data-drawing-locked", "true");
   await expect(objectTree.getByRole("button", { name: "Unlock drawing-1", exact: true })).toBeVisible();
   await expect(objectTree.getByRole("button", { name: "Select drawing-1", exact: true })).toBeVisible();

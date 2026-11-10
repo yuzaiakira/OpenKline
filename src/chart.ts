@@ -2542,15 +2542,23 @@ export class Chart {
       return null;
     }
     if (!Number.isFinite(time)) throw new Error("Crosshair time must be finite or null");
-    const context = this.getPrimaryScaleContext();
     const times = this.model.getVisibleData().times;
-    if (context === null || times.length === 0) return null;
+    if (times.length === 0) return null;
     const nearest = nearestTime(times, time);
     if (nearest === null) return null;
+    const context = this.getPrimaryScaleContext();
+    // A synchronized chart may be temporarily display:none on responsive
+    // Studio layouts. Preserve and publish the UTC coordinate even when there
+    // is no drawable scale context yet; the next visible resize will render it.
+    if (context === null) {
+      this.crosshair = null;
+      if (this.interaction.crosshair) this.emitCrosshair(null, null, nearest);
+      return nearest;
+    }
     const x = context.timeScale.xForTime(nearest);
     const y = (context.bounds.top + context.bounds.bottom) / 2;
     this.crosshair = { x, y };
-    if (this.interaction.crosshair) this.emitCrosshair(x, y);
+    if (this.interaction.crosshair) this.emitCrosshair(x, y, nearest);
     this.renderCrosshairFrame();
     return nearest;
   }
@@ -3038,13 +3046,24 @@ export class Chart {
     this.canvas.addEventListener("keydown", this.handleKeyDown);
   }
 
-  private emitCrosshair(x: number | null, y: number | null): void {
+  private emitCrosshair(x: number | null, y: number | null, timeOverride?: number): void {
     const data = this.model.getVisibleData();
     const event: CrosshairMoveEvent = { time: null, price: null, formattedPrice: null, x: x ?? 0, y: y ?? 0, series: [] };
     const bounds = getPaneBounds(this.width, this.height, data.panes);
     const firstPane = bounds[0];
     const activePane = bounds.find((pane) => y !== null && y >= pane.top && y <= pane.bottom);
-    if (
+    if (timeOverride !== undefined && Number.isFinite(timeOverride)) {
+      event.time = timeOverride;
+      const nearest = nearestTime(data.times, timeOverride);
+      event.series = data.series.map((series) => ({
+        id: series.id,
+        type: series.type,
+        ...(series.title === undefined ? {} : { title: series.title }),
+        value: nearest === null
+          ? null
+          : series.data.find((point) => point.time === nearest) ?? null,
+      }));
+    } else if (
       x !== null
       && y !== null
       && firstPane !== undefined

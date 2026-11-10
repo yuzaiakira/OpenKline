@@ -67,9 +67,22 @@ export async function tapStudioControl(page: Page, locator: Locator): Promise<vo
     await locator.click();
     return;
   }
-  const box = await locator.boundingBox();
-  if (box === null) throw new Error("Studio control is not visible for Mobile Safari tap");
-  await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2);
+  await locator.tap();
+}
+
+/**
+ * Enter text through the emulated device keyboard. Mobile WebKit can leave a
+ * controlled React input unchanged when locator.fill() runs before the page's
+ * touch/input session is focused, so focus it with a real tap first.
+ */
+export async function fillStudioControl(page: Page, locator: Locator, value: string): Promise<void> {
+  if (base.info().project.name !== "studio-mobile-safari") {
+    await locator.fill(value);
+    return;
+  }
+  await locator.tap();
+  await locator.press("ControlOrMeta+A");
+  await locator.pressSequentially(value);
 }
 
 type MainPaneFractions = {

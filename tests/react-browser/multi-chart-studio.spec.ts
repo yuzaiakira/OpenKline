@@ -1,4 +1,4 @@
-import { expect, placeVisibleChartPoint, studioChartCanvas, tapStudioControl, test, type Locator } from "./studio-test.js";
+import { expect, fillStudioControl, placeVisibleChartPoint, studioChartCanvas, tapStudioControl, test, type Locator } from "./studio-test.js";
 
 async function dispatchChartWheel(canvas: Locator, deltaY: number): Promise<void> {
   // Mobile WebKit rejects Playwright's mouse.wheel API. Dispatch the same
@@ -68,8 +68,8 @@ test("multi-chart Studio preserves panel identity, isolated state, sync settings
       await expect(page.locator('[data-panel-id="chart-4"]').getByText(/AAPL/)).toBeVisible();
     }
   });
-  await page.getByLabel("Sync crosshair").check();
-  await page.getByLabel("Sync visible range").check();
+  await tapStudioControl(page, page.getByLabel("Sync crosshair"));
+  await tapStudioControl(page, page.getByLabel("Sync visible range"));
   await expect(page.getByLabel("Sync crosshair")).toBeChecked();
   await expect(page.getByLabel("Sync visible range")).toBeChecked();
 
@@ -124,8 +124,8 @@ test("Studio synchronizes crosshair and visible UTC ranges across different time
   await page.getByLabel("Active chart panel").selectOption("chart-2");
   await page.getByLabel("Active timeframe").selectOption("4h");
   await page.getByLabel("Active chart panel").selectOption("chart-1");
-  await page.getByLabel("Sync crosshair").check();
-  await page.getByLabel("Sync visible range").check();
+  await tapStudioControl(page, page.getByLabel("Sync crosshair"));
+  await tapStudioControl(page, page.getByLabel("Sync visible range"));
 
   const firstCanvas = page.locator('[data-panel-id="chart-1"] canvas');
   const secondPanel = page.locator('[data-panel-id="chart-2"]');
@@ -519,8 +519,9 @@ test("Studio management actions use accessible dialogs instead of browser blocki
 
 test("Studio snaps drawing anchors to visible candle timestamps and preserves raw anchors across scale changes", async ({ page }) => {
   await page.goto("/");
-  await page.getByLabel("Snap drawings to visible OHLC").check();
-  await page.getByRole("button", { name: "Ray", exact: true }).click();
+  await tapStudioControl(page, page.getByLabel("Snap drawings to visible OHLC"));
+  await expect(page.getByLabel("Snap drawings to visible OHLC")).toBeChecked();
+  await tapStudioControl(page, page.getByRole("button", { name: "Ray", exact: true }));
   await test.step("place drawing anchors with the active input modality", async () => {
     await placeVisibleChartPoint(page, 0.45, 0.24);
     await placeVisibleChartPoint(page, 0.72, 0.32);
@@ -744,9 +745,9 @@ test("Studio import validates names, rejects invalid files, and restores multi-p
   let exportPath = "";
 
   await test.step("build and export a two-panel workspace", async () => {
-    await page.getByLabel("Workspace name").fill("Import Source Desk");
+    await fillStudioControl(page, page.getByLabel("Workspace name"), "Import Source Desk");
     await page.evaluate(() => window.scrollTo(0, 0));
-    await page.getByRole("button", { name: "Trend", exact: true }).click();
+    await tapStudioControl(page, page.getByRole("button", { name: "Trend", exact: true }));
     await placeVisibleChartPoint(page, 0.35, 0.24);
     await placeVisibleChartPoint(page, 0.65, 0.32);
     await expect(page.getByText("Drawings (1)", { exact: true })).toBeVisible();
@@ -755,25 +756,29 @@ test("Studio import validates names, rejects invalid files, and restores multi-p
     await page.getByLabel("Chart layout").selectOption("two-horizontal");
     await expect(page.locator("[data-panel-id]")).toHaveCount(2);
     await page.getByLabel("Active chart panel").selectOption("chart-2");
-    await page.getByRole("button", { name: "Activate chart-2", exact: true }).click();
+    await tapStudioControl(page, page.getByRole("button", { name: "Activate chart-2", exact: true }));
     await page.evaluate(() => window.scrollTo(0, 0));
-    await page.getByRole("button", { name: "Horizontal", exact: true }).click();
+    await tapStudioControl(page, page.getByRole("button", { name: "Horizontal", exact: true }));
     await placeVisibleChartPoint(page, 0.4, 0.3, 'section[aria-label="OpenKline multi-chart workspace"] [data-panel-id="chart-2"] canvas');
     await expect(page.getByText("Drawings (1)", { exact: true })).toBeVisible();
     await properties.getByLabel("Drawing color").fill("#22c55e");
-    await properties.getByLabel("Drawing visible").uncheck();
-    await page.getByRole("button", { name: "Save As", exact: true }).click();
+    await tapStudioControl(page, properties.getByLabel("Drawing visible"));
+    await tapStudioControl(page, page.getByRole("button", { name: "Save As", exact: true }));
     await expect(page.getByText(/saved locally/)).toBeVisible();
+    await expect.poll(async () => page.evaluate(() => {
+      const collection = JSON.parse(window.localStorage.getItem("openkline-studio-workspaces-v1") ?? "null") as { workspaces?: Array<{ name: string }> } | null;
+      return collection?.workspaces?.map((workspace) => workspace.name) ?? [];
+    })).toContain("Import Source Desk");
 
     const downloadPromise = page.waitForEvent("download");
-    await page.getByRole("button", { name: "Export workspace", exact: true }).click();
+    await tapStudioControl(page, page.getByRole("button", { name: "Export workspace", exact: true }));
     const download = await downloadPromise;
     exportPath = (await download.path()) ?? "";
     expect(exportPath.length).toBeGreaterThan(0);
   });
 
   await test.step("reject an invalid import without mutating the live workspace", async () => {
-    await page.getByLabel("Workspace name").fill("Should Stay");
+    await fillStudioControl(page, page.getByLabel("Workspace name"), "Should Stay");
     const before = await page.evaluate(() => window.localStorage.getItem("openkline-studio-workspaces-v1"));
     await page.getByLabel("Workspace import file").setInputFiles({
       name: "invalid-workspace.json",
@@ -787,13 +792,13 @@ test("Studio import validates names, rejects invalid files, and restores multi-p
   });
 
   await test.step("import the exported workspace through the naming dialog", async () => {
-    await page.getByRole("button", { name: "New", exact: true }).first().click();
+    await tapStudioControl(page, page.getByRole("button", { name: "New", exact: true }).first());
     await expect(page.locator("[data-panel-id]")).toHaveCount(1);
     await page.getByLabel("Workspace import file").setInputFiles(exportPath);
     const dialog = page.getByRole("dialog", { name: "Import workspace" });
     await expect(dialog).toBeVisible();
     await expect(dialog.getByText(/Validated/)).toBeVisible();
-    await dialog.getByLabel("Dialog value").fill("Imported Multi Panel");
+    await fillStudioControl(page, dialog.getByLabel("Dialog value"), "Imported Multi Panel");
     await dialog.getByRole("button", { name: "Apply", exact: true }).click();
     await expect(page.locator("[data-panel-id]")).toHaveCount(2);
     await expect(page.locator('[data-workspace-restore-panels="2"]')).toBeVisible();
@@ -853,7 +858,7 @@ test("Studio multi-panel lifecycle cycles dispose cleanly and import ids never c
     await page.getByLabel("Chart layout").selectOption("four-grid");
     await expect(page.locator("[data-panel-id]")).toHaveCount(4);
     await page.getByLabel("Workspace name").fill("Lifecycle Restore Desk");
-    await page.getByRole("button", { name: "Save As", exact: true }).click();
+    await tapStudioControl(page, page.getByRole("button", { name: "Save As", exact: true }));
     await expect(page.getByText(/saved locally/)).toBeVisible();
     const workspaceId = await page.getByLabel("Workspace", { exact: true }).inputValue();
     for (let cycle = 0; cycle < 3; cycle += 1) {
@@ -948,9 +953,9 @@ test("Studio workspace library rename and delete preserve multi-panel content an
   let secondaryId = "";
 
   await test.step("save a multi-panel workspace with panel-local drawings", async () => {
-    await page.getByLabel("Workspace name").fill("Library Primary");
+    await fillStudioControl(page, page.getByLabel("Workspace name"), "Library Primary");
     await page.evaluate(() => window.scrollTo(0, 0));
-    await page.getByRole("button", { name: "Trend", exact: true }).click();
+    await tapStudioControl(page, page.getByRole("button", { name: "Trend", exact: true }));
     await placeVisibleChartPoint(page, 0.35, 0.24);
     await placeVisibleChartPoint(page, 0.65, 0.32);
     await expect(page.getByText("Drawings (1)", { exact: true })).toBeVisible();
@@ -959,23 +964,23 @@ test("Studio workspace library rename and delete preserve multi-panel content an
     await page.getByLabel("Chart layout").selectOption("two-horizontal");
     await expect(page.locator("[data-panel-id]")).toHaveCount(2);
     await page.getByLabel("Active chart panel").selectOption("chart-2");
-    await page.getByRole("button", { name: "Activate chart-2", exact: true }).click();
+    await tapStudioControl(page, page.getByRole("button", { name: "Activate chart-2", exact: true }));
     await page.evaluate(() => window.scrollTo(0, 0));
-    await page.getByRole("button", { name: "Horizontal", exact: true }).click();
+    await tapStudioControl(page, page.getByRole("button", { name: "Horizontal", exact: true }));
     await placeVisibleChartPoint(page, 0.42, 0.3, 'section[aria-label="OpenKline multi-chart workspace"] [data-panel-id="chart-2"] canvas');
     await expect(page.getByText("Drawings (1)", { exact: true })).toBeVisible();
     await properties.getByLabel("Drawing color").fill("#22c55e");
-    await page.getByRole("button", { name: "Save As", exact: true }).click();
+    await tapStudioControl(page, page.getByRole("button", { name: "Save As", exact: true }));
     await expect(page.getByText(/saved locally/)).toBeVisible();
     primaryId = await page.getByLabel("Workspace", { exact: true }).inputValue();
     expect(primaryId.length).toBeGreaterThan(0);
   });
 
   await test.step("save a second workspace and cancel a rename without mutating storage", async () => {
-    await page.getByRole("button", { name: "New", exact: true }).first().click();
+    await tapStudioControl(page, page.getByRole("button", { name: "New", exact: true }).first());
     await expect(page.locator("[data-panel-id]")).toHaveCount(1);
-    await page.getByLabel("Workspace name").fill("Library Secondary");
-    await page.getByRole("button", { name: "Save As", exact: true }).click();
+    await fillStudioControl(page, page.getByLabel("Workspace name"), "Library Secondary");
+    await tapStudioControl(page, page.getByRole("button", { name: "Save As", exact: true }));
     await expect(page.getByText(/saved locally/)).toBeVisible();
     secondaryId = await page.getByLabel("Workspace", { exact: true }).inputValue();
     expect(secondaryId).not.toBe(primaryId);
@@ -983,11 +988,11 @@ test("Studio workspace library rename and delete preserve multi-panel content an
     await page.getByLabel("Workspace", { exact: true }).selectOption(primaryId);
     await expect(page.locator("[data-panel-id]")).toHaveCount(2);
     const before = await page.evaluate(() => window.localStorage.getItem("openkline-studio-workspaces-v1"));
-    await page.getByRole("button", { name: "Rename", exact: true }).click();
+    await tapStudioControl(page, page.getByRole("button", { name: "Rename", exact: true }));
     const dialog = page.getByRole("dialog", { name: "Rename workspace" });
     await expect(dialog).toBeVisible();
-    await dialog.getByLabel("Dialog value").fill("Should Not Persist");
-    await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
+    await fillStudioControl(page, dialog.getByLabel("Dialog value"), "Should Not Persist");
+    await tapStudioControl(page, dialog.getByRole("button", { name: "Cancel", exact: true }));
     await expect(dialog).toHaveCount(0);
     const after = await page.evaluate(() => window.localStorage.getItem("openkline-studio-workspaces-v1"));
     expect(after).toBe(before);
@@ -995,25 +1000,25 @@ test("Studio workspace library rename and delete preserve multi-panel content an
   });
 
   await test.step("rename preserves workspace id and restores panel drawings", async () => {
-    await page.getByRole("button", { name: "Rename", exact: true }).click();
+    await tapStudioControl(page, page.getByRole("button", { name: "Rename", exact: true }));
     const dialog = page.getByRole("dialog", { name: "Rename workspace" });
-    await dialog.getByLabel("Dialog value").fill("Library Primary Renamed");
-    await dialog.getByRole("button", { name: "Apply", exact: true }).click();
+    await fillStudioControl(page, dialog.getByLabel("Dialog value"), "Library Primary Renamed");
+    await tapStudioControl(page, dialog.getByRole("button", { name: "Apply", exact: true }));
     await expect(page.getByText(/Renamed workspace to “Library Primary Renamed”/)).toBeVisible();
     await expect(page.getByLabel("Workspace name")).toHaveValue("Library Primary Renamed");
     const renamedId = await page.getByLabel("Workspace", { exact: true }).inputValue();
     expect(renamedId).toBe(primaryId);
 
-    await page.getByRole("button", { name: "New", exact: true }).first().click();
+    await tapStudioControl(page, page.getByRole("button", { name: "New", exact: true }).first());
     await page.getByLabel("Workspace", { exact: true }).selectOption(primaryId);
     await expect(page.locator("[data-panel-id]")).toHaveCount(2);
     await expect(page.locator('[data-workspace-restore-panels="2"]')).toBeVisible();
     await page.getByLabel("Active chart panel").selectOption("chart-1");
-    await objectTree.getByRole("button", { name: "Select drawing-1", exact: true }).click();
+    await tapStudioControl(page, objectTree.getByRole("button", { name: "Select drawing-1", exact: true }));
     await expect(properties.getByLabel("Drawing color")).toHaveValue("#ef4444");
     await expect(properties.getByLabel("Drawing line width")).toHaveValue("4");
     await page.getByLabel("Active chart panel").selectOption("chart-2");
-    await objectTree.getByRole("button", { name: "Select drawing-1", exact: true }).click();
+    await tapStudioControl(page, objectTree.getByRole("button", { name: "Select drawing-1", exact: true }));
     await expect(properties.getByLabel("Drawing color")).toHaveValue("#22c55e");
   });
 
@@ -1022,10 +1027,10 @@ test("Studio workspace library rename and delete preserve multi-panel content an
     await expect(page.locator("[data-panel-id]")).toHaveCount(1);
     await page.getByLabel("Chart layout").selectOption("two-horizontal");
     await expect(page.locator("[data-panel-id]")).toHaveCount(2);
-    await page.getByRole("button", { name: "Delete", exact: true }).click();
+    await tapStudioControl(page, page.getByRole("button", { name: "Delete", exact: true }));
     const confirm = page.getByRole("dialog", { name: /Delete workspace/ });
     await expect(confirm).toBeVisible();
-    await confirm.getByRole("button", { name: "Confirm", exact: true }).click();
+    await tapStudioControl(page, confirm.getByRole("button", { name: "Confirm", exact: true }));
     await expect(page.getByText(/Live charts remain open as an unsaved desk/)).toBeVisible();
     await expect(page.locator("[data-panel-id]")).toHaveCount(2);
 

@@ -906,6 +906,7 @@ export default function MultiChartStudioClient() {
   const pendingRestoreRef = useRef<StudioWorkspaceDocument | null>(null);
   const pendingBaselineAfterRestoreRef = useRef<StudioWorkspaceDocument | null>(null);
   const syncControllerRef = useRef<ChartSynchronizationController | null>(null);
+  const syncControllerCleanupGenerationRef = useRef(0);
   if (syncControllerRef.current === null) {
     syncControllerRef.current = new ChartSynchronizationController();
   }
@@ -1152,9 +1153,21 @@ export default function MultiChartStudioClient() {
     return () => query.removeEventListener("change", syncViewport);
   }, []);
 
-  useEffect(() => () => {
-    syncControllerRef.current?.destroy();
-    syncControllerRef.current = null;
+  useEffect(() => {
+    // React Strict Mode mounts effects, immediately cleans them up, and mounts
+    // them again in development. Defer disposal so that probe cleanup cannot
+    // destroy the controller that the surviving chart panels still use.
+    const generation = syncControllerCleanupGenerationRef.current + 1;
+    syncControllerCleanupGenerationRef.current = generation;
+    return () => {
+      const controller = syncControllerRef.current;
+      queueMicrotask(() => {
+        if (syncControllerCleanupGenerationRef.current !== generation) return;
+        if (syncControllerRef.current !== controller) return;
+        controller?.destroy();
+        if (syncControllerRef.current === controller) syncControllerRef.current = null;
+      });
+    };
   }, []);
   const comparisonBaselineOptions = useMemo(() => {
     const candles = buildCandles(activePanel.symbol, activePanel.timeframe);

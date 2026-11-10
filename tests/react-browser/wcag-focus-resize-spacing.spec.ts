@@ -52,7 +52,7 @@ async function focusedClientRect(page: import("@playwright/test").Page) {
 test("2.4.11 focused Object Tree and dialog controls are not fully obscured by Studio overlays", async ({ page }) => {
   await page.goto("/");
   await page.setViewportSize({ width: 1280, height: 800 });
-  await page.getByRole("button", { name: "Trend", exact: true }).click();
+  await tapStudioControl(page, page.getByRole("button", { name: "Trend", exact: true }));
   await placeVisibleChartPoint(page, 0.3, 0.35);
   await placeVisibleChartPoint(page, 0.65, 0.5);
 
@@ -121,7 +121,7 @@ test("1.4.12 WCAG text-spacing overrides keep Object Tree actions readable and o
   await page.addStyleTag({ content: WCAG_TEXT_SPACING_CSS });
   await page.evaluate(() => document.documentElement.classList.add("openkline-wcag-text-spacing"));
 
-  await page.getByRole("button", { name: "Trend", exact: true }).click();
+  await tapStudioControl(page, page.getByRole("button", { name: "Trend", exact: true }));
   await placeVisibleChartPoint(page, 0.3, 0.35);
   await placeVisibleChartPoint(page, 0.65, 0.5);
   const objectTree = page.getByRole("complementary", { name: "Object tree" });
@@ -161,7 +161,7 @@ test("dense Object Tree selected/locked and settings chrome keep AA text contras
   await page.goto("/");
   await page.addStyleTag({ content: WCAG_TEXT_SPACING_CSS });
   await page.evaluate(() => document.documentElement.classList.add("openkline-wcag-text-spacing"));
-  await page.getByRole("button", { name: "Trend", exact: true }).click();
+  await tapStudioControl(page, page.getByRole("button", { name: "Trend", exact: true }));
   await placeVisibleChartPoint(page, 0.3, 0.35);
   await placeVisibleChartPoint(page, 0.65, 0.5);
   const objectTree = page.getByRole("complementary", { name: "Object tree" });

@@ -59,6 +59,40 @@ test("public chart synchronization follows UTC timestamps and cleans up registra
   expect(result.remainingOwnedCanvases).toBe(0);
 });
 
+test("synchronization publishes a UTC crosshair while a target chart is temporarily hidden", async ({ page }) => {
+  await page.goto("/examples/vanilla/index.html");
+  const result = await page.evaluate(async () => {
+    const module = await import("/dist/src/index.js");
+    const firstRoot = document.createElement("div");
+    const secondRoot = document.createElement("div");
+    firstRoot.style.cssText = "width: 400px; height: 240px";
+    secondRoot.style.cssText = "display: none; width: 400px; height: 240px";
+    document.body.append(firstRoot, secondRoot);
+    const first = module.createChart(firstRoot, { width: 400, height: 240 });
+    const second = module.createChart(secondRoot, { autoSize: true });
+    const candle = (time: number, close: number) => ({ time, open: close - 1, high: close + 1, low: close - 2, close, volume: 1 });
+    first.addCandlestickSeries({ id: "first" }).setData([candle(1_000, 10), candle(2_000, 11), candle(3_000, 12)]);
+    second.addCandlestickSeries({ id: "second" }).setData([candle(1_000, 20), candle(3_000, 21), candle(5_000, 22)]);
+    second.fitContent();
+    const controller = new module.ChartSynchronizationController({ crosshair: true });
+    controller.addChart("first", first);
+    controller.addChart("second", second);
+    const events: Array<number | null> = [];
+    const unsubscribe = second.subscribe("crosshairMove", (event) => events.push(event.time));
+    first.setCrosshairAtTime(2_600);
+    unsubscribe();
+    controller.destroy();
+    first.destroy();
+    second.destroy();
+    firstRoot.remove();
+    secondRoot.remove();
+    return { events, remainingCanvases: document.querySelectorAll("canvas").length };
+  });
+
+  expect(result.events).toEqual([3_000]);
+  expect(result.remainingCanvases).toBe(0);
+});
+
 test("bidirectional synchronization invalidates stale target caches", async ({ page }) => {
   await page.goto("/examples/vanilla/index.html");
   const result = await page.evaluate(async () => {
