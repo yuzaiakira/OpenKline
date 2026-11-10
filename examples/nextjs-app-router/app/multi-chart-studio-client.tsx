@@ -991,6 +991,8 @@ export default function MultiChartStudioClient() {
   const [dialogValue, setDialogValue] = useState("");
   const [dialogError, setDialogError] = useState<string | null>(null);
   const dialogTriggerRef = useRef<HTMLElement | null>(null);
+  const dialogTriggerLabelRef = useRef<string | null>(null);
+  const dialogTriggerTextRef = useRef<string | null>(null);
   const dialogRef = useRef<HTMLElement | null>(null);
   const dialogWasOpenRef = useRef(false);
   const [libraryBackingId, setLibraryBackingId] = useState<string | null>(null);
@@ -1004,15 +1006,22 @@ export default function MultiChartStudioClient() {
   /** True for brand-new / detached desks until the first meaningful user edit. */
   const [pristineUnsaved, setPristineUnsaved] = useState(true);
 
+  const rememberDialogTrigger = (trigger?: HTMLElement | null): void => {
+    const target = trigger ?? (document.activeElement instanceof HTMLElement ? document.activeElement : null);
+    dialogTriggerRef.current = target;
+    dialogTriggerLabelRef.current = target?.getAttribute("aria-label") ?? null;
+    dialogTriggerTextRef.current = target?.textContent?.trim() || null;
+  };
+
   const showConfirm = (title: string, message: string, onConfirm: () => void, trigger?: HTMLElement | null): void => {
-    dialogTriggerRef.current = trigger ?? (document.activeElement instanceof HTMLElement ? document.activeElement : null);
+    rememberDialogTrigger(trigger);
     dialogWasOpenRef.current = true;
     setDialogValue("");
     setDialogError(null);
     setDialog({ kind: "confirm", title, message, onSubmit: () => { setDialog(null); setDialogError(null); onConfirm(); } });
   };
   const showPrompt = (title: string, message: string, initialValue: string, onSubmit: (value: string) => void, trigger?: HTMLElement | null): void => {
-    dialogTriggerRef.current = trigger ?? (document.activeElement instanceof HTMLElement ? document.activeElement : null);
+    rememberDialogTrigger(trigger);
     dialogWasOpenRef.current = true;
     setDialogValue(initialValue);
     setDialogError(null);
@@ -1039,7 +1048,7 @@ export default function MultiChartStudioClient() {
     navigationBusyRef.current = false;
   };
   const showNavigateGuard = (title: string, message: string, onSaveContinue: () => void, onDiscardContinue: () => void, trigger?: HTMLElement | null): void => {
-    dialogTriggerRef.current = trigger ?? (document.activeElement instanceof HTMLElement ? document.activeElement : null);
+    rememberDialogTrigger(trigger);
     dialogWasOpenRef.current = true;
     setDialogValue("");
     setDialogError(null);
@@ -1071,12 +1080,21 @@ export default function MultiChartStudioClient() {
     if (!dialogWasOpenRef.current) return undefined;
     dialogWasOpenRef.current = false;
     const trigger = dialogTriggerRef.current;
+    const triggerLabel = dialogTriggerLabelRef.current;
+    const triggerText = dialogTriggerTextRef.current;
     dialogTriggerRef.current = null;
-    if (trigger === null || !document.contains(trigger)) return undefined;
-    trigger.focus();
-    if (document.activeElement === trigger) return undefined;
+    dialogTriggerLabelRef.current = null;
+    dialogTriggerTextRef.current = null;
+    const fallback = trigger !== null && document.contains(trigger)
+      ? trigger
+      : triggerLabel === null
+        ? Array.from(document.querySelectorAll<HTMLElement>("button")).find((candidate) => candidate.textContent?.trim() === triggerText) ?? null
+        : Array.from(document.querySelectorAll<HTMLElement>("[aria-label]")).find((candidate) => candidate.getAttribute("aria-label") === triggerLabel) ?? null;
+    if (fallback === null) return undefined;
+    fallback.focus();
+    if (document.activeElement === fallback) return undefined;
     const retry = window.requestAnimationFrame(() => {
-      if (document.contains(trigger) && document.activeElement !== trigger) trigger.focus();
+      if (document.contains(fallback) && document.activeElement !== fallback) fallback.focus();
     });
     return () => window.cancelAnimationFrame(retry);
   }, [dialog]);

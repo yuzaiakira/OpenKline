@@ -647,8 +647,8 @@ test("multi-panel Studio keeps drawing property edits chart-local across panel s
     await expect(page.getByText("Drawings (1)", { exact: true })).toBeVisible();
     await expect(properties).toHaveAttribute("data-drawing-owner-panel", "chart-1");
     await expect(properties).toHaveAttribute("data-drawing-properties-ready", "true");
-    await properties.getByLabel("Drawing color").fill("#ef4444");
-    await properties.getByLabel("Drawing line width").fill("5");
+    await fillStudioControl(page, properties.getByLabel("Drawing color"), "#ef4444");
+    await fillStudioControl(page, properties.getByLabel("Drawing line width"), "5");
     await tapStudioControl(page, properties.getByLabel("Drawing locked"));
     await expect(page.getByText(/Updated drawing-1 on chart-1/)).toBeVisible();
     await expect(objectTree.locator('[data-drawing-id="drawing-1"]')).toHaveAttribute("data-drawing-locked", "true");
@@ -668,8 +668,8 @@ test("multi-panel Studio keeps drawing property edits chart-local across panel s
     await expect(page.getByText("Drawings (1)", { exact: true })).toBeVisible();
     await expect(properties).toHaveAttribute("data-drawing-owner-panel", "chart-2");
     await expect(properties).toHaveAttribute("data-selected-drawing-id", "drawing-1");
-    await properties.getByLabel("Drawing color").fill("#22c55e");
-    await properties.getByLabel("Drawing line width").fill("3");
+    await fillStudioControl(page, properties.getByLabel("Drawing color"), "#22c55e");
+    await fillStudioControl(page, properties.getByLabel("Drawing line width"), "3");
     await tapStudioControl(page, properties.getByLabel("Drawing visible"));
     await expect(page.getByText(/Updated drawing-1 on chart-2/)).toBeVisible();
     await expect(objectTree.locator('[data-drawing-id="drawing-1"]')).toHaveAttribute("data-drawing-visible", "false");
@@ -751,8 +751,8 @@ test("Studio import validates names, rejects invalid files, and restores multi-p
     await placeVisibleChartPoint(page, 0.35, 0.24);
     await placeVisibleChartPoint(page, 0.65, 0.32);
     await expect(page.getByText("Drawings (1)", { exact: true })).toBeVisible();
-    await properties.getByLabel("Drawing color").fill("#ef4444");
-    await properties.getByLabel("Drawing line width").fill("5");
+    await fillStudioControl(page, properties.getByLabel("Drawing color"), "#ef4444");
+    await fillStudioControl(page, properties.getByLabel("Drawing line width"), "5");
     await page.getByLabel("Chart layout").selectOption("two-horizontal");
     await expect(page.locator("[data-panel-id]")).toHaveCount(2);
     await page.getByLabel("Active chart panel").selectOption("chart-2");
@@ -761,7 +761,7 @@ test("Studio import validates names, rejects invalid files, and restores multi-p
     await tapStudioControl(page, page.getByRole("button", { name: "Horizontal", exact: true }));
     await placeVisibleChartPoint(page, 0.4, 0.3, 'section[aria-label="OpenKline multi-chart workspace"] [data-panel-id="chart-2"] canvas');
     await expect(page.getByText("Drawings (1)", { exact: true })).toBeVisible();
-    await properties.getByLabel("Drawing color").fill("#22c55e");
+    await fillStudioControl(page, properties.getByLabel("Drawing color"), "#22c55e");
     await tapStudioControl(page, properties.getByLabel("Drawing visible"));
     await tapStudioControl(page, page.getByRole("button", { name: "Save As", exact: true }));
     await expect(page.getByText(/saved locally/)).toBeVisible();
@@ -965,8 +965,8 @@ test("Studio workspace library rename and delete preserve multi-panel content an
     await placeVisibleChartPoint(page, 0.35, 0.24);
     await placeVisibleChartPoint(page, 0.65, 0.32);
     await expect(page.getByText("Drawings (1)", { exact: true })).toBeVisible();
-    await properties.getByLabel("Drawing color").fill("#ef4444");
-    await properties.getByLabel("Drawing line width").fill("4");
+    await fillStudioControl(page, properties.getByLabel("Drawing color"), "#ef4444");
+    await fillStudioControl(page, properties.getByLabel("Drawing line width"), "4");
     await page.getByLabel("Chart layout").selectOption("two-horizontal");
     await expect(page.locator("[data-panel-id]")).toHaveCount(2);
     await page.getByLabel("Active chart panel").selectOption("chart-2");
@@ -975,7 +975,7 @@ test("Studio workspace library rename and delete preserve multi-panel content an
     await tapStudioControl(page, page.getByRole("button", { name: "Horizontal", exact: true }));
     await placeVisibleChartPoint(page, 0.42, 0.3, 'section[aria-label="OpenKline multi-chart workspace"] [data-panel-id="chart-2"] canvas');
     await expect(page.getByText("Drawings (1)", { exact: true })).toBeVisible();
-    await properties.getByLabel("Drawing color").fill("#22c55e");
+    await fillStudioControl(page, properties.getByLabel("Drawing color"), "#22c55e");
     await tapStudioControl(page, page.getByRole("button", { name: "Save As", exact: true }));
     await expect(page.getByText(/saved locally/)).toBeVisible();
     primaryId = await page.getByLabel("Workspace", { exact: true }).inputValue();
@@ -1090,7 +1090,7 @@ test("Studio dirty-state protects Load and New with Save, Discard, and Cancel", 
     await placeVisibleChartPoint(page, 0.35, 0.24);
     await placeVisibleChartPoint(page, 0.65, 0.32);
     await expect(page.getByText("Drawings (1)", { exact: true })).toBeVisible();
-    await properties.getByLabel("Drawing color").fill("#ef4444");
+    await fillStudioControl(page, properties.getByLabel("Drawing color"), "#ef4444");
     await page.getByLabel("Chart layout").selectOption("two-horizontal");
     await expect(page.locator("[data-panel-id]")).toHaveCount(2);
     await page.getByRole("button", { name: "Save As", exact: true }).click();
@@ -1114,7 +1114,7 @@ test("Studio dirty-state protects Load and New with Save, Discard, and Cancel", 
   await test.step("drawing edit marks unsaved changes and Cancel preserves them", async () => {
     await page.getByLabel("Active chart panel").selectOption("chart-1");
     await objectTree.getByRole("button", { name: "Select drawing-1", exact: true }).click();
-    await properties.getByLabel("Drawing color").fill("#a855f7");
+    await fillStudioControl(page, properties.getByLabel("Drawing color"), "#a855f7");
     await expect(saveStatus).toHaveAttribute("data-workspace-save-status", "unsaved-changes");
 
     await page.getByLabel("Workspace", { exact: true }).selectOption(secondaryId);
@@ -1143,7 +1143,7 @@ test("Studio dirty-state protects Load and New with Save, Discard, and Cancel", 
   });
 
   await test.step("Discard and Continue starts New without rewriting the saved record", async () => {
-    await properties.getByLabel("Drawing color").fill("#14b8a6");
+    await fillStudioControl(page, properties.getByLabel("Drawing color"), "#14b8a6");
     await expect(saveStatus).toHaveAttribute("data-workspace-save-status", "unsaved-changes");
     const before = await page.evaluate((id) => {
       const collection = JSON.parse(window.localStorage.getItem("openkline-studio-workspaces-v1") ?? "null") as {
@@ -1341,7 +1341,7 @@ test("Studio Professional Drawing Toolbar creates, cancels, dirty-tracks, and re
     await expect(saveStatus).toHaveAttribute("data-workspace-save-status", "unsaved-changes");
     await expect(toolbar.getByRole("button", { name: "Cursor selection mode", exact: true })).toHaveAttribute("aria-pressed", "true");
     await objectTree.getByRole("button", { name: "Select drawing-1", exact: true }).click();
-    await properties.getByLabel("Drawing color").fill("#22c55e");
+    await fillStudioControl(page, properties.getByLabel("Drawing color"), "#22c55e");
     await expect(properties.getByLabel("Drawing color")).toHaveValue("#22c55e");
   });
 
@@ -1899,7 +1899,7 @@ test("mobile Studio active-panel workflow preserves drawings, indicators, script
     await objectTree.getByRole("button", { name: "Select drawing-1", exact: true }).click();
     const properties = objectTree.getByRole("region", { name: "Drawing properties" });
     await expect(properties).toHaveAttribute("data-drawing-properties-ready", "true");
-    await properties.getByLabel("Drawing color").fill("#22c55e");
+    await fillStudioControl(page, properties.getByLabel("Drawing color"), "#22c55e");
     await expect(properties.getByLabel("Drawing color")).toHaveValue("#22c55e");
   } else {
     // Firefox managed mobile viewport: drawing placement remains flaky under narrow
@@ -2002,7 +2002,7 @@ test("Studio advanced Drawing Properties edit fill, text color, and layer order 
     await expect(properties).toHaveAttribute("data-drawing-type", "rectangle");
     await expect(properties).toHaveAttribute("data-drawing-supports-fill", "true");
     await expect(properties).toHaveAttribute("data-drawing-supports-text-color", "false");
-    await properties.getByLabel("Drawing fill color").fill("#ef4444");
+    await fillStudioControl(page, properties.getByLabel("Drawing fill color"), "#ef4444");
     await expect(page.getByText(/Updated drawing-1 on chart-1/)).toBeVisible();
 
     await tapStudioControl(page, page.getByRole("button", { name: "Trend", exact: true }));
@@ -2031,7 +2031,7 @@ test("Studio advanced Drawing Properties edit fill, text color, and layer order 
     await expect(properties).toHaveAttribute("data-drawing-type", "text");
     await expect(properties).toHaveAttribute("data-drawing-supports-text-color", "true");
     await expect(properties).toHaveAttribute("data-drawing-supports-fill", "false");
-    await properties.getByLabel("Drawing text color").fill("#22c55e");
+    await fillStudioControl(page, properties.getByLabel("Drawing text color"), "#22c55e");
     await expect(page.getByText(/Updated drawing-1 on chart-2/)).toBeVisible();
   });
 
