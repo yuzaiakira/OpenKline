@@ -80,9 +80,22 @@ export async function fillStudioControl(page: Page, locator: Locator, value: str
     await locator.fill(value);
     return;
   }
+  await locator.scrollIntoViewIfNeeded();
   await locator.tap();
   await locator.press("ControlOrMeta+A");
   await locator.pressSequentially(value);
+  if (await locator.inputValue() === value) return;
+  // If WebKit did not attach its emulated keyboard session on the first tap,
+  // the focused native fill is reliable and the value check prevents a second
+  // write when the keyboard path already updated React state.
+  await locator.fill(value);
+  if (await locator.inputValue() === value) return;
+  await locator.tap();
+  await locator.press("ControlOrMeta+A");
+  await locator.pressSequentially(value);
+  if (await locator.inputValue() !== value) {
+    throw new Error(`Mobile Studio control did not accept the requested value: ${value}`);
+  }
 }
 
 /**
@@ -95,8 +108,15 @@ export async function selectStudioControl(page: Page, locator: Locator, value: s
     await locator.selectOption(value);
     return;
   }
+  await locator.scrollIntoViewIfNeeded();
   await locator.tap();
   await locator.selectOption(value);
+  if (await locator.inputValue() !== value) {
+    await locator.selectOption(value);
+  }
+  if (await locator.inputValue() !== value) {
+    throw new Error(`Mobile Studio select did not accept the requested value: ${value}`);
+  }
 }
 
 type MainPaneFractions = {
