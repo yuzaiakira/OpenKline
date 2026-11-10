@@ -79,7 +79,12 @@ export async function fillStudioControl(page: Page, locator: Locator, value: str
     await locator.fill(value);
     return;
   }
-  await locator.tap();
+  // Prompt inputs use autoFocus and can be replaced during the dialog's
+  // opening render. Re-tapping an already-focused input makes WebKit retry a
+  // detached node indefinitely, so only start a touch session when focus is
+  // actually elsewhere.
+  const focused = await locator.evaluate((element) => document.activeElement === element).catch(() => false);
+  if (!focused) await locator.tap();
   await locator.press("ControlOrMeta+A");
   await locator.pressSequentially(value);
   if (await locator.inputValue() === value) return;
@@ -88,7 +93,7 @@ export async function fillStudioControl(page: Page, locator: Locator, value: str
   // write when the keyboard path already updated React state.
   await locator.fill(value);
   if (await locator.inputValue() === value) return;
-  await locator.tap();
+  await locator.focus();
   await locator.press("ControlOrMeta+A");
   await locator.pressSequentially(value);
   if (await locator.inputValue() !== value) {
