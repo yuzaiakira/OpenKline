@@ -40,12 +40,51 @@ test.describe("OpenKline terminal", () => {
 
     await page.getByRole("tab", { name: "Paper Trading" }).click();
     await expect(page.getByRole("heading", { name: "Paper Trading" })).toBeVisible();
-    await page.getByRole("button", { name: "Buy 0.10" }).click();
-    await expect(page.getByText(/BUY 0\.10 BTC-USD/)).toBeVisible();
+    await page.getByLabel("Paper order quantity").fill("0.1");
+    await page.getByRole("button", { name: "Submit simulated buy", exact: true }).click();
+    await expect(page.locator("[data-paper-account-state]")).toHaveAttribute("data-paper-submit-outcome", "accepted");
+    await page.getByRole("button", { name: "Advance simulated quote" }).click();
+    await expect(page.locator("[data-paper-account-state]")).toHaveAttribute("data-paper-order-statuses", "filled");
 
     await page.getByRole("button", { name: "Save workspace" }).click();
     await expect(page.getByText(/Workspace saved locally/)).toBeVisible();
-    await expect(page.evaluate(() => window.localStorage.getItem("openkline-terminal-workspace-v1"))).resolves.toContain("BTC-USD");
+    await expect(page.evaluate(() => window.localStorage.getItem("openkline-terminal-workspace-v2"))).resolves.toContain("BTC-USD");
+  });
+
+  test("renders synchronized 2-up and 4-up chart layouts with per-panel controls", async ({ page }) => {
+    await page.goto("/terminal");
+    await page.getByRole("button", { name: "Chart layout" }).click();
+    await page.getByRole("dialog", { name: "Chart layout menu" }).getByRole("button", { name: "2-up synchronized layout" }).click();
+    await expect(page.locator("[data-chart-count='2']")).toBeVisible();
+    await expect(page.locator("[data-panel-id]")).toHaveCount(2);
+    await page.getByLabel("Symbol for chart-2").selectOption("SOL-USD");
+    await expect(page.locator("[data-panel-id='chart-2']")).toContainText("SOL-USD");
+    await page.getByRole("button", { name: "Chart layout" }).click();
+    await page.getByRole("dialog", { name: "Chart layout menu" }).getByRole("button", { name: "4-up synchronized layout" }).click();
+    await expect(page.locator("[data-chart-count='4']")).toBeVisible();
+    await expect(page.locator("[data-panel-id]")).toHaveCount(4);
+    await expect(page.getByText("SYNC ON")).toBeVisible();
+  });
+
+  test("runs KlineScript in a Worker, produces a real backtest, and controls replay", async ({ page }) => {
+    await page.goto("/terminal");
+    await page.getByRole("tab", { name: "KlineScript" }).click();
+    await page.getByRole("button", { name: "Run in Worker" }).click();
+    await expect(page.locator("[data-applied-script-count]")).toHaveAttribute("data-applied-script-count", "1", { timeout: 15_000 });
+
+    await page.getByRole("tab", { name: "Strategy Tester" }).click();
+    const tester = page.locator("section[aria-label^='Strategy Tester']");
+    await tester.getByRole("button", { name: "Run Backtest" }).click();
+    await expect(tester.getByText("completed", { exact: true })).toBeVisible({ timeout: 15_000 });
+    await expect(tester.getByText("Net profit", { exact: true })).toBeVisible();
+
+    await page.getByRole("tab", { name: "Market Replay" }).click();
+    await page.getByRole("button", { name: "Start replay" }).click();
+    await expect(page.getByRole("button", { name: "Exit replay" })).toBeVisible();
+    await expect(page.getByLabel("Replay progress")).toBeEnabled();
+    await page.getByRole("button", { name: "Pause" }).click();
+    await expect(page.getByText(/State: paused|State: completed/)).toBeVisible();
+    await page.getByRole("button", { name: "Exit replay" }).click();
   });
 
   test("captures the terminal visual review matrix", async ({ page }, testInfo) => {
@@ -55,6 +94,7 @@ test.describe("OpenKline terminal", () => {
       { name: "terminal-light-1440x900.png", width: 1440, height: 900, light: true },
       { name: "terminal-tablet-1024x768.png", width: 1024, height: 768, light: false },
       { name: "terminal-mobile-390x844.png", width: 390, height: 844, light: false },
+      { name: "terminal-mobile-320x844.png", width: 320, height: 844, light: false },
     ];
     for (const capture of captures) {
       await page.setViewportSize({ width: capture.width, height: capture.height });
