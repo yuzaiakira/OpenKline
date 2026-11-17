@@ -31,6 +31,10 @@ Artifacts: [Phase 16.5.19 report](reports/phase-16-5-19-external-acceptance-rele
 [API decision package](release/phase-16-5-19-api-owner-decision-package.md),
 [legal handoff](release/phase-16-5-19-legal-handoff.md), and
 [gate matrix](release/phase-16-5-19-developer-preview-gate-matrix.md).
+The fresh local readiness snapshot is
+`artifacts/release-readiness/2026-11-17T17-11-14-637Z/summary.json` and remains
+`NOT READY` until the owner, legal, physical-device, assistive-technology,
+visual, and branch/release gates are resolved.
 
 ## Phase 16.5.18 — Studio Mobile Safari closure and release-gate reconciliation
 

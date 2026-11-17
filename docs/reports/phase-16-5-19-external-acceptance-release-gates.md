@@ -76,6 +76,18 @@ restored after verification; no generated output is part of the source change.
 | pinned `node scripts/consumer-preview-smoke.mjs` with `OPENKLINE_CONSUMER_PREVIEW_OFFLINE=0` | **PASS** | Vanilla ESM, TypeScript, React SSR, Next App Router, browser chart; managed Chromium; canvas cleanup 0 |
 | pinned `npm run preview:verify` | **ENVIRONMENT BLOCKED** | The script's hard-coded offline install hit an ERESOLVE/cache metadata problem in the fresh container; no `--force` or peer bypass was used |
 
+The fresh `npm run release:readiness` artifact is
+`artifacts/release-readiness/2026-11-17T17-11-14-637Z/summary.json` (HEAD
+`2cda9c870c3d9bbfd7e20c393b30743aaba6faf3`). It reports **NOT READY** with
+typecheck, Node, Chromium diagnostic, React Chromium, Canvas benchmark,
+package, distribution, license-inventory, root-audit, trusted-evidence, and
+Next production build passing. Its explicit blockers are the expected
+work-branch/upstream policy, strict API owner gate, offline consumer cache,
+Next example audit findings, managed-browser host absence, effective license,
+third-party notices, formal accessibility, visual approval, physical devices,
+and release authorization. This artifact is the authoritative local
+readiness snapshot; it did not publish anything.
+
 The variable WebKit failures were not reproducible as a single product defect:
 the named comparison and screener scenarios each passed three targeted repeats,
 and the clean standalone matrix passed. The full React/Studio lane remains open
@@ -164,6 +176,7 @@ the external limitations. This phase does not grant that exception. Stable
 Engineering commit:
 
 - `3c8d904` — `fix: make Chromium selection portable`
+- `2cda9c8` — `docs: prepare Phase 16.5.19 release decision package`
 
 Documentation and handoff files added or updated in this phase are:
 
@@ -178,9 +191,9 @@ Documentation and handoff files added or updated in this phase are:
 - `docs/PROJECT_HANDOFF.md`
 - `docs/ROADMAP.md`
 
-The final documentation commit SHA is added to this report and the handoff
-after the documentation commit is created. No source baseline, public export,
-license, package, tag, release, or upstream branch was changed.
+The final checkout SHA is reported in the phase handoff message after any
+evidence-only follow-up commit. No source baseline, public export, license,
+package, tag, release, or upstream branch was changed.
 
 ## Required next actions
 

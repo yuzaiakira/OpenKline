@@ -35,7 +35,11 @@ baseline rewrite, or license activation was performed.
 See the complete [Phase 16.5.19 report](reports/phase-16-5-19-external-acceptance-release-gates.md),
 [portability evidence](evidence/phase-16-5-19-ci-browser-portability.md), and
 [gate matrix](release/phase-16-5-19-developer-preview-gate-matrix.md) for
-commands, provenance, external procedures, and owner actions.
+commands, provenance, external procedures, and owner actions. The fresh local
+readiness snapshot is
+`artifacts/release-readiness/2026-11-17T17-11-14-637Z/summary.json` and is
+`NOT READY` by design; it records the remaining owner, legal, external, and
+branch-policy blockers without publishing anything.
 
 ## Phase 16.5.18 addendum — Studio Mobile Safari closure and release-gate reconciliation
 
