@@ -23,9 +23,10 @@ Pattern scans were performed without printing matched values for:
 - MongoDB, PostgreSQL, MySQL, and Redis connection URLs; and
 - quoted API-key, access-token, client-secret, password, or secret assignments.
 
-The result was zero credential matches in the current tree and zero matching
-secret diffs in reachable history. Two history matches for a GitHub-token
-prefix are regex literals in the browser-evidence validator/tests, not token
+The result was zero credential **values** in the current tree and zero matching
+secret diffs in reachable history. The final documentation intentionally names
+GitHub-token prefixes in this audit, and the validator/test suite contains
+regex literals for the same prefixes; these are pattern definitions, not token
 values. The current tree contains no `.env`, credential, private-key, dump, or
 customer-named tracked path. No credential was confirmed or exposed, so no
 rotation/revocation action is triggered by this scan.

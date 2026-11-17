@@ -84,9 +84,10 @@ without printing matched values. Scans covered AWS access-key signatures,
 GitHub/npm token prefixes, private-key headers, database connection URLs, and
 quoted API-key/access-token/client-secret/password/secret assignments.
 
-Results:
+Results (with intentional pattern literals in this audit and the validator
+classified separately from credential values):
 
-- zero credential matches in the current tree;
+- zero credential values in the current tree;
 - zero matching secret diffs in reachable history;
 - two GitHub-token-pattern history hits, both validator/test regex literals,
   not token values;
