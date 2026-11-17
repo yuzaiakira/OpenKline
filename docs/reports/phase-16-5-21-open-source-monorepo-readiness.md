@@ -6,6 +6,7 @@ Asia/Tehran)<br>
 Repository: `yuzaiakira/OpenKline`<br>
 Working branch: `work`<br>
 Starting source revision: `56d10e80acfbc2c1756beccc60a6e735d06d702c`<br>
+Final engineering evidence revision: `ea1a1d5d4000842a5b82c412b1954cde4ed125c6`<br>
 Protected API baseline: `4af4cc5e6d00bce7cde8a1666a95672947d5aa47`<br>
 Reachable history reviewed: 509 commits<br>
 
@@ -184,11 +185,10 @@ include:
 | Next production build | PASS | Example build |
 | `npm run release:readiness` | NOT READY | Branch/upstream, API owner, consumer offline cache, managed-browser, legal, external, and release gates remain |
 
-The latest readiness artifact was generated before this documentation commit
-at `artifacts/release-readiness/2026-11-17T18-07-06-102Z/summary.json` and is
-retained as a pre-phase snapshot. It correctly reports `NOT READY`; its old
-custom-license wording is superseded by this report and the Phase 16.5.21
-decision record. Historical Phase 16.5.19 browser evidence (standalone managed
+The final readiness artifact was generated at the evidence revision above at
+`artifacts/release-readiness/2026-11-17T19-16-37-822Z/summary.json` and reports
+`NOT READY` as expected. Its old custom-license wording is superseded by this
+report and the Phase 16.5.21 decision record. Historical Phase 16.5.19 browser evidence (standalone managed
 Chromium 56/56 plus four conditional skips; React Chromium 78/78; standalone
 compatibility 200/200 plus 40 skips; targeted React/Studio repeats 3/3) is
 reused only because source behavior is unchanged. It is not a fresh browser or
