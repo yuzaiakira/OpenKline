@@ -14,9 +14,10 @@ The Next.js terminal is now connected to the existing OpenKline engines rather t
 - Replaced hard-coded strategy metrics with `StrategyTester` and its existing backtest Worker/progress/markers/results path.
 - Connected replay start/play/pause/step/seek/speed/exit to `ReplayApi`, including progress, ready/playing/paused/completed states, and restoration on exit.
 - Replaced terminal arithmetic paper orders with `PaperTradingPanel`, backed by `createPaperTradingAccount` and the deterministic market stream. The UI reports cash/equity, realized and unrealized P&L, positions, order lifecycle, diagnostics, and local persistence; all actions remain simulated.
-- Workspace persistence now stores versioned UI state (layout, active panel, symbol/timeframe, theme, sidebar/dock state, chart type, volume, indicators, panel definitions) plus serialized single/multi-panel chart workspaces. Invalid or stale documents fail closed with a visible notice.
+- Workspace persistence now stores versioned UI state (layout, active panel, symbol/timeframe, theme, sidebar/dock state, chart type, volume, indicators, editable watchlist, panel definitions) plus serialized single/multi-panel chart workspaces. Invalid or stale documents fail closed with a visible notice.
+- Watchlist add/remove controls now mutate the saved symbol set instead of only opening a handoff/search notice.
 - The selected instrument’s header, OHLC, details, and watchlist row derive the displayed current value from the same deterministic candle series; unrelated fixture quotes remain explicitly simulated.
-- Expanded terminal browser coverage to 5 scenarios and a 320px screenshot. Final Chromium screenshots are under `artifacts/playwright-results-terminal-final/` (dark/light desktop, tablet, 390px, and 320px).
+- Expanded terminal browser coverage to 6 scenarios and a 320px screenshot. Final Chromium screenshots are under `artifacts/playwright-results-terminal-final2/` (dark/light desktop, tablet, 390px, and 320px).
 
 No runtime or application dependency was added. Existing OpenKline/React/Next APIs and CSS were sufficient; icon, dialog, resizable-panel, and virtualization packages remain optional rather than required.
 
@@ -35,7 +36,7 @@ The following gates passed before the metadata-only rewrite (the rewrite preserv
 | `npm run package:smoke` | PASS |
 | `npm run distribution:check` | PASS |
 | `npm --prefix examples/nextjs-app-router run build` | PASS |
-| `tests/react-browser/terminal.spec.ts` | PASS — 5/5 Chromium |
+| `tests/react-browser/terminal.spec.ts` | PASS — 6/6 Chromium |
 
 Chromium was available in the managed environment. WebKit/Mobile Safari was not available locally; the repository’s reproducible GitHub Actions WebKit workflow remains the required external gate. No uncaught terminal browser error was observed in the verified Chromium scenarios.
 
@@ -86,3 +87,5 @@ git -C openkline-recovery show-ref
 The rewrite invalidates old SHA literals used as historical citations: an audit found 1,512 distinct 40-character SHA references in tracked documentation. They were not blindly replaced because many are archival evidence; the mapping above is the authoritative translation. The protected machine-readable API baseline pointer was handled explicitly. The four merged PRs and any external links to pre-migration commit URLs will likewise resolve only through the backup/map after the migration; there were no open PRs, tags, or signatures to preserve.
 
 Remaining owner review items are unchanged: approve the additive `Chart.setDrawingZIndex` API baseline decision, and complete the existing legal/source-available licensing and external WebKit acceptance reviews. No public-visibility, licensing, npm-publication, tag, release, or broker action was taken.
+
+After the migration/report commit, the editable-watchlist completion was added as a normal canonical commit (`9a8c687cd8c40ff38cddc408547754d19a0b7940`) and verified with the 6/6 terminal suite; the final remote tip is the subsequent report-update commit.
