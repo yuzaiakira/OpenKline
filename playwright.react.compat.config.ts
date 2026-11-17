@@ -1,14 +1,7 @@
-import { existsSync } from "node:fs";
 import { defineConfig, devices } from "@playwright/test";
+import { chromiumLaunchOptions, chromiumSelectionMetadata } from "./scripts/playwright-browser-selection.mjs";
 
-const chromiumExecutablePath =
-  process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH ??
-  (existsSync("/usr/bin/chromium") ? "/usr/bin/chromium" : undefined);
-
-const chromiumLaunchOptions = {
-  ...(chromiumExecutablePath ? { executablePath: chromiumExecutablePath } : {}),
-  args: ["--no-sandbox", "--disable-dev-shm-usage", "--disable-gpu"],
-};
+const chromiumOptions = chromiumLaunchOptions();
 
 /**
  * Studio cross-browser compatibility lane.
@@ -21,6 +14,7 @@ const chromiumLaunchOptions = {
  * (for example ~/.cache/ms-playwright) when the sandbox cache is incomplete.
  */
 export default defineConfig({
+  metadata: { chromiumSelection: chromiumSelectionMetadata() },
   testDir: "tests/react-browser",
   testIgnore: "**/visual-regression-review.spec.ts",
   outputDir: process.env.PLAYWRIGHT_OUTPUT_DIR ?? "artifacts/playwright-results-react-compat",
@@ -35,7 +29,7 @@ export default defineConfig({
       name: "studio-chromium",
       use: {
         browserName: "chromium",
-        launchOptions: chromiumLaunchOptions,
+        launchOptions: chromiumOptions,
       },
     },
     {
@@ -51,7 +45,7 @@ export default defineConfig({
       use: {
         ...devices["Pixel 7"],
         browserName: "chromium",
-        launchOptions: chromiumLaunchOptions,
+        launchOptions: chromiumOptions,
       },
     },
     {

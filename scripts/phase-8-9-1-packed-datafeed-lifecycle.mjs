@@ -1,9 +1,10 @@
 import { execFileSync } from "node:child_process";
 import { createServer } from "node:http";
-import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { extname, join } from "node:path";
 import { chromium } from "@playwright/test";
+import { chromiumLaunchOptions } from "./playwright-browser-selection.mjs";
 
 const root = process.cwd();
 const directory = mkdtempSync(join(tmpdir(), "openkline-891-pack-"));
@@ -90,12 +91,8 @@ globalThis.__packResult = { before, after, readd, canvases: document.querySelect
   });
   await new Promise((resolve) => server.listen(4189, "127.0.0.1", resolve));
 
-  // Prefer explicit override, then Playwright-managed browsers (official
-  // container sets PLAYWRIGHT_BROWSERS_PATH=/ms-playwright), then host Chromium.
-  const executablePath =
-    process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH ??
-    (process.env.PLAYWRIGHT_BROWSERS_PATH ? chromium.executablePath() : undefined) ??
-    (existsSync("/usr/bin/chromium") ? "/usr/bin/chromium" : chromium.executablePath());
+  const chromiumOptions = chromiumLaunchOptions({ managedPath: chromium.executablePath() });
+  const executablePath = chromiumOptions.executablePath ?? undefined;
   browser = await chromium.launch({
     headless: true,
     executablePath,

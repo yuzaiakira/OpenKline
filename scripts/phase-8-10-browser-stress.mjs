@@ -6,17 +6,15 @@ import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { chromium } from "@playwright/test";
+import { chromiumLaunchOptions } from "./playwright-browser-selection.mjs";
 import { resolveProfile } from "./phase-8-10/profiles.mjs";
 
 const profile = resolveProfile();
 const server = spawn(process.execPath, ["scripts/serve-example.mjs"], { stdio: "ignore" });
 let browser;
 
-const managedChromium = chromium.executablePath();
-const executablePath =
-  process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH ??
-  (existsSync(managedChromium) ? managedChromium : undefined) ??
-  (existsSync("/usr/bin/chromium") ? "/usr/bin/chromium" : managedChromium);
+const chromiumOptions = chromiumLaunchOptions({ managedPath: chromium.executablePath() });
+const executablePath = chromiumOptions.executablePath ?? undefined;
 
 try {
   await waitForServer("http://127.0.0.1:4173/dist/src/index.js");

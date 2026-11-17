@@ -1,6 +1,10 @@
 import { defineConfig, devices } from "@playwright/test";
+import { chromiumLaunchOptions, chromiumSelectionMetadata } from "./scripts/playwright-browser-selection.mjs";
+
+const chromiumOptions = chromiumLaunchOptions();
 
 export default defineConfig({
+  metadata: { chromiumSelection: chromiumSelectionMetadata() },
   testDir: "tests/browser",
   // Prefer artifacts/ (gitignored) so a root-owned ./test-results cannot block local runs.
   outputDir: process.env.PLAYWRIGHT_OUTPUT_DIR ?? "artifacts/playwright-results-browser",
@@ -15,10 +19,7 @@ export default defineConfig({
       name: "chromium",
       use: {
         browserName: "chromium",
-        launchOptions: {
-          executablePath: "/usr/bin/chromium",
-          args: ["--no-sandbox", "--disable-dev-shm-usage", "--disable-gpu"],
-        },
+        launchOptions: chromiumOptions,
       },
     },
     { name: "firefox", use: { browserName: "firefox" } },
@@ -28,10 +29,7 @@ export default defineConfig({
       use: {
         ...devices["Pixel 7"],
         browserName: "chromium",
-        launchOptions: {
-          executablePath: "/usr/bin/chromium",
-          args: ["--no-sandbox", "--disable-dev-shm-usage", "--disable-gpu"],
-        },
+        launchOptions: chromiumOptions,
       },
     },
     { name: "mobile-safari", use: { ...devices["iPhone 13"], browserName: "webkit" } },

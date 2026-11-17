@@ -7,12 +7,13 @@
  *
  * Not a CI timing/memory gate.
  */
-import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { spawn } from "node:child_process";
 import { cpus, freemem, totalmem } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { chromium } from "@playwright/test";
+import { chromiumLaunchOptions } from "./playwright-browser-selection.mjs";
 
 const port = 4177;
 const baseURL = `http://127.0.0.1:${port}`;
@@ -42,10 +43,8 @@ let browser;
 
 try {
   await waitForServer(`${baseURL}/lifecycle-verification`, 180_000);
-  const managedChromium = chromium.executablePath();
-  const executablePath = process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH
-    ?? (existsSync("/usr/bin/chromium") ? "/usr/bin/chromium" : undefined)
-    ?? (existsSync(managedChromium) ? managedChromium : undefined);
+  const chromiumOptions = chromiumLaunchOptions({ managedPath: chromium.executablePath() });
+  const executablePath = chromiumOptions.executablePath ?? undefined;
   browser = await chromium.launch({
     headless: true,
     executablePath,

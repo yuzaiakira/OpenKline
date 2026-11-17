@@ -142,7 +142,8 @@
     "package:smoke:unlocked": "npm run build && node scripts/package-smoke.mjs",
     "distribution:check:unlocked": "npm run build && node scripts/distribution-check.mjs",
     "api:check:unlocked": "npm run build && node scripts/api-compatibility.mjs",
-    "test:build-lock": "node --test scripts/build-lock-concurrency.test.mjs"
+    "test:build-lock": "node --test scripts/build-lock-concurrency.test.mjs",
+    "test:browser-selection": "node --test scripts/playwright-browser-selection.test.mjs"
   },
   "devDependencies": {
     "@axe-core/playwright": "^4.10.2",

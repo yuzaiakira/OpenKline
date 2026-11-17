@@ -1,4 +1,7 @@
 import { defineConfig } from "@playwright/test";
+import { chromiumLaunchOptions, chromiumSelectionMetadata } from "./scripts/playwright-browser-selection.mjs";
+
+const chromiumOptions = chromiumLaunchOptions();
 
 /**
  * React/Studio browser verification uses a production Next.js server.
@@ -8,6 +11,7 @@ import { defineConfig } from "@playwright/test";
  * default Playwright worker parallelism.
  */
 export default defineConfig({
+  metadata: { chromiumSelection: chromiumSelectionMetadata() },
   testDir: "tests/react-browser",
   // Suite-scoped default avoids cross-suite artifact clobber when env is unset.
   outputDir: process.env.PLAYWRIGHT_OUTPUT_DIR ?? "artifacts/playwright-results-react",
@@ -21,10 +25,7 @@ export default defineConfig({
     name: "chromium",
     use: {
       browserName: "chromium",
-      launchOptions: {
-        executablePath: "/usr/bin/chromium",
-        args: ["--no-sandbox", "--disable-dev-shm-usage", "--disable-gpu"],
-      },
+      launchOptions: chromiumOptions,
     },
   }],
   webServer: {

@@ -1,15 +1,17 @@
 import { spawn } from "node:child_process";
 import { chromium } from "@playwright/test";
+import { chromiumLaunchOptions } from "./playwright-browser-selection.mjs";
 
 const server = spawn(process.execPath, ["scripts/serve-example.mjs"], { stdio: "ignore" });
 let browser;
 
 try {
   await waitForServer("http://127.0.0.1:4173/dist/src/index.js");
+  const chromiumOptions = chromiumLaunchOptions({ managedPath: chromium.executablePath() });
   browser = await chromium.launch({
     headless: true,
-    executablePath: "/usr/bin/chromium",
-    args: ["--no-sandbox", "--disable-dev-shm-usage", "--disable-gpu", "--js-flags=--expose-gc"],
+    ...chromiumOptions,
+    args: [...chromiumOptions.args, "--js-flags=--expose-gc"],
   });
   const page = await browser.newPage();
   await page.goto("http://127.0.0.1:4173/examples/vanilla/index.html");

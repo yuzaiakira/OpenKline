@@ -1,6 +1,7 @@
 import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { chromium } from "@playwright/test";
+import { chromiumLaunchOptions } from "./playwright-browser-selection.mjs";
 
 const port = 4174;
 const baseURL = `http://127.0.0.1:${port}`;
@@ -14,10 +15,11 @@ let browser;
 
 try {
   await waitForServer(`${baseURL}/lifecycle-verification`);
+  const chromiumOptions = chromiumLaunchOptions({ managedPath: chromium.executablePath() });
   browser = await chromium.launch({
     headless: true,
-    executablePath: "/usr/bin/chromium",
-    args: ["--no-sandbox", "--disable-dev-shm-usage", "--disable-gpu", "--js-flags=--expose-gc"],
+    ...chromiumOptions,
+    args: [...chromiumOptions.args, "--js-flags=--expose-gc"],
   });
   const page = await browser.newPage({ viewport: { width: 1_440, height: 900 } });
   await page.goto(`${baseURL}/`);

@@ -71,7 +71,7 @@ function testResultSummary(stdout) {
 async function inspectLocalChromium() {
   const descriptor = {
     source: "system-installed-chromium",
-    distribution: "System-installed Chromium launched through the explicit executablePath in playwright.config.ts; not Playwright-managed.",
+    distribution: "System-installed Chromium launched through this diagnostic's explicit executablePath; not Playwright-managed.",
     configuredExecutablePath: executablePath,
     realExecutablePath: existsSync(executablePath) ? realpathSync(executablePath) : null,
     executableVersion: commandVersion(executablePath, ["--version"]),

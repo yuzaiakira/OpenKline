@@ -1,6 +1,10 @@
 import { defineConfig } from "@playwright/test";
+import { chromiumLaunchOptions, chromiumSelectionMetadata } from "./scripts/playwright-browser-selection.mjs";
+
+const chromiumOptions = chromiumLaunchOptions();
 
 export default defineConfig({
+  metadata: { chromiumSelection: chromiumSelectionMetadata() },
   testDir: "tests/react-browser",
   testMatch: /portfolio-backtesting\.spec\.ts/,
   outputDir: process.env.PLAYWRIGHT_OUTPUT_DIR ?? "artifacts/playwright-results-react-production",
@@ -14,10 +18,7 @@ export default defineConfig({
     name: "chromium-production",
     use: {
       browserName: "chromium",
-      launchOptions: {
-        executablePath: "/usr/bin/chromium",
-        args: ["--no-sandbox", "--disable-dev-shm-usage", "--disable-gpu"],
-      },
+      launchOptions: chromiumOptions,
     },
   }],
   webServer: {

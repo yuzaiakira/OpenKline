@@ -4,19 +4,17 @@
  * the real browser context to distinguish display-only LOD from exact source
  * storage. Heikin-Ashi and volume/histogram remain exact by design.
  */
-import { existsSync } from "node:fs";
 import { spawn } from "node:child_process";
 import { chromium } from "@playwright/test";
+import { chromiumLaunchOptions } from "./playwright-browser-selection.mjs";
 
 const server = spawn(process.execPath, ["scripts/serve-example.mjs"], { stdio: "ignore" });
 let browser;
 
 try {
   await waitForServer("http://127.0.0.1:4173/examples/vanilla/index.html");
-  const managedChromium = chromium.executablePath();
-  const executablePath = process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH
-    ?? (existsSync(managedChromium) ? managedChromium : undefined)
-    ?? (existsSync("/usr/bin/chromium") ? "/usr/bin/chromium" : managedChromium);
+  const chromiumOptions = chromiumLaunchOptions({ managedPath: chromium.executablePath() });
+  const executablePath = chromiumOptions.executablePath ?? undefined;
   browser = await chromium.launch({ headless: true, executablePath, args: ["--no-sandbox", "--disable-dev-shm-usage", "--disable-gpu"] });
   const page = await browser.newPage({ viewport: { width: 920, height: 560 } });
   await page.goto("http://127.0.0.1:4173/examples/vanilla/index.html");

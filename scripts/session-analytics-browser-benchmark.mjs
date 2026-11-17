@@ -1,18 +1,16 @@
 #!/usr/bin/env node
 /** Measure the real Chart-owned session analytics update path in Chromium. */
-import { existsSync } from "node:fs";
 import { spawn } from "node:child_process";
 import { chromium } from "@playwright/test";
+import { chromiumLaunchOptions } from "./playwright-browser-selection.mjs";
 
 const server = spawn(process.execPath, ["scripts/serve-example.mjs"], { stdio: "ignore" });
 let browser;
 
 try {
   await waitForServer("http://127.0.0.1:4173/examples/vanilla/index.html");
-  const managedChromium = chromium.executablePath();
-  const executablePath = process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH
-    ?? (existsSync(managedChromium) ? managedChromium : undefined)
-    ?? (existsSync("/usr/bin/chromium") ? "/usr/bin/chromium" : managedChromium);
+  const chromiumOptions = chromiumLaunchOptions({ managedPath: chromium.executablePath() });
+  const executablePath = chromiumOptions.executablePath ?? undefined;
   browser = await chromium.launch({
     headless: true,
     executablePath,
