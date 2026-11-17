@@ -6,8 +6,10 @@ Phase 16.5.22 is **ENGINEERING COMPLETE / NO-GO** for public visibility. The
 expected prior revision `fe6e5412253d9fb06219873cfa81ab2d58364323` is present on
 `work`. Read-only remote verification shows `origin/main` at
 `7afe51633625881155440a2ab5e8a3d08a4b5a54`; local `work` is 42 commits ahead,
-has no upstream, and has no visible remote `work` branch. Synchronization is
-blocked pending explicit owner authorization and remote verification.
+has no upstream, and has no visible remote `work` branch at the initial sync
+snapshot. The ending local Phase 16.5.22 checkout is 44 commits ahead after
+two documentation commits. Synchronization is blocked pending explicit owner
+authorization and remote verification.
 
 The [Phase 16.5.22 launch-candidate report](reports/phase-16-5-22-open-source-launch-candidate.md)
 defines the safe non-force synchronization procedure, package candidate

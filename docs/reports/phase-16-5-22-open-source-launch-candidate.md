@@ -4,6 +4,7 @@
 Review date: 2026-11-17 (UTC execution environment; client timezone Asia/Tehran)<br>
 Expected prior milestone: `fe6e5412253d9fb06219873cfa81ab2d58364323`<br>
 Starting checkout: `fe6e5412253d9fb06219873cfa81ab2d58364323`<br>
+Ending checkout: `236a6a7db1aac6f1dfcea2329951ce5bac13430e`<br>
 Working branch: `work`<br>
 Protected API baseline: `4af4cc5e6d00bce7cde8a1666a95672947d5aa47`<br>
 Remote: `https://github.com/yuzaiakira/OpenKline.git`
@@ -40,6 +41,11 @@ the local Phase 16.5.16–16.5.21 history exists only in this checkout from the
 remote’s perspective. No push permission was inferred from successful read
 access, and no push was attempted. The owner must verify the private repository
 and intended canonical remote account before synchronization.
+
+That 42-commit count is the synchronization snapshot before Phase 16.5.22
+local documentation commits. After the two local Phase 16.5.22 commits, the
+ending checkout is 44 commits ahead of the same remote object and remains
+unsynchronized.
 
 Safe owner-run synchronization procedure:
 

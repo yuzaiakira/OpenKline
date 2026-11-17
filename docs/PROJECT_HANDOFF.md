@@ -7,8 +7,9 @@ owner-gated launch candidate. The expected Phase 16.5.21 source
 `fe6e5412253d9fb06219873cfa81ab2d58364323` is present on `work`. Read-only
 remote verification sees only `origin/main` at
 `7afe51633625881155440a2ab5e8a3d08a4b5a54`; `work` has no upstream or visible
-remote counterpart and is 42 commits ahead. No push, merge, force-push, or
-visibility change was attempted.
+remote counterpart and was 42 commits ahead at the initial Phase 16.5.22 sync
+snapshot (44 commits ahead after the two local Phase 16.5.22 documentation
+commits). No push, merge, force-push, or visibility change was attempted.
 
 The primary [Phase 16.5.22 launch-candidate report](reports/phase-16-5-22-open-source-launch-candidate.md)
 contains the safe synchronization procedure, final Apache-v-MIT decision gate,
