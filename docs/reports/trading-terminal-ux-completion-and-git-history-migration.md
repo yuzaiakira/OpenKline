@@ -37,6 +37,7 @@ The following gates passed before the metadata-only rewrite (the rewrite preserv
 | `npm run distribution:check` | PASS |
 | `npm --prefix examples/nextjs-app-router run build` | PASS |
 | `tests/react-browser/terminal.spec.ts` | PASS — 6/6 Chromium |
+| Full `tests/react-browser` suite | PASS — 84/84 Chromium |
 
 Chromium was available in the managed environment. WebKit/Mobile Safari was not available locally; the repository’s reproducible GitHub Actions WebKit workflow remains the required external gate. No uncaught terminal browser error was observed in the verified Chromium scenarios.
 
@@ -88,4 +89,4 @@ The rewrite invalidates old SHA literals used as historical citations: an audit 
 
 Remaining owner review items are unchanged: approve the additive `Chart.setDrawingZIndex` API baseline decision, and complete the existing legal/source-available licensing and external WebKit acceptance reviews. No public-visibility, licensing, npm-publication, tag, release, or broker action was taken.
 
-After the migration/report commit, the editable-watchlist completion was added as a normal canonical commit (`9a8c687cd8c40ff38cddc408547754d19a0b7940`) and verified with the 6/6 terminal suite; the final remote tip is the subsequent report-update commit.
+After the migration/report commit, the editable-watchlist completion was added as a normal canonical commit (`9a8c687cd8c40ff38cddc408547754d19a0b7940`) and verified with the 6/6 terminal suite plus the 84/84 React browser suite; the final remote tip is the subsequent report-update commit.
