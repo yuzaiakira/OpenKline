@@ -1,8 +1,9 @@
 # Phase 16.5.21 — Publication security, history, and provenance audit
 
-Audit date: 2026-11-17 (UTC execution environment). Reviewed checkout:
-`work` at `56d10e80acfbc2c1756beccc60a6e735d06d702c`; protected API baseline:
-`4af4cc5e6d00bce7cde8a1666a95672947d5aa47`.
+Audit date: 2026-11-17 (UTC execution environment). The initial reviewed
+checkout was `work` at `56d10e80acfbc2c1756beccc60a6e735d06d702c`; the final
+reviewed checkout is `work` at `7dcce596bb7075a21c9cd49ab0d2f765596965bd`.
+Protected API baseline: `4af4cc5e6d00bce7cde8a1666a95672947d5aa47`.
 
 Status: **NO CONFIRMED SECRET FOUND; OWNER-CONTROLLED DISCLOSURE REVIEW STILL
 REQUIRED.** The scan does not authorize public visibility. No history rewrite
@@ -10,8 +11,8 @@ was performed or is permitted by this phase.
 
 ## Current-tree and reachable-history checks
 
-The audit covered tracked paths, reachable Git history (509 commits reachable
-from the current checkout/ref), lockfiles, package manifests, ignored build and
+The audit covered tracked paths, reachable Git history (513 commits reachable
+from the final checkout/ref; 509 existed before the Phase 16.5.21 commits), lockfiles, package manifests, ignored build and
 test outputs, workflows, scripts, examples, documentation, and binary assets.
 Pattern scans were performed without printing matched values for:
 

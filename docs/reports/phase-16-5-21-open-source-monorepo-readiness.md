@@ -8,7 +8,7 @@ Working branch: `work`<br>
 Starting source revision: `56d10e80acfbc2c1756beccc60a6e735d06d702c`<br>
 Final engineering evidence revision: `ea1a1d5d4000842a5b82c412b1954cde4ed125c6`<br>
 Protected API baseline: `4af4cc5e6d00bce7cde8a1666a95672947d5aa47`<br>
-Reachable history reviewed: 509 commits<br>
+Reachable history reviewed: 513 commits (509 before the Phase 16.5.21 commits)<br>
 
 ## Executive status
 
