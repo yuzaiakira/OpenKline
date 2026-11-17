@@ -1,5 +1,42 @@
 # OpenKline Project Handoff
 
+## Phase 16.5.19 addendum — external acceptance, CI portability, and release decision preparation
+
+Phase 16.5.19 is **ENGINEERING COMPLETE** for the reproducible repository-side
+portability work, while the overall release remains **BLOCKED**. The source
+started at `7624d4f28f1d360e997eee3e5daa04f3ceca41af` and the engineering fix
+was committed as `3c8d904f1014486e22999400243beb8368df6a98`. Playwright configs
+and benchmark/stress launchers now select an existing explicit local Chromium,
+an existing host `/usr/bin/chromium`, or Playwright-managed Chromium without a
+hard-coded path. The explicit system diagnostic remains intentionally separate.
+The focused selector test passes 3/3.
+
+Fresh checks include Node **462/462**, typecheck, package/distribution/stress
+gates, pinned managed Chromium **56/4** standalone and **78/78** React, a clean
+pinned Firefox/WebKit/Mobile Chrome/Mobile Safari matrix of **200 passed and 40
+conditional skips**, and online installed-package consumers across Vanilla ESM,
+TypeScript, React SSR, Next App Router, and browser chart. The broad React/Studio
+compatibility run had variable WebKit timing failures (targeted repeats passed),
+so that lane remains **EXTERNAL TEST REQUIRED** rather than being silently
+promoted to PASS. The pinned consumer smoke's offline preview-candidate mode is
+cache-blocked; the network-enabled installed-package run passed.
+
+Physical-device and assistive-technology kits are in
+[`docs/release/phase-16-5-19-physical-device-acceptance-kit.md`](release/phase-16-5-19-physical-device-acceptance-kit.md)
+and [`docs/release/phase-16-5-19-assistive-technology-acceptance-kit.md`](release/phase-16-5-19-assistive-technology-acceptance-kit.md);
+their rows remain **NOT TESTED**. Visual candidates remain unapproved and the
+library policy `STUDIO_VISUAL_NOT_REQUIRED_FOR_LIBRARY_PREVIEW` is preserved.
+The API baseline `4af4cc5e6d00bce7cde8a1666a95672947d5aa47` is unchanged;
+`Chart.setDrawingZIndex` remains **OWNER APPROVAL REQUIRED**. The 70-entry
+license inventory is valid, but effective license/NOTICE activation remains
+**LEGAL REVIEW REQUIRED**. No package, tag, release, merge, visibility change,
+baseline rewrite, or license activation was performed.
+
+See the complete [Phase 16.5.19 report](reports/phase-16-5-19-external-acceptance-release-gates.md),
+[portability evidence](evidence/phase-16-5-19-ci-browser-portability.md), and
+[gate matrix](release/phase-16-5-19-developer-preview-gate-matrix.md) for
+commands, provenance, external procedures, and owner actions.
+
 ## Phase 16.5.18 addendum — Studio Mobile Safari closure and release-gate reconciliation
 
 Phase 16.5.18 is **ENGINEERING COMPLETE**. The official serial

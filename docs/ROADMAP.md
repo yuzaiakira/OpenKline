@@ -1,5 +1,37 @@
 # Roadmap
 
+## Phase 16.5.19 — External acceptance, CI portability, and release decision preparation
+
+Phase 16.5.19 is **ENGINEERING COMPLETE** for repository-side work and
+**RELEASE BLOCKED** pending external evidence and decisions. Starting from
+`7624d4f28f1d360e997eee3e5daa04f3ceca41af`, commit
+`3c8d904f1014486e22999400243beb8368df6a98` removes hard-coded Chromium
+launch dependencies from Playwright configs and benchmark/stress scripts while
+preserving the explicit local system diagnostic. The selector utility and its
+3-case test prove explicit override, managed fallback, and missing-executable
+handling. The pinned image passes standalone managed Chromium 56/4 and React
+Chromium 78/78; the clean cross-browser standalone rerun passes 200 with 40
+conditional skips.
+
+Node 462/462, typecheck, package/distribution/stress, and online installed
+consumer checks pass. React/Studio cross-browser runs show variable WebKit
+timing failures and remain an external/CI confirmation gate even though the
+failing scenarios pass targeted repeats. Physical iPhone/iPad/Android, NVDA,
+VoiceOver, TalkBack, keyboard-only, and visual-owner sessions are documented
+but **NOT TESTED**. The API baseline remains unchanged and
+`Chart.setDrawingZIndex` requires owner review. The 70-entry license audit is
+valid, while effective license/NOTICE adoption requires legal review. No
+publication, tag, release, merge, baseline rewrite, or license activation is
+authorized.
+
+Artifacts: [Phase 16.5.19 report](reports/phase-16-5-19-external-acceptance-release-gates.md),
+[physical kit](release/phase-16-5-19-physical-device-acceptance-kit.md),
+[AT kit](release/phase-16-5-19-assistive-technology-acceptance-kit.md),
+[visual matrix](audits/phase-16-5-19-visual-review-matrix.md),
+[API decision package](release/phase-16-5-19-api-owner-decision-package.md),
+[legal handoff](release/phase-16-5-19-legal-handoff.md), and
+[gate matrix](release/phase-16-5-19-developer-preview-gate-matrix.md).
+
 ## Phase 16.5.18 — Studio Mobile Safari closure and release-gate reconciliation
 
 Phase 16.5.18 is **ENGINEERING COMPLETE**. The authoritative managed WebKit
