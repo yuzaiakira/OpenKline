@@ -1,5 +1,21 @@
 # OpenKline Project Handoff
 
+## Git identity and main-branch consolidation addendum
+
+The canonical ongoing development branch is now `main`, tracking the private
+`origin/main` repository branch. The terminal implementation from `work`
+(`681e5360c4e35e672874c2824a4bf5c4b8085cdb`) was integrated losslessly by
+fast-forward. The exact local Git identity for future commits is
+`Akira Yuzai <yuzai.akira@gmail.com>` with `user.useConfigOnly=true`; see the
+[canonical-main workflow](development/git-main-consolidation.md).
+
+Before consolidation, a verified all-ref Git bundle was stored outside the
+checkout. No history rewrite, force-push, API-baseline rewrite, visibility
+change, license activation, package publication, tag, or release was performed.
+The independent contributor and GitHub merge identities in reachable history
+remain attributed; `.mailmap` only presents the verified `Akira` alias under the
+canonical owner name.
+
 ## Phase 16.5.22 addendum — open-source launch candidate
 
 Phase 16.5.22 is **ENGINEERING COMPLETE / NO-GO FOR PUBLICATION** for the

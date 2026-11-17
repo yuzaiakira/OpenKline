@@ -1,0 +1,3 @@
+# Canonical repository owner identity. The alias uses the same verified owner
+# email; this normalizes presentation without rewriting any commit IDs.
+Akira Yuzai <yuzai.akira@gmail.com> Akira <yuzai.akira@gmail.com>
