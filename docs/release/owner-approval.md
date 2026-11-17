@@ -16,6 +16,12 @@ synchronization, visibility, license activation, npm publication, tag, or
 release was performed. At Phase 16.5.23 start, the current documentation-only
 closure is 46 commits ahead.
 
+The [Phase 16.5.23 blocker-resolution report](../reports/phase-16-5-23-no-go-blocker-resolution.md)
+is the current evidence record for the unreachable-object review, source
+disclosure blockers, license/API decisions, synchronization procedure, and
+`release:readiness` result. It grants no license, publication, visibility, or
+push authorization.
+
 The owner must separately approve: (1) the canonical remote synchronization,
 (2) copyright/contributor/provenance clearance, (3) Apache-2.0 or MIT and its
 notices, (4) the `Chart.setDrawingZIndex` Option A/B decision, (5) GitHub

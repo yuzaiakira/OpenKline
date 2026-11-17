@@ -13,6 +13,13 @@ commits). At Phase 16.5.23 start, the current documentation-only closure is
 46 commits ahead. No push, merge, force-push, or visibility change was
 attempted.
 
+The primary [Phase 16.5.23 blocker-resolution report](reports/phase-16-5-23-no-go-blocker-resolution.md)
+records the 46-commit range review, unreachable-object disclosure gate,
+owner/legal blocker identities, API and license decision surfaces, fresh
+verification, and the post-commit `release:readiness` result. The two Phase
+16.5.23 report commits are documentation-only; the final local tip remains
+unsynchronized with `origin/main`.
+
 The primary [Phase 16.5.22 launch-candidate report](reports/phase-16-5-22-open-source-launch-candidate.md)
 contains the safe synchronization procedure, final Apache-v-MIT decision gate,
 copyright/contributor checklist, targeted security go/no-go, API Option A/B,

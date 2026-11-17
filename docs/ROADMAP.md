@@ -18,6 +18,12 @@ rehearsal, Apache-2.0/MIT decision gate, provenance/security checklist, API
 Option A/B, and strict Gates A–K. No license, metadata, visibility, npm,
 tag, release, merge, or baseline action was performed.
 
+The [Phase 16.5.23 blocker-resolution report](reports/phase-16-5-23-no-go-blocker-resolution.md)
+is the current owner handoff for source-disclosure, provenance, license,
+repository-administration, API, managed-browser, and release-authorization
+blockers. It records fresh repository-side verification and leaves publication
+at **NO-GO** pending owner/legal/external decisions.
+
 ## Phase 16.5.21 — Unified open-source monorepo conversion and pre-publication audit
 
 Phase 16.5.21 is **ENGINEERING COMPLETE / READY FOR OWNER REVIEW** for the
