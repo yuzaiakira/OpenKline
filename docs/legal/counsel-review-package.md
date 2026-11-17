@@ -7,6 +7,12 @@ or evidence that a contributor owns copyright. It does not change the root
 
 Review date: 2026-10-25 (Asia/Tehran)
 
+Phase 16.5.20 refresh: the current owner/counsel decision dossier is
+[`phase-16-5-20-source-available-owner-decision-dossier.md`](./phase-16-5-20-source-available-owner-decision-dossier.md)
+at source commit `4bbff1c2fc5044b07024541d1dd41cf682b5f4e6`. It supersedes
+the factual snapshot below where the older review cited 68 inventory entries;
+the older review remains historical evidence and is not silently rewritten.
+
 ## Package contents and proposed text
 
 The complete proposed text is the canonical
@@ -74,10 +80,10 @@ This is a repository-evidence review, not a chain-of-title opinion:
 
 | Evidence | Observation | Limitation / required follow-up |
 | --- | --- | --- |
-| Git history at `7d878462c071b03d9347657f5f24c811ec6baca5` | 46 commits, all authored by the one identity `Akira Yuzai <yuzai.akira@gmail.com>`. | Git author/committer fields neither identify the legal copyright holder nor prove authority, employment status, or assignment. |
+| Git history at `4bbff1c2fc5044b07024541d1dd41cf682b5f4e6` | 507 commits; shortlog identities are `Akira Yuzai`, `Akira`, and `Estanislao Falcón`. | Git author/committer fields neither identify the legal copyright holder nor prove identity normalization, authority, employment status, or assignment. |
 | Contributor records | No CLA, DCO `Signed-off-by`, copyright assignment, contributor license agreement, or contributor register was found in the tracked repository or commit messages reviewed. | Obtain written contributor, employee, contractor, and prior-work confirmations; determine whether any employer owns or has rights in the work. |
-| Repository-authored material | The documented review covers TypeScript, Markdown, tests, and plain examples. The tracked asset scan found no fonts, images, media, WASM, or copied third-party source. | A scan cannot prove original authorship or exclude untracked/historical material. Review provenance and rights for all files in the intended license scope. |
-| Dependency and example inventory | The generated inventory has 68 lockfile/workspace entries. Root and React candidate packages have no runtime/bundled dependencies; the private Next.js example has a separate dependency tree with CC-BY/LGPL-related metadata. | Review actual third-party license texts and notices for every distributed artifact. Decide whether the example is distributed and what notices are required. |
+| Repository-authored material | The tracked tree contains TypeScript, Markdown, tests, plain examples, and five PNG visual-evidence files under `docs/reports/evidence/phase-16-4-4/`; no tracked fonts, audio, video, WASM, or copied third-party source was identified. | A scan cannot prove original authorship or exclude untracked/historical material. Review provenance and rights for all files in the intended license scope. |
+| Dependency and example inventory | The refreshed inventory has 70 lockfile/workspace entries: 14 root-dev, 54 private Next/example, and two local workspace rows. Core/React archives have no runtime or bundled dependencies; the Next tree contains CC-BY/LGPL-related metadata. | Review actual third-party license texts and notices for every distributed artifact. Keep the example excluded unless its own notice review is completed. |
 | Existing project notices | No effective root `LICENSE`, `NOTICE`, `COPYING`, `PATENTS`, copyright statement, or package `license` field exists. | Counsel and owner must approve the final copyright holder, scope, notices, patent position, and accurate metadata before adoption. |
 
 ## Material questions requiring legal approval

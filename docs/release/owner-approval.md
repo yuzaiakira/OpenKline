@@ -7,6 +7,11 @@ Candidate under review: `0.1.0-alpha.1` for `openkline` and
 GitHub release, repository-visibility change, or onboarding publication is
 authorized by this document.
 
+The Phase 16.5.20 consolidated review is in the [Source-Available owner
+decision dossier](../legal/phase-16-5-20-source-available-owner-decision-dossier.md)
+and [proposed NOTICE manifest](../legal/phase-16-5-20-proposed-notice-manifest.md).
+Both remain **PROPOSED — NOT AN EFFECTIVE LICENSE GRANT**.
+
 ## A. License authorization
 
 The owner-confirmed policy is now a proposed custom source-available license:
@@ -43,11 +48,14 @@ retain evidence for all of the following:
 - whether any untracked asset, vendored source, branding, data, or prior work
   needs attribution or is excluded.
 
-Current evidence is limited: the inventory has 68 lockfile/workspace entries,
-the root and React archives have no runtime/bundled dependencies, and the
-tracked asset scan found no fonts, media, WASM, or copied third-party source.
-Git author metadata is not proof of ownership. No effective root `LICENSE`,
-`NOTICE`, SPDX/copyright statement, or package `license` metadata exists.
+Current Phase 16.5.20 evidence is recorded at source commit
+`4bbff1c2fc5044b07024541d1dd41cf682b5f4e6`: the inventory has 70
+lockfile/workspace entries (14 root-dev, 54 private Next/example, and two local
+workspace rows), the Core and React archives have no runtime/bundled
+dependencies, and five tracked PNGs are historical visual-test evidence rather
+than package assets. Git author metadata is not proof of ownership. No effective
+root `LICENSE`, `NOTICE`, SPDX/copyright statement, or package `license`
+metadata exists.
 
 Record a written decision here or in an owner-controlled record:
 
@@ -81,8 +89,15 @@ The owner must explicitly decide whether the limited alpha scope is acceptable:
 - the 0.x API is subject to change and this candidate is not production
   certified or financial advice.
 
-Approval of this narrow preview scope must not waive the stable 1.0 browser,
-security, licensing, or attribution gates. Record the decision:
+The current applicable evidence is stronger than the older host-only snapshot:
+the pinned Playwright image passed standalone Chromium **56/56** with four
+conditional skips, React Chromium **78/78**, and the standalone Firefox/WebKit/
+Mobile Chrome/Mobile Safari matrix **200/200** with 40 conditional skips.
+The full React/Studio compatibility lane still has variable WebKit timing
+failures and requires an external CI/owner confirmation; physical devices and
+manual assistive-technology sessions remain untested. Approval of any narrow
+preview scope must not waive the stable 1.0 browser, security, licensing, or
+attribution gates. Record the decision:
 
 The Phase 15.5.2 review confirms that this support boundary is source-scoped:
 the current revision `dc8dad5a10e36ee975e63d000d9e3cf10e3b7914` has a blocked
@@ -110,7 +125,7 @@ public action. Confirm all fields rather than inferring them from this plan:
 | npm access level and destinations | Pending |
 | Git tag name and annotated-tag approval | Pending |
 | GitHub release approval and release-note text | Pending |
-| Candidate commit and manifest SHA-256 values | `08e79b50a84b62461859ad4040ee90dc655e864f`; core `a3117670792e9fb2d0e37a70efce8c78c95bf572e0670523d525f5b33bb90410`; React `13ce25c5eedcd8bc12ef33b53231842fbc181703fc37852bab6504d20108ed73` |
+| Candidate commit and manifest SHA-256 values | Pending — regenerate after all approvals at the exact release commit; historical candidate values are not current evidence |
 | Rollback/deprecation owner and communication path | Pending |
 
 Until all three sections have an explicit owner decision, maintainers must not

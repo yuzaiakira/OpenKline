@@ -1,5 +1,33 @@
 # Roadmap
 
+## Phase 16.5.20 — Source-Available governance, API approval dossier, and alpha preparation
+
+Phase 16.5.20 is **ENGINEERING COMPLETE** for owner/counsel governance
+preparation. The owner selected a custom Source-Available business direction
+(**OWNER POLICY SELECTED**), but no final license, copyright declaration,
+patent/trademark grant, NOTICE, package metadata, or publication authorization
+exists. Reviewed source: `4bbff1c2fc5044b07024541d1dd41cf682b5f4e6`; protected
+API baseline remains `4af4cc5e6d00bce7cde8a1666a95672947d5aa47`.
+
+The [owner decision dossier](legal/phase-16-5-20-source-available-owner-decision-dossier.md)
+and [governance report](reports/phase-16-5-20-license-and-release-governance.md)
+define the free/public-source/no-monetization policy, 29 ambiguity questions,
+non-binding commercial framework, provenance gaps, API Option A/B, proposed
+`0.1.0-alpha.1` distribution model, and 14 required owner decisions. The
+[proposed NOTICE manifest](legal/phase-16-5-20-proposed-notice-manifest.md) is
+not an effective notice.
+
+The validated inventory is 70 rows (14 root-dev, 54 private Next/example, two
+local workspace). Core/React archives contain no runtime or bundled
+dependencies; the private Next/Studio tree remains excluded. `Chart.setDrawingZIndex`
+still requires owner disposition and the API baseline was not rewritten.
+Physical devices, manual AT/WCAG, stable external WebKit CI, legal adoption,
+source availability, branch synchronization, and publication remain open.
+
+Classification: **OWNER APPROVAL REQUIRED**, **LEGAL REVIEW REQUIRED**,
+**EXTERNAL VERIFICATION REQUIRED**, and **RELEASE BLOCKED**. No npm publish,
+tag, release, visibility change, or license activation is authorized.
+
 ## Phase 16.5.19 — External acceptance, CI portability, and release decision preparation
 
 Phase 16.5.19 is **ENGINEERING COMPLETE** for repository-side work and

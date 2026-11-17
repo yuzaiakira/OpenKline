@@ -1,9 +1,11 @@
 # Proposed source-available policy examples
 
-Status: **Illustrative only.** These examples explain the proposed policy in
+Status: **PROPOSED — NOT AN EFFECTIVE LICENSE GRANT.** These examples are
+illustrative only. They explain the proposed policy in
 [`openkline-source-available-license-proposal.md`](./openkline-source-available-license-proposal.md);
 they are not a legal opinion, exception, or substitute for the final adopted
-license and qualified-counsel review.
+license and qualified-counsel review. The current ambiguity and owner-decision
+record is [`phase-16-5-20-source-available-owner-decision-dossier.md`](./phase-16-5-20-source-available-owner-decision-dossier.md).
 
 ## Examples that fit the proposed conditions
 

@@ -1,7 +1,13 @@
 # Developer Preview license audit
 
-Audit date: 2026-11-10
+Audit date: 2026-11-17
 Status: **BLOCKED pending owner and legal approval; no license was activated.**
+
+The previous Phase 16.5.19 audit was dated 2026-11-10. Phase 16.5.20 refresh:
+the current owner/counsel dossier is
+[`docs/legal/phase-16-5-20-source-available-owner-decision-dossier.md`](../legal/phase-16-5-20-source-available-owner-decision-dossier.md),
+and the package-scope review is the [proposed NOTICE manifest](../legal/phase-16-5-20-proposed-notice-manifest.md).
+Neither document is an effective license or notice.
 
 This is a distribution and metadata review, not a legal opinion. It records the
 lockfile evidence used for the Phase 16.5.17 package rehearsal. The machine

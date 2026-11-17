@@ -1,9 +1,11 @@
 # Proposed source-available license compatibility analysis
 
-Status: **Non-binding engineering/legal-issue analysis, not legal advice.** The
+Status: **PROPOSED — NOT AN EFFECTIVE LICENSE GRANT.** This is a non-binding
+engineering/legal-issue analysis, not legal advice. The
 proposed OpenKline policy is custom and has not been adopted or reviewed by
 qualified counsel. No compatibility conclusion in this document authorizes use
-or redistribution.
+or redistribution. Phase 16.5.20 records the current owner/counsel decisions in
+[`phase-16-5-20-source-available-owner-decision-dossier.md`](./phase-16-5-20-source-available-owner-decision-dossier.md).
 
 ## Core conclusion
 

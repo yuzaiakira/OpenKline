@@ -1,5 +1,38 @@
 # OpenKline Project Handoff
 
+## Phase 16.5.20 addendum — Source-Available governance, API dossier, and alpha preparation
+
+Phase 16.5.20 is **ENGINEERING COMPLETE** for the governance and evidence
+package. The owner selected a custom Source-Available direction, but that is
+**OWNER POLICY SELECTED**, not an effective license grant or publication
+authorization. The reviewed source is `4bbff1c2fc5044b07024541d1dd41cf682b5f4e6`;
+the protected API baseline `4af4cc5e6d00bce7cde8a1666a95672947d5aa47` remains
+unchanged.
+
+The principal [owner decision dossier](legal/phase-16-5-20-source-available-owner-decision-dossier.md)
+consolidates the policy summary, 29-item ambiguity audit, non-binding commercial
+framework, provenance/chain-of-title gaps, API Option A/B decision, proposed
+`0.1.0-alpha.1` distribution model, 14 required owner decisions, and Phase
+16.5.21 prerequisites. The [proposed NOTICE manifest](legal/phase-16-5-20-proposed-notice-manifest.md)
+is review evidence only and is **not** an effective `NOTICE`.
+
+The current inventory has 70 rows (14 root-dev, 54 private Next/example, two
+local workspace); Core and React archives contain no runtime or bundled
+dependencies. No `LICENSE`, `NOTICE`, package `license` metadata, or source-
+availability promise was activated. Core/React scope remains the smallest
+honest preview proposal, while private Studio/Next, Widget, and Research
+Execution remain excluded.
+
+`Chart.setDrawingZIndex(id, zIndex)` remains **OWNER APPROVAL REQUIRED**; no
+baseline rewrite was made. Physical devices, manual AT/WCAG, and stable external
+React/Studio WebKit confirmation remain **EXTERNAL VERIFICATION REQUIRED**.
+Effective legal wording, ownership, notices, patent/trademark, and commercial
+exceptions remain **LEGAL REVIEW REQUIRED**. npm publication, tags, release,
+visibility changes, and license activation remain **RELEASE BLOCKED**.
+
+See the [Phase 16.5.20 governance report](reports/phase-16-5-20-license-and-release-governance.md)
+for the exact verification table and readiness snapshot.
+
 ## Phase 16.5.19 addendum — external acceptance, CI portability, and release decision preparation
 
 Phase 16.5.19 is **ENGINEERING COMPLETE** for the reproducible repository-side

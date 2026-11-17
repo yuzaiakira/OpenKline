@@ -1,6 +1,6 @@
 # Third-party license and attribution inventory
 
-Audit date: 2026-10-25 (Asia/Tehran)
+Audit date: 2026-11-17 (UTC execution environment)
 
 Status: **Inventory generated and reviewed for metadata; legal review and
 project license selection remain open.** This inventory is evidence for review,
@@ -16,11 +16,13 @@ tracked `package-lock.json` and
 ## Repository-authored material
 
 The repository contains TypeScript source, Markdown documentation, tests, and
-plain HTML/JavaScript examples. The tracked asset scan found no fonts, icons,
-images, audio, video, WASM, or copied media. No copied third-party source was
-identified by the manual review. Git history currently contains one contributor
-identity, `Akira Yuzai <yuzai.akira@gmail.com>`; author metadata is not by
-itself proof of copyright ownership or assignment.
+plain HTML/JavaScript examples. The tracked asset scan found five PNG files
+under `docs/reports/evidence/phase-16-4-4/`; these are generated visual-test
+evidence and are not included in either candidate package. No tracked fonts,
+icons, audio, video, WASM, or copied third-party source was identified. Git
+history contains 507 commits and the identities `Akira Yuzai`, `Akira`, and
+`Estanislao Falcón`; identity normalization, copyright ownership, employment,
+and assignment are not proven by Git metadata.
 
 No root `LICENSE`, `NOTICE`, `COPYING`, or `PATENTS` file currently exists.
 The owner-confirmed policy is a proposed custom source-available license; see
@@ -36,7 +38,7 @@ asserted.
 | Source | Entries | Role | Included in root `openkline` tarball |
 | --- | ---: | --- | --- |
 | `package-lock.json` | 14 | Root development/build/test tree | No; root package has no runtime dependencies |
-| `examples/nextjs-app-router/package-lock.json` | 56 | Example consumer and Next.js production tree | No; example is private and separate |
+| `examples/nextjs-app-router/package-lock.json` | 54 | Example consumer and Next.js production tree | No; example is private and separate |
 | Root `package.json` | 0 production dependencies | Published core package candidate | The package itself is pending license approval |
 | `packages/react/package.json` | Peer dependencies only | Separate React binding candidate | Not packed by root package; publication is not approved |
 
@@ -72,11 +74,14 @@ manifest `license` fields are not treated as sufficient legal evidence; the
 actual license text and required notices should be checked before a public
 preview.
 
-The root `npm pack --dry-run` result contained 142 files, all under `dist/`
-plus the generated package manifest and README. It contained no dependency
-tarballs, fonts, images, credentials, or `NOTICE`. No third-party notice is
-invented here because the required notice contents have not been individually
-verified.
+The current `npm pack --dry-run` result contains 522 Core files (618,395
+bytes packed; 3,641,028 bytes unpacked) and 5 React files (6,521 bytes packed;
+29,359 bytes unpacked). The Core archive contains only `README.md`, `dist/`,
+and `package.json`; the React archive contains only `dist/` and
+`package.json`. Neither archive contains dependency tarballs, `node_modules`,
+fonts, images, credentials, `LICENSE`, `NOTICE`, or other notice material. No
+third-party notice is activated here because the project license and required
+legal notice content remain unapproved.
 
 ## Phase 5.2 package recheck
 

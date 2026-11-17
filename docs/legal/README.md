@@ -11,6 +11,13 @@ The current owner-confirmed policy is drafted in
 It is a custom source-available proposal, not an OSI-approved Open Source
 license. The related documents are:
 
+- [`phase-16-5-20-source-available-owner-decision-dossier.md`](./phase-16-5-20-source-available-owner-decision-dossier.md): current
+  consolidated owner/counsel decision package, ambiguity audit, commercial
+  framework, provenance findings, and alpha distribution proposal. It is
+  **PROPOSED — NOT AN EFFECTIVE LICENSE GRANT**.
+- [`phase-16-5-20-proposed-notice-manifest.md`](./phase-16-5-20-proposed-notice-manifest.md): package-scope notice manifest and
+  exclusion register. It is **PROPOSED — NOT AN EFFECTIVE NOTICE**.
+
 - [`licensing-policy-examples.md`](./licensing-policy-examples.md): practical
   permitted, prohibited, and escalation examples.
 - [`license-compatibility-analysis.md`](./license-compatibility-analysis.md):

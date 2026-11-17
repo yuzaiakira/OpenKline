@@ -4,6 +4,12 @@ Status: **No publication is authorized.** This is an owner decision checklist,
 not a release command. It does not change the browser policy or stable-release
 acceptance criteria.
 
+Phase 16.5.20 governance decisions are consolidated in
+[`phase-16-5-20-source-available-owner-decision-dossier.md`](../legal/phase-16-5-20-source-available-owner-decision-dossier.md)
+and its [proposed NOTICE manifest](../legal/phase-16-5-20-proposed-notice-manifest.md).
+Both are **PROPOSED — NOT AN EFFECTIVE LICENSE GRANT**; this checklist must not
+be read as adopting the custom policy or authorizing publication.
+
 ## Evidence to review
 
 - [ ] Review the final [Phase 5.3 verification](../reports/phase-5-3-verification.md),
@@ -20,6 +26,8 @@ acceptance criteria.
 - [ ] Complete every decision in [owner approval](./owner-approval.md) section A.
 - [ ] Confirm copyright/contributor/provenance authority for the approved scope.
 - [ ] Select the final license and retain the written legal/owner decision.
+- [ ] Identify the exact corresponding-source mechanism for recipients; do not
+  claim public source while the approved source is private or inaccessible.
 - [ ] Review actual dependency license texts and required notices for distributed
   artifacts; decide whether the private Next.js example is distributed.
 - [ ] Only after counsel/owner approval, add the final source-available license
