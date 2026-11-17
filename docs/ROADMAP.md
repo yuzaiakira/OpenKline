@@ -8,8 +8,9 @@ expected prior revision `fe6e5412253d9fb06219873cfa81ab2d58364323` is present on
 `7afe51633625881155440a2ab5e8a3d08a4b5a54`; local `work` is 42 commits ahead,
 has no upstream, and has no visible remote `work` branch at the initial sync
 snapshot. The ending local Phase 16.5.22 checkout is 44 commits ahead after
-two documentation commits. Synchronization is blocked pending explicit owner
-authorization and remote verification.
+two documentation commits; the Phase 16.5.23 starting checkout is 46 commits
+ahead after additional documentation-only closure. Synchronization is blocked
+pending explicit owner authorization and remote verification.
 
 The [Phase 16.5.22 launch-candidate report](reports/phase-16-5-22-open-source-launch-candidate.md)
 defines the safe non-force synchronization procedure, package candidate

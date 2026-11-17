@@ -9,7 +9,9 @@ remote verification sees only `origin/main` at
 `7afe51633625881155440a2ab5e8a3d08a4b5a54`; `work` has no upstream or visible
 remote counterpart and was 42 commits ahead at the initial Phase 16.5.22 sync
 snapshot (44 commits ahead after the two local Phase 16.5.22 documentation
-commits). No push, merge, force-push, or visibility change was attempted.
+commits). At Phase 16.5.23 start, the current documentation-only closure is
+46 commits ahead. No push, merge, force-push, or visibility change was
+attempted.
 
 The primary [Phase 16.5.22 launch-candidate report](reports/phase-16-5-22-open-source-launch-candidate.md)
 contains the safe synchronization procedure, final Apache-v-MIT decision gate,

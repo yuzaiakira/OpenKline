@@ -43,9 +43,10 @@ access, and no push was attempted. The owner must verify the private repository
 and intended canonical remote account before synchronization.
 
 That 42-commit count is the synchronization snapshot before Phase 16.5.22
-local documentation commits. After the two local Phase 16.5.22 commits, the
-ending checkout is 44 commits ahead of the same remote object and remains
-unsynchronized.
+local documentation commits. The Phase 16.5.23 starting checkout
+`a39342bd789ef6af2b21ae8c37a034674a2400e2` is now 46 commits ahead of the same
+remote object and remains unsynchronized; the extra commits are local
+documentation closure only.
 
 Safe owner-run synchronization procedure:
 
