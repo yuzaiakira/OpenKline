@@ -19,6 +19,10 @@ accessibility, and publication gates remain open.
 This phase performs no push, merge, force-push, history rewrite, visibility
 change, license activation, npm publication, tag, or GitHub Release.
 
+Status labels: **ENGINEERING COMPLETE**; **READY FOR OWNER REVIEW**;
+**LEGAL REVIEW REQUIRED**; **SOURCE DISCLOSURE BLOCKED**;
+**OWNER APPROVAL REQUIRED**; **PUBLICATION NOT AUTHORIZED**.
+
 ## 1. Git synchronization and safe procedure
 
 The expected Phase 16.5.21 revision is present exactly. The checkout was clean
@@ -113,7 +117,9 @@ Until these records exist, status remains **LEGAL REVIEW REQUIRED**.
 
 The Phase 16.5.21 full audit remains applicable because no source behavior or
 tracked history was changed after it. Targeted review of the Phase 16.5.22
-delta found documentation/configuration changes only and no credential values.
+delta found only `README.md` and `docs/**` changes. A value-suppressing scan of
+the added lines found zero private-key headers, AWS keys, GitHub/npm tokens, or
+secret-assignment values.
 The prior scan found no AWS, GitHub, npm, private-key, database-URL, or quoted
 secret-assignment values; intentional token-pattern literals in audit/tests are
 not credentials. No secret value is reproduced here.
@@ -169,22 +175,29 @@ discarded and rebuilt at the approved release commit.
 
 ## 8. Verification record
 
-The following commands are required for this phase. Results are recorded after
-execution in the final handoff update:
+The executable evidence below was collected at review commit
+`f5a7388cd99acd5ea35025bf4211e00ab288024c`. The final documentation/audit
+closure commit may have a different SHA; no runtime or package source changed
+after the evidence commit.
 
-| Check | Required interpretation |
-| --- | --- |
-| `npm run typecheck` | Core and React TypeScript compile |
-| `npm test` | Full Node/stress-integrated suite; retain exact pass/skip counts |
-| `npm run api:inventory` / `api:diagnostics` | Inventory and additive-review evidence; do not rewrite baseline |
-| `npm run api:check` | Expected owner-gate failure until Option A/B is recorded |
-| `npm run studio:check` | Studio/React/Next boundary remains isolated |
-| `npm run package:smoke`, `package:portability`, `distribution:check` | Packed contents/imports/workers/checksums |
-| `npm run stress:ci` | Node and browser stress profile; report environment blocks separately |
-| `npm run preview:prepare`, `preview:verify` | Unpublished alpha candidate and five consumer lanes |
-| `node scripts/consumer-preview-smoke.mjs` | Offline result must distinguish cache block from product failure; online retry may be used |
-| relevant browser checks | Reuse trusted evidence only with matching source SHA; do not claim physical devices or formal WCAG without execution |
-| `npm run release:readiness` | Expected `NOT READY` until owner, legal, remote, and external gates close |
+| Check | Result | Evidence / interpretation |
+| --- | --- | --- |
+| `npm run typecheck` | PASS | Core and React TypeScript compile. |
+| `npm test` | PASS | 462 passed, 0 failed, 0 skipped, 0 todo. |
+| `npm run api:inventory` | PASS | 319 runtime + 736 type exports; baseline was not rewritten. |
+| `npm run api:diagnostics` | PASS_ADDITIVE_REVIEW_REQUIRED | No removals/incompatible changes; `Chart.setDrawingZIndex(id, zIndex)` is the only changed exported declaration. |
+| `npm run api:check` | FAIL (expected owner gate) | Baseline `4af4cc5e…`; no removals, but the Chart signature change requires Option A/B approval. |
+| `npm run studio:check` | PASS | Studio/core boundary audited (160 core, 20 Studio files); Studio remains private. |
+| `npm run package:smoke` | PASS | Installed root ESM tarball and imported it successfully. |
+| `npm run package:portability` | PASS | Node v24.22.1/npm 11.9.0; zero Core/React runtime dependencies; workers present. |
+| `npm run distribution:check` | PASS | 522 files; no problems; local checksum `eb02e96b…`. |
+| `npm run stress:ci` | PASS | Node profile: 4,000 events, 40 advanced rounds, no timeout; browser profile: 16 interaction + 24 setDatafeed rounds, zero orphan/Canvas leaks. |
+| `npm run preview:prepare` | PASS (local only) | Candidate manifest at `artifacts/developer-preview/0.1.0-alpha.1/`; Core SHA-256 `592d7e37…`, React SHA-256 `4e0a4267…`; license status remains pending owner approval. |
+| `npm run preview:verify` | PASS with explicit local browser | Five lanes passed with `/usr/bin/chromium` 156.0.8078.79. The default managed-browser attempt was blocked by a missing Playwright executable. |
+| `node scripts/consumer-preview-smoke.mjs` | BLOCKED then PASS with explicit browser | Managed-browser offline run was `BROWSER_UNAVAILABLE`; explicit system-Chromium offline and network-enabled retries passed all five lanes. |
+| Relevant browser checks | PASS / historical-only boundaries | Local Chromium diagnostic: 103 expected, 17 skipped, 0 unexpected; React browser: 78 passed. Historical evidence is not reclassified as fresh; no physical-device, assistive-technology, or formal WCAG claim is made. |
+| Root/Next `npm audit --json --include=dev` | PASS | Zero vulnerabilities in both audited trees. |
+| `npm run release:readiness` | NOT READY | Summary at `artifacts/release-readiness/2026-11-17T19-50-22-194Z/summary.json`; repository/API, managed-browser, consumer-cache, legal, external, and authorization gates remain open. |
 
 Historical managed-browser evidence is not fresh Phase 16.5.22 evidence. No
 physical iOS/Android, NVDA, VoiceOver, TalkBack, or formal WCAG acceptance is
