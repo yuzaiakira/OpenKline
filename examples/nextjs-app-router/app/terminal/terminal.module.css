@@ -235,8 +235,11 @@
 .watchlistHead { display: grid; grid-template-columns: 1fr 76px 52px; padding: 0 8px; color: var(--terminal-faint); font-size: 9px; letter-spacing: .05em; text-transform: uppercase; }
 .watchlistHead span:not(:first-child) { text-align: right; }
 .watchlistRows { display: grid; gap: 1px; }
+.watchlistRowWrap { display: grid; grid-template-columns: minmax(0, 1fr) 24px; align-items: center; gap: 2px; }
 .watchlistRow { display: grid; grid-template-columns: minmax(0, 1fr) 76px 52px; align-items: center; gap: 5px; padding: 8px; border: 1px solid transparent; border-radius: 4px; background: transparent; text-align: left; font-variant-numeric: tabular-nums; }
 .watchlistRow:hover { background: var(--terminal-hover); }
+.watchlistRemove { width: 22px; height: 22px; padding: 0; border: 1px solid transparent; border-radius: 4px; background: transparent; color: var(--terminal-faint); font-size: 15px; }
+.watchlistRemove:hover { border-color: var(--terminal-border); background: var(--terminal-hover); color: var(--terminal-down); }
 .watchlistSelected { border-color: rgba(91, 140, 255, .5); background: var(--terminal-accent-soft); }
 .watchSymbol { display: grid; gap: 1px; min-width: 0; }
 .watchSymbol strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; }

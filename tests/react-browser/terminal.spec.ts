@@ -31,6 +31,9 @@ test.describe("OpenKline terminal", () => {
     await expect(page.getByRole("button", { name: "Show sidebar" })).toBeVisible();
     await page.getByRole("button", { name: "Show sidebar" }).click();
     await expect(page.getByRole("tab", { name: "Watchlist" })).toBeVisible();
+    await page.getByRole("button", { name: "Indicators" }).click();
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("dialog", { name: "Indicators menu" })).toBeHidden();
   });
 
   test("switches theme, opens the dock, and persists a workspace", async ({ page }) => {
@@ -49,6 +52,28 @@ test.describe("OpenKline terminal", () => {
     await page.getByRole("button", { name: "Save workspace" }).click();
     await expect(page.getByText(/Workspace saved locally/)).toBeVisible();
     await expect(page.evaluate(() => window.localStorage.getItem("openkline-terminal-workspace-v2"))).resolves.toContain("BTC-USD");
+    await page.reload();
+    await page.getByRole("button", { name: "Restore workspace" }).click();
+    await expect(page.locator("main[data-theme='light']")).toBeVisible();
+  });
+
+  test("supports watchlist edits and drawing lifecycle", async ({ page }) => {
+    await page.goto("/terminal");
+    await page.getByRole("button", { name: "Remove AAPL from watchlist" }).click();
+    await expect(page.getByRole("button", { name: "Remove AAPL from watchlist" })).toHaveCount(0);
+    await page.getByRole("button", { name: "Add watchlist symbol" }).click();
+    await page.getByRole("dialog", { name: "Symbol search" }).getByRole("button", { name: /AAPL/ }).click();
+    await expect(page.getByRole("button", { name: "Remove AAPL from watchlist" })).toBeVisible();
+
+    const canvas = page.locator("[data-terminal-chart] canvas");
+    await expect(canvas).toBeVisible();
+    await page.waitForTimeout(250);
+    await page.getByRole("button", { name: "Trend line" }).click();
+    await canvas.last().click({ position: { x: 300, y: 100 } });
+    await canvas.last().click({ position: { x: 500, y: 180 } });
+    await expect(page.locator("[class*='toolStatus']")).toHaveText("●");
+    await page.getByRole("button", { name: "Delete selected drawing" }).click();
+    await expect(page.locator("[class*='toolStatus']")).toHaveText("·");
   });
 
   test("renders synchronized 2-up and 4-up chart layouts with per-panel controls", async ({ page }) => {

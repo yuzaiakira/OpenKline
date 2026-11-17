@@ -47,6 +47,7 @@ interface TerminalWorkspaceEnvelope {
   readonly chartType: ChartType;
   readonly volumeVisible: boolean;
   readonly enabledIndicators: readonly string[];
+  readonly watchlist: readonly string[];
   readonly panels: readonly TerminalPanelConfig[];
   readonly chart?: WorkspaceDocument;
   readonly charts?: readonly { readonly panelId: string; readonly workspace: WorkspaceDocument }[];
@@ -65,7 +66,7 @@ function isTerminalWorkspaceEnvelope(value: unknown): value is TerminalWorkspace
   if (typeof value !== "object" || value === null) return false;
   const candidate = value as Partial<TerminalWorkspaceEnvelope>;
   if (candidate.version !== 2 || (candidate.layout !== "1" && candidate.layout !== "2" && candidate.layout !== "4")) return false;
-  if (typeof candidate.symbol !== "string" || typeof candidate.timeframe !== "string" || typeof candidate.activePanelId !== "string") return false;
+  if (typeof candidate.symbol !== "string" || typeof candidate.timeframe !== "string" || typeof candidate.activePanelId !== "string" || !Array.isArray(candidate.watchlist) || !candidate.watchlist.every((item) => typeof item === "string")) return false;
   if (!Array.isArray(candidate.panels) || candidate.panels.length !== Number(candidate.layout)) return false;
   return candidate.panels.every((panel) => typeof panel === "object" && panel !== null && typeof panel.id === "string" && typeof panel.symbol === "string" && typeof panel.timeframe === "string");
 }
@@ -122,6 +123,8 @@ export default function TerminalClient() {
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [sidebarTab, setSidebarTab] = useState<SidebarTab>("watchlist");
   const [watchlistQuery, setWatchlistQuery] = useState("");
+  const [watchlist, setWatchlist] = useState<string[]>(() => SYMBOLS.map((item) => item.symbol));
+  const [watchlistAddMode, setWatchlistAddMode] = useState(false);
   const [dockOpen, setDockOpen] = useState(false);
   const [dockTab, setDockTab] = useState<DockTab>("analytics");
   const [layout, setLayout] = useState<"1" | "2" | "4">("1");
@@ -161,8 +164,8 @@ export default function TerminalClient() {
   }, [symbolQuery]);
   const watchlistSymbols = useMemo(() => {
     const query = watchlistQuery.trim().toLowerCase();
-    return SYMBOLS.filter((item) => query === "" || `${item.symbol} ${item.name}`.toLowerCase().includes(query));
-  }, [watchlistQuery]);
+    return SYMBOLS.filter((item) => watchlist.includes(item.symbol) && (query === "" || `${item.symbol} ${item.name}`.toLowerCase().includes(query)));
+  }, [watchlist, watchlistQuery]);
 
   const selectSymbol = useCallback((nextSymbol: string): void => {
     setSymbol(nextSymbol);
@@ -338,6 +341,7 @@ export default function TerminalClient() {
         chartType,
         volumeVisible,
         enabledIndicators,
+        watchlist,
         panels,
         ...(chart === null || layout !== "1" ? {} : { chart: chart.serializeWorkspace({ symbol, timeframe }) }),
         ...(layout === "1" || panelWorkspacesRef.current.size === 0 ? {} : { charts: [...panelWorkspacesRef.current.entries()].map(([panelId, workspace]) => ({ panelId, workspace })) }),
@@ -347,7 +351,7 @@ export default function TerminalClient() {
     } catch (error) {
       setNotice(`Workspace save unavailable: ${error instanceof Error ? error.message : String(error)}`);
     }
-  }, [activePanelId, chartType, dockOpen, dockTab, enabledIndicators, layout, panels, sidebarOpen, sidebarTab, symbol, theme, timeframe, volumeVisible]);
+  }, [activePanelId, chartType, dockOpen, dockTab, enabledIndicators, layout, panels, sidebarOpen, sidebarTab, symbol, theme, timeframe, volumeVisible, watchlist]);
 
   const restoreWorkspace = useCallback((): void => {
     try {
@@ -371,6 +375,7 @@ export default function TerminalClient() {
       setChartType(parsed.chartType);
       setVolumeVisible(parsed.volumeVisible);
       setEnabledIndicators([...parsed.enabledIndicators]);
+      setWatchlist([...parsed.watchlist]);
       const restored = Object.fromEntries((parsed.charts ?? []).map((item) => [item.panelId, item.workspace]));
       setRestoredPanelWorkspaces(restored);
       panelWorkspacesRef.current = new Map(Object.entries(restored));
@@ -600,7 +605,7 @@ export default function TerminalClient() {
           {menu === "symbol" ? <div className={styles.popover} role="dialog" aria-label="Symbol search">
             <label className={styles.searchField}><span>⌕</span><input autoFocus aria-label="Search symbols" placeholder="Search symbols" value={symbolQuery} onChange={(event) => setSymbolQuery(event.target.value)} /></label>
             <div className={styles.popoverHint}>Demo instruments · prices are simulated</div>
-            <div className={styles.symbolResults}>{filteredSymbols.map((item) => <button type="button" key={item.symbol} className={item.symbol === symbol ? styles.selectedResult : ""} onClick={() => { selectSymbol(item.symbol); setSymbolQuery(""); setMenu(null); }}><span><strong>{item.symbol}</strong><small>{item.name}</small></span><span className={styles.resultExchange}>{item.exchange}</span></button>)}</div>
+            <div className={styles.symbolResults}>{filteredSymbols.map((item) => <button type="button" key={item.symbol} className={item.symbol === symbol ? styles.selectedResult : ""} onClick={() => { if (watchlistAddMode) { setWatchlist((current) => current.includes(item.symbol) ? current : [...current, item.symbol]); setNotice(`${item.symbol} added to watchlist`); } selectSymbol(item.symbol); setWatchlistAddMode(false); setSymbolQuery(""); setMenu(null); }}><span><strong>{item.symbol}</strong><small>{item.name}</small></span><span className={styles.resultExchange}>{item.exchange}</span></button>)}</div>
           </div> : null}
         </div>
 
@@ -652,10 +657,10 @@ export default function TerminalClient() {
             <button type="button" className={styles.sidebarClose} aria-label="Hide sidebar" title="Hide sidebar" onClick={() => setSidebarOpen(false)}>×</button>
           </div>
           {sidebarTab === "watchlist" ? <div className={styles.sidebarContent}>
-            <div className={styles.sidebarTitle}><div><h2>Watchlist</h2><p>Favorites · simulated quotes</p></div><button type="button" className={styles.smallIconButton} aria-label="Add watchlist symbol" title="Add symbol" onClick={() => setMenu("symbol")}>＋</button></div>
+            <div className={styles.sidebarTitle}><div><h2>Watchlist</h2><p>Favorites · simulated quotes</p></div><button type="button" className={styles.smallIconButton} aria-label="Add watchlist symbol" title="Add symbol" onClick={() => { setWatchlistAddMode(true); setMenu("symbol"); }}>＋</button></div>
             <label className={styles.searchField}><span>⌕</span><input aria-label="Search watchlist" placeholder="Search watchlist" value={watchlistQuery} onChange={(event) => setWatchlistQuery(event.target.value)} /></label>
             <div className={styles.watchlistHead}><span>Symbol</span><span>Last</span><span>24h</span></div>
-            <div className={styles.watchlistRows}>{watchlistSymbols.map((item) => { const itemQuote = quoteFor(item.symbol); const itemCandles = buildCandles(item.symbol, timeframe); const itemLast = item.symbol === symbol ? displayLast : itemCandles.at(-1)?.close ?? itemQuote.last; const itemPrevious = itemCandles.at(-2)?.close ?? itemLast; const itemChange = item.symbol === symbol ? displayChange : itemLast - itemPrevious; const itemPercent = itemPrevious === 0 ? itemQuote.percent : item.symbol === symbol ? displayPercent : (itemChange / itemPrevious) * 100; const positive = itemChange >= 0; return <button type="button" key={item.symbol} className={`${styles.watchlistRow} ${item.symbol === symbol ? styles.watchlistSelected : ""}`} onClick={() => { selectSymbol(item.symbol); setNotice(`${item.symbol} selected from watchlist`); }}><span className={styles.watchSymbol}><strong>{item.symbol}</strong><small>{item.name}</small></span><span className={styles.watchLast}>{formatPrice(itemLast, item.symbol)}</span><span className={positive ? styles.upText : styles.downText}>{positive ? "+" : ""}{itemPercent.toFixed(2)}%</span></button>; })}</div>
+            <div className={styles.watchlistRows}>{watchlistSymbols.length === 0 ? <div className={styles.emptyState}>No saved symbols match this search.</div> : watchlistSymbols.map((item) => { const itemQuote = quoteFor(item.symbol); const itemCandles = buildCandles(item.symbol, timeframe); const itemLast = item.symbol === symbol ? displayLast : itemCandles.at(-1)?.close ?? itemQuote.last; const itemPrevious = itemCandles.at(-2)?.close ?? itemLast; const itemChange = item.symbol === symbol ? displayChange : itemLast - itemPrevious; const itemPercent = itemPrevious === 0 ? itemQuote.percent : item.symbol === symbol ? displayPercent : (itemChange / itemPrevious) * 100; const positive = itemChange >= 0; return <div className={styles.watchlistRowWrap} key={item.symbol}><button type="button" className={`${styles.watchlistRow} ${item.symbol === symbol ? styles.watchlistSelected : ""}`} onClick={() => { selectSymbol(item.symbol); setNotice(`${item.symbol} selected from watchlist`); }}><span className={styles.watchSymbol}><strong>{item.symbol}</strong><small>{item.name}</small></span><span className={styles.watchLast}>{formatPrice(itemLast, item.symbol)}</span><span className={positive ? styles.upText : styles.downText}>{positive ? "+" : ""}{itemPercent.toFixed(2)}%</span></button><button type="button" className={styles.watchlistRemove} aria-label={`Remove ${item.symbol} from watchlist`} title={`Remove ${item.symbol}`} onClick={(event) => { event.stopPropagation(); setWatchlist((current) => current.filter((entry) => entry !== item.symbol)); setNotice(`${item.symbol} removed from watchlist`); }}>×</button></div>; })}</div>
             <p className={styles.disclaimer}>Prices and changes are deterministic sample data for the OpenKline example. They are not live exchange data.</p>
           </div> : null}
           {sidebarTab === "details" ? <div className={styles.sidebarContent}><div className={styles.sidebarTitle}><div><h2>{symbol}</h2><p>{info.name}</p></div><span className={styles.marketOpen}>DEMO</span></div><div className={styles.detailPrice}><strong>{formatPrice(displayLast, symbol)}</strong><span className={displayChange >= 0 ? styles.upText : styles.downText}>{displayChange >= 0 ? "+" : ""}{displayChange.toFixed(2)} · {displayPercent.toFixed(2)}%</span></div><dl className={styles.detailGrid}><dt>Exchange</dt><dd>{info.exchange}</dd><dt>Asset class</dt><dd>{info.category}</dd><dt>Interval</dt><dd>{timeframe}</dd><dt>Data source</dt><dd>Local deterministic fixture</dd><dt>Volume</dt><dd>{Math.round(latestCandle?.volume ?? 0).toLocaleString()}</dd><dt>Chart engine</dt><dd>OpenKline Canvas</dd></dl><div className={styles.infoCard}><strong>Terminal controls</strong><p>Use wheel zoom, pointer pan, crosshair, and the left drawing tools directly on the chart.</p></div></div> : null}
