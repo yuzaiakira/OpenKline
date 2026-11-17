@@ -1,5 +1,20 @@
 # Roadmap
 
+## Phase 16.5.22 — Open-source launch candidate and owner-gated publication readiness
+
+Phase 16.5.22 is **ENGINEERING COMPLETE / NO-GO** for public visibility. The
+expected prior revision `fe6e5412253d9fb06219873cfa81ab2d58364323` is present on
+`work`. Read-only remote verification shows `origin/main` at
+`7afe51633625881155440a2ab5e8a3d08a4b5a54`; local `work` is 42 commits ahead,
+has no upstream, and has no visible remote `work` branch. Synchronization is
+blocked pending explicit owner authorization and remote verification.
+
+The [Phase 16.5.22 launch-candidate report](reports/phase-16-5-22-open-source-launch-candidate.md)
+defines the safe non-force synchronization procedure, package candidate
+rehearsal, Apache-2.0/MIT decision gate, provenance/security checklist, API
+Option A/B, and strict Gates A–K. No license, metadata, visibility, npm,
+tag, release, merge, or baseline action was performed.
+
 ## Phase 16.5.21 — Unified open-source monorepo conversion and pre-publication audit
 
 Phase 16.5.21 is **ENGINEERING COMPLETE / READY FOR OWNER REVIEW** for the

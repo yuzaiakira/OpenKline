@@ -2,6 +2,24 @@
 
 Status: **Decision required. This document records approvals; it grants none.**
 
+## Phase 16.5.22 launch-candidate addendum
+
+The launch candidate is **NO-GO** for public visibility or publication until
+the exact Gates A–K in
+[`phase-16-5-22-open-source-launch-candidate.md`](../reports/phase-16-5-22-open-source-launch-candidate.md)
+are satisfied. The expected `work` revision is present locally, but read-only
+remote verification sees only `origin/main` at `7afe51633625881155440a2ab5e8a3d08a4b5a54`;
+the local branch is 42 commits ahead, has no upstream, and no remote `work`
+branch is visible. No synchronization, visibility, license activation, npm
+publication, tag, or release was performed.
+
+The owner must separately approve: (1) the canonical remote synchronization,
+(2) copyright/contributor/provenance clearance, (3) Apache-2.0 or MIT and its
+notices, (4) the `Chart.setDrawingZIndex` Option A/B decision, (5) GitHub
+security/ruleset settings and external acceptance evidence, (6) post-license
+package rebuilds, and (7) repository visibility followed by any distinct npm,
+tag, or GitHub Release action.
+
 ## Phase 16.5.21 supersession
 
 The former custom Source-Available direction described below is **SUPERSEDED,

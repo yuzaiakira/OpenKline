@@ -15,7 +15,7 @@ framework, or internet connection is required by the core package.
 
 ## Current status
 
-The current engineering handoff is Phase 16.5.21 unified open-source monorepo
+The current engineering handoff is Phase 16.5.22 open-source launch-candidate
 readiness. Core and React package artifacts, boundary checks, and installed
 Vanilla/TypeScript/React/Next/browser consumers are technically ready for owner
 review. Legal license adoption, provenance, public-repository security,
@@ -23,7 +23,7 @@ external CI, physical-device, accessibility, visual-baseline, API-owner, and
 release-authorization gates remain open. Read the evidence matrix and next
 actions in
 [docs/PROJECT_HANDOFF.md](docs/PROJECT_HANDOFF.md), the
-[Phase 16.5.21 readiness report](docs/reports/phase-16-5-21-open-source-monorepo-readiness.md),
+[Phase 16.5.22 launch-candidate report](docs/reports/phase-16-5-22-open-source-launch-candidate.md),
 the [public monorepo surface](docs/architecture/public-monorepo-surface.md),
 and the [transition plan](docs/release/phase-16-5-21-public-repository-transition-plan.md).
 The [license decision](docs/legal/phase-16-5-21-open-source-license-decision.md)

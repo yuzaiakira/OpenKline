@@ -1,5 +1,27 @@
 # OpenKline Project Handoff
 
+## Phase 16.5.22 addendum — open-source launch candidate
+
+Phase 16.5.22 is **ENGINEERING COMPLETE / NO-GO FOR PUBLICATION** for the
+owner-gated launch candidate. The expected Phase 16.5.21 source
+`fe6e5412253d9fb06219873cfa81ab2d58364323` is present on `work`. Read-only
+remote verification sees only `origin/main` at
+`7afe51633625881155440a2ab5e8a3d08a4b5a54`; `work` has no upstream or visible
+remote counterpart and is 42 commits ahead. No push, merge, force-push, or
+visibility change was attempted.
+
+The primary [Phase 16.5.22 launch-candidate report](reports/phase-16-5-22-open-source-launch-candidate.md)
+contains the safe synchronization procedure, final Apache-v-MIT decision gate,
+copyright/contributor checklist, targeted security go/no-go, API Option A/B,
+candidate rehearsal, exact verification matrix, and Gates A–K. The intended
+single public repository includes all project-owned Core, React, Studio/Next,
+Widget, Research, tests, scripts, examples, and docs, while initial npm scope
+remains Core + React only.
+
+No root license, package metadata, publication, tag, release, or visibility
+action is authorized. The local candidate remains provisional and must be
+rebuilt after any approved license/NOTICE change.
+
 ## Phase 16.5.21 addendum — unified open-source monorepo readiness
 
 Phase 16.5.21 is **ENGINEERING COMPLETE** for the repository-side public-source
