@@ -16,7 +16,8 @@ conditional skips.
 Node 462/462, typecheck, package/distribution/stress, and online installed
 consumer checks pass. React/Studio cross-browser runs show variable WebKit
 timing failures and remain an external/CI confirmation gate even though the
-failing scenarios pass targeted repeats. Physical iPhone/iPad/Android, NVDA,
+failing scenarios pass targeted repeats. The private Next.js example is locked
+to patched `16.4.6` with zero audit vulnerabilities. Physical iPhone/iPad/Android, NVDA,
 VoiceOver, TalkBack, keyboard-only, and visual-owner sessions are documented
 but **NOT TESTED**. The API baseline remains unchanged and
 `Chart.setDrawingZIndex` requires owner review. The 70-entry license audit is
@@ -32,9 +33,11 @@ Artifacts: [Phase 16.5.19 report](reports/phase-16-5-19-external-acceptance-rele
 [legal handoff](release/phase-16-5-19-legal-handoff.md), and
 [gate matrix](release/phase-16-5-19-developer-preview-gate-matrix.md).
 The fresh local readiness snapshot is
-`artifacts/release-readiness/2026-11-17T17-11-14-637Z/summary.json` and remains
+`artifacts/release-readiness/2026-11-17T17-23-43-199Z/summary.json` and remains
 `NOT READY` until the owner, legal, physical-device, assistive-technology,
-visual, and branch/release gates are resolved.
+visual, and branch/release gates are resolved. Its license-inventory gate was
+captured before the post-patch inventory refresh; the current 70-entry
+inventory validates successfully.
 
 ## Phase 16.5.18 — Studio Mobile Safari closure and release-gate reconciliation
 

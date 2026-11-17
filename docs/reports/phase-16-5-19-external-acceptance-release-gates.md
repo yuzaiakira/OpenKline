@@ -69,6 +69,7 @@ restored after verification; no generated output is part of the source change.
 | `npm run package:portability` | **PASS** | Zero runtime dependencies; worker and export-map checks pass |
 | `npm run distribution:check` | **PASS** | 522 files, 618,395 bytes packed, no problems |
 | `npm run stress:ci` | **PASS** | Node 4,000 events/311 rejected; browser orphan/worker/canvas counts zero |
+| Next example dependency audit | **PASS — 0 vulnerabilities** | Patched private example from Next 16.4.3 to 16.4.6 (GHSA-mfr8-8qww-v76) in `0ec0329` |
 | pinned `npm run test:browser` | **PASS — 56/56, 4 skips** | Managed Chromium 156.0.8078.80 |
 | pinned `npm run test:react:browser` | **PASS — 78/78** | Managed Chromium 156.0.8078.80 |
 | pinned `npm run test:browser:compat` | **PASS — 200/200, 40 skips** | Firefox, WebKit, Mobile Chrome, Mobile Safari |
@@ -76,17 +77,19 @@ restored after verification; no generated output is part of the source change.
 | pinned `node scripts/consumer-preview-smoke.mjs` with `OPENKLINE_CONSUMER_PREVIEW_OFFLINE=0` | **PASS** | Vanilla ESM, TypeScript, React SSR, Next App Router, browser chart; managed Chromium; canvas cleanup 0 |
 | pinned `npm run preview:verify` | **ENVIRONMENT BLOCKED** | The script's hard-coded offline install hit an ERESOLVE/cache metadata problem in the fresh container; no `--force` or peer bypass was used |
 
-The fresh `npm run release:readiness` artifact is
-`artifacts/release-readiness/2026-11-17T17-11-14-637Z/summary.json` (HEAD
-`2cda9c870c3d9bbfd7e20c393b30743aaba6faf3`). It reports **NOT READY** with
+The fresh `npm run release:readiness` artifact after the dependency patch is
+`artifacts/release-readiness/2026-11-17T17-23-43-199Z/summary.json` (HEAD
+`0ec0329e5d5b0c45aa0d320c7a42da73c32e63f0`). It reports **NOT READY** with
 typecheck, Node, Chromium diagnostic, React Chromium, Canvas benchmark,
-package, distribution, license-inventory, root-audit, trusted-evidence, and
-Next production build passing. Its explicit blockers are the expected
+package, distribution, root-audit, Next audit/build, trusted-evidence, and
+other engineering checks passing. Its explicit blockers are the expected
 work-branch/upstream policy, strict API owner gate, offline consumer cache,
-Next example audit findings, managed-browser host absence, effective license,
+managed-browser host absence, effective license,
 third-party notices, formal accessibility, visual approval, physical devices,
 and release authorization. This artifact is the authoritative local
-readiness snapshot; it did not publish anything.
+readiness snapshot; it did not publish anything. The artifact captured the
+license-inventory check before the post-patch inventory refresh; the refreshed
+70-entry inventory separately passes `node scripts/validate-license-inventory.mjs`.
 
 The variable WebKit failures were not reproducible as a single product defect:
 the named comparison and screener scenarios each passed three targeted repeats,
@@ -177,6 +180,7 @@ Engineering commit:
 
 - `3c8d904` — `fix: make Chromium selection portable`
 - `2cda9c8` — `docs: prepare Phase 16.5.19 release decision package`
+- `0ec0329` — `fix: patch Next.js example advisory`
 
 Documentation and handoff files added or updated in this phase are:
 

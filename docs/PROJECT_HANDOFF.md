@@ -37,9 +37,11 @@ See the complete [Phase 16.5.19 report](reports/phase-16-5-19-external-acceptanc
 [gate matrix](release/phase-16-5-19-developer-preview-gate-matrix.md) for
 commands, provenance, external procedures, and owner actions. The fresh local
 readiness snapshot is
-`artifacts/release-readiness/2026-11-17T17-11-14-637Z/summary.json` and is
+`artifacts/release-readiness/2026-11-17T17-23-43-199Z/summary.json` and is
 `NOT READY` by design; it records the remaining owner, legal, external, and
-branch-policy blockers without publishing anything.
+branch-policy blockers without publishing anything. Its license-inventory gate
+was captured before the post-patch inventory refresh; the current 70-entry
+inventory now passes `node scripts/validate-license-inventory.mjs`.
 
 ## Phase 16.5.18 addendum — Studio Mobile Safari closure and release-gate reconciliation
 
@@ -348,3 +350,8 @@ diagnosing mobile state races; avoid concurrent Next builds because generated
 generated files before committing. Run the portable Playwright config inside
 the pinned official image, and keep system-Chromium results labelled as local
 diagnostics.
+
+The pinned consumer smoke also passes after the private Next.js example was
+patched to `16.4.6`; its audit is now zero vulnerabilities. The dependency fix
+is committed separately as `0ec0329` and does not alter the Core/React public
+surface.

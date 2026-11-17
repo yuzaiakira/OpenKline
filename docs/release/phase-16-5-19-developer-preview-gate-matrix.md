@@ -6,6 +6,7 @@ It does not grant an exception or authorize publication.
 | Gate | Classification | Current evidence / action |
 | --- | --- | --- |
 | Reproducible repository-side engineering defects | VERIFIED_COMPLETE | No unresolved defect was reproduced in the Chromium portability scope; no speculative UI change was made |
+| Private Next.js dependency advisory | VERIFIED_COMPLETE | Next 16.4.6 is locked and `npm audit --include=dev` reports 0 vulnerabilities; the example production build passes |
 | Chromium selection portability | VERIFIED_COMPLETE | Utility, 3 focused tests, pinned managed Chromium 56/4 and React 78 pass; explicit diagnostic remains separate |
 | Build and TypeScript | VERIFIED_COMPLETE | `npm run typecheck` passed; build is exercised by all package/browser lanes |
 | Node regression | VERIFIED_COMPLETE | `npm test`: 462 passed, 0 failed/skipped |
