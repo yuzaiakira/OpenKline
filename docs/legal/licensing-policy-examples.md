@@ -1,7 +1,7 @@
-# Proposed source-available policy examples
+# Historical source-available policy examples
 
-Status: **PROPOSED — NOT AN EFFECTIVE LICENSE GRANT.** These examples are
-illustrative only. They explain the proposed policy in
+Status: **SUPERSEDED — INACTIVE — NOT ADOPTED.** These historical examples are
+illustrative only. They explain the former policy in
 [`openkline-source-available-license-proposal.md`](./openkline-source-available-license-proposal.md);
 they are not a legal opinion, exception, or substitute for the final adopted
 license and qualified-counsel review. The current ambiguity and owner-decision

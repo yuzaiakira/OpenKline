@@ -1,5 +1,48 @@
 # OpenKline Project Handoff
 
+## Phase 16.5.21 addendum — unified open-source monorepo readiness
+
+Phase 16.5.21 is **ENGINEERING COMPLETE** for the repository-side public-source
+preparation package. The reviewed checkout began at
+`56d10e80acfbc2c1756beccc60a6e735d06d702c` on `work`; the protected API
+baseline remains `4af4cc5e6d00bce7cde8a1666a95672947d5aa47`. The owner’s new
+one-canonical-repository open-source policy supersedes the Phase 16.5.20 custom
+Source-Available direction. That former proposal is now **SUPERSEDED,
+INACTIVE, AND NOT ADOPTED**; its history is preserved and no restrictions from
+it are active.
+
+Apache-2.0 is recommended for project-authored work, with MIT documented as an
+alternative. Neither is adopted. No root `LICENSE`/`NOTICE`, package `license`
+metadata, npm publication, tag, release, visibility change, or API-baseline
+rewrite was made. The initial npm scope remains `openkline` and
+`@openkline/react`; Studio/Next, Widget, and Research Execution are classified
+as public experimental/internal source without alpha npm packages.
+
+The required [readiness report](reports/phase-16-5-21-open-source-monorepo-readiness.md)
+records the full-tree/history security and provenance audit, 70-entry
+third-party inventory, architecture classification, API/package evidence,
+GitHub security recommendations, exact visibility-transition plan, and owner/
+legal gates. No credential was confirmed by the current-tree or reachable-
+history pattern scan; GitHub Secret Scanning and owner-controlled history review
+remain required before visibility. `SOURCE DISCLOSURE BLOCKED` is not triggered
+by a confirmed secret, but publication is still unauthorized.
+
+Fresh repository-side checks pass for typecheck, 462 Node tests, API inventory
+and additive diagnostics, Studio separation, package audit/portability/smoke,
+distribution, license-inventory validation, root/Next dependency audits, and
+the applicable release-readiness gates. Strict `npm run api:check` remains an
+expected owner gate for additive `Chart.setDrawingZIndex`; external CI,
+physical-device, formal accessibility, approved visual baselines, legal
+license/notices, branch synchronization, and release authorization remain
+open. Historical Phase 16.5.19 browser evidence is reused only as historical
+evidence because source behavior is unchanged; it is not a fresh Phase 16.5.21
+browser run.
+
+See the [license decision](legal/phase-16-5-21-open-source-license-decision.md),
+[public surface](architecture/public-monorepo-surface.md),
+[security/provenance audit](audits/phase-16-5-21-publication-security-and-provenance-audit.md),
+and [transition plan](release/phase-16-5-21-public-repository-transition-plan.md).
+
 ## Phase 16.5.20 addendum — Source-Available governance, API dossier, and alpha preparation
 
 Phase 16.5.20 is **ENGINEERING COMPLETE** for the governance and evidence

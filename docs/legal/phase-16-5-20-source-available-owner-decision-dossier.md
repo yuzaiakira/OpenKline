@@ -7,6 +7,11 @@ It is not legal advice, a final license, a copyright declaration, a patent
 grant, a commercial offer, a NOTICE file, package metadata, or publication
 authorization.
 
+Phase 16.5.21 supersedes the custom Source-Available direction described here.
+It is **SUPERSEDED, INACTIVE, AND NOT ADOPTED** and remains only as a historical
+owner-review record. The current recommendation is Apache-2.0 (MIT alternative)
+in [`phase-16-5-21-open-source-license-decision.md`](./phase-16-5-21-open-source-license-decision.md).
+
 Reviewed source: `4bbff1c2fc5044b07024541d1dd41cf682b5f4e6`<br>
 Previous milestone: `56d21db186d18931061db07f2f1accd66532f3bb`<br>
 Protected API baseline: `4af4cc5e6d00bce7cde8a1666a95672947d5aa47`<br>

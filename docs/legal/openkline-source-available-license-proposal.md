@@ -1,10 +1,10 @@
-# Proposed OpenKline Source-Available Community License v0.1
+# Historical OpenKline Source-Available Community License v0.1
 
-Status: **Owner-confirmed policy draft; pending qualified legal-counsel review,
-copyright-holder adoption, and ownership/provenance confirmation. Not an
-effective license grant.** This document does not grant a license, alter a root
-`LICENSE`, change npm metadata, authorize redistribution, or authorize any
-publication.
+Status: **SUPERSEDED — INACTIVE — NOT ADOPTED.** Phase 16.5.21 replaces this
+custom Source-Available direction with an open-source license decision process.
+This historical document has no legal effect and does not grant a license,
+alter a root `LICENSE`, change npm metadata, authorize redistribution, or
+authorize any publication. Preserve it for policy history only.
 
 This is a custom source-available license proposal. It is not approved by the
 Open Source Initiative (OSI), must not be called an OSI-approved license, and

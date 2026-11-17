@@ -1,9 +1,12 @@
-# Proposed custom-license adoption procedure
+# Historical license-adoption procedure
 
-Status: **Post-approval procedure only. Do not perform these steps yet.** The
-current project has no effective root software license, package `license`
-metadata, public package publication, tag, or GitHub release authorization.
-This procedure does not grant any of them.
+Status: **SUPERSEDED by Phase 16.5.21; do not execute as written.** The former
+custom Source-Available procedure is retained for history only. The current
+decision and ordered public-repository gates are in
+[`phase-16-5-21-open-source-license-decision.md`](./phase-16-5-21-open-source-license-decision.md)
+and [`../release/phase-16-5-21-public-repository-transition-plan.md`](../release/phase-16-5-21-public-repository-transition-plan.md).
+The project still has no effective root license, package `license` metadata,
+publication, tag, release, or visibility authorization.
 
 ## Preconditions
 
@@ -13,9 +16,9 @@ the following written records:
 1. The authorized copyright holder and scope of the Work, including core,
    React bindings, examples, documentation, and generated artifacts where
    applicable.
-2. Qualified legal-counsel clearance for a complete final license text, its
-   jurisdictional terms, patent/trademark position, compatibility disclosures,
-   and commercial-exception authority.
+2. Qualified legal-counsel clearance for the selected Apache-2.0 or MIT license
+   text, jurisdictional terms, patent/trademark position, compatibility
+   disclosures, and attribution process.
 3. Ownership/provenance clearance for contributors, employees, contractors,
    assignments, historical material, assets, and any intended redistribution.
 4. Review of actual third-party license texts and notice obligations for each
@@ -35,26 +38,23 @@ or an owner-controlled record linked from it.
 Perform the following only after the preconditions are complete, in a reviewable
 commit sequence:
 
-1. **Freeze the approved text.** Preserve the counsel-approved final document
-   and its version/hash. Do not activate the superseded raw
-   `LICENSE-APACHE-2.0.PROPOSED` material.
+1. **Freeze the approved text.** Preserve the counsel-approved standard
+   Apache-2.0 or MIT text and its version/hash. Do not activate the raw
+   `LICENSE-APACHE-2.0.PROPOSED` material without the Phase 16.5.21 decision.
 2. **Add the effective root license.** Add root `LICENSE` with precisely the
-   counsel-approved custom text and copyright holder/scope. Do not add a
-   guessed SPDX identifier or alter the text after approval without renewed
-   review.
+   approved standard text and verified copyright holder/scope. Do not alter the
+   text after approval without renewed review.
 3. **Set package metadata accurately.** Update root and React package metadata
-   only with the counsel-approved license expression/reference and scope. A
-   custom license must not be represented as an OSI-approved SPDX identifier
-   merely for tooling convenience.
+   only with the counsel-approved `Apache-2.0` or `MIT` SPDX expression and
+   scope.
 4. **Apply verified copyright and notice material.** Add copyright headers,
    `NOTICE`, third-party attributions, and any package-included license copies
    only where the owner/legal review confirms their exact content. Do not
    fabricate a notice or copy third-party text without verifying it.
 5. **Update public documentation.** Update README, package documentation,
-   source-availability instructions, compatibility disclosures, commercial
-   exception contact/process, and examples to match the final approved scope.
-   State that source-available is not an OSI-approved claim unless a separate
-   adopted license justifies such a claim.
+   license links, compatibility disclosures, and examples to match the final
+   approved scope. Remove obsolete custom Source-Available restrictions while
+   preserving their historical records.
 6. **Regenerate distribution evidence.** Rebuild packages; regenerate the
    license inventory; inspect each packed archive; verify included licenses,
    notices, manifests, exports, and absence of unintended files; then generate
@@ -69,10 +69,9 @@ commit sequence:
 8. **Record review and release evidence.** Record the final text hash, holder,
    notice review, inventory version, archive hashes, verification commands and
    results, unresolved compatibility/browser limits, and effective commit SHA.
-9. **Commit and synchronize.** Use a Conventional Commit with author and
-   committer `Akira Yuzai <yuzai.akira@gmail.com>`, push without force, and
-   verify the remote contains the commit. This still does not authorize
-   publication.
+9. **Commit and synchronize.** Use a Conventional Commit, preserve reviewable
+   provenance, push without force only after owner authorization, and verify the
+   remote contains the commit. This still does not authorize publication.
 10. **Seek the distinct publication decision.** Only an explicit owner approval
     for the registry, package names/versions, access, tag, release notes,
     destination, and rollback plan may authorize a subsequent publication

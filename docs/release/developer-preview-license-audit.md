@@ -1,7 +1,12 @@
 # Developer Preview license audit
 
 Audit date: 2026-11-17
-Status: **BLOCKED pending owner and legal approval; no license was activated.**
+Status: **HISTORICAL / SUPERSEDED by Phase 16.5.21; no license was activated.**
+
+The former custom Source-Available direction is **SUPERSEDED, INACTIVE, AND
+NOT ADOPTED**. Use the [Phase 16.5.21 Apache-v-MIT decision](../legal/phase-16-5-21-open-source-license-decision.md)
+for the current recommendation. This audit remains a historical package-scope
+record and does not authorize distribution.
 
 The previous Phase 16.5.19 audit was dated 2026-11-10. Phase 16.5.20 refresh:
 the current owner/counsel dossier is
@@ -49,9 +54,11 @@ distributed.
 
 The two local workspace entries have no license identifier and remain marked
 `pending-project-license`. The repository has no effective root `LICENSE`,
-`NOTICE`, `COPYING`, or `PATENTS` file. The proposed custom source-available
-terms remain a draft, are not OSI-approved, have no assigned SPDX identifier,
-and have not been activated in either package manifest.
+`NOTICE`, `COPYING`, or `PATENTS` file. The former custom source-available terms
+are superseded historical material, are not OSI-approved, have no assigned SPDX
+identifier, and have not been activated in either package manifest. They must
+not be used as permission to publish or redistribute the packages; use the
+Phase 16.5.21 Apache-v-MIT decision instead.
 
 ## Distribution consequences
 

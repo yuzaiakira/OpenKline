@@ -2,8 +2,10 @@
 
 Audit date: 2026-11-17 (UTC execution environment)
 
-Status: **Inventory generated and reviewed for metadata; legal review and
-project license selection remain open.** This inventory is evidence for review,
+Status: **Inventory generated and reviewed for metadata; project license
+selection and legal review remain open.** Phase 16.5.21 supersedes the former
+custom Source-Available direction and recommends Apache-2.0 for project-authored
+work; no license is active. This inventory is evidence for review,
 not a legal opinion and not a substitute for reviewing the license text and
 notice obligations of each dependency.
 
@@ -20,18 +22,18 @@ plain HTML/JavaScript examples. The tracked asset scan found five PNG files
 under `docs/reports/evidence/phase-16-4-4/`; these are generated visual-test
 evidence and are not included in either candidate package. No tracked fonts,
 icons, audio, video, WASM, or copied third-party source was identified. Git
-history contains 507 commits and the identities `Akira Yuzai`, `Akira`, and
+history contains 509 reachable commits and the identities `Akira Yuzai`, `Akira`, and
 `Estanislao Falcón`; identity normalization, copyright ownership, employment,
 and assignment are not proven by Git metadata.
 
 No root `LICENSE`, `NOTICE`, `COPYING`, or `PATENTS` file currently exists.
-The owner-confirmed policy is a proposed custom source-available license; see
+The former custom source-available policy is superseded and inactive; see
 [`docs/legal/openkline-source-available-license-proposal.md`](../legal/openkline-source-available-license-proposal.md)
-and its [compatibility analysis](../legal/license-compatibility-analysis.md).
-It is not effective, is not OSI-approved, and has no project-assigned SPDX
-identifier. `LICENSE-APACHE-2.0.PROPOSED` is superseded historical proposal
-material, not an active candidate. No effective package license has been
-asserted.
+for historical context and the [Phase 16.5.21 Apache-v-MIT decision](../legal/phase-16-5-21-open-source-license-decision.md)
+for the current recommendation. The old policy is not effective, is not
+OSI-approved, and has no project-assigned SPDX identifier.
+`LICENSE-APACHE-2.0.PROPOSED` is historical draft material, not an active
+license. No effective package license has been asserted.
 
 ## Package scope
 

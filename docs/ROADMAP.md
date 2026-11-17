@@ -1,5 +1,32 @@
 # Roadmap
 
+## Phase 16.5.21 — Unified open-source monorepo conversion and pre-publication audit
+
+Phase 16.5.21 is **ENGINEERING COMPLETE / READY FOR OWNER REVIEW** for the
+repository-side preparation. The reviewed source began at
+`56d10e80acfbc2c1756beccc60a6e735d06d702c` on `work`; the protected API
+baseline remains `4af4cc5e6d00bce7cde8a1666a95672947d5aa47`. The owner’s new
+one-repository open-source policy supersedes the custom Source-Available policy
+from Phase 16.5.20. That policy is **SUPERSEDED, INACTIVE, AND NOT ADOPTED**;
+its documents remain historical only.
+
+The Phase 16.5.21 recommendation is Apache-2.0 for project-authored work,
+with MIT as the reviewed alternative. This is not legal approval: no root
+`LICENSE`, `NOTICE`, package metadata, npm publication, tag, release,
+visibility change, or baseline rewrite was made. The initial npm scope remains
+`openkline` and `@openkline/react`; Studio/Next, Widget, and Research Execution
+source is public experimental/internal material rather than an alpha package.
+
+The [readiness report](reports/phase-16-5-21-open-source-monorepo-readiness.md),
+[security/provenance audit](audits/phase-16-5-21-publication-security-and-provenance-audit.md),
+[public monorepo surface](architecture/public-monorepo-surface.md), and
+[transition plan](release/phase-16-5-21-public-repository-transition-plan.md)
+define the required owner, legal, GitHub-admin, external-browser/device,
+accessibility, visual, API, and release gates. No credential was confirmed by
+the repository/history scan, but owner-controlled GitHub Secret Scanning and
+history review remain mandatory before visibility. Publication remains
+**NOT AUTHORIZED**.
+
 ## Phase 16.5.20 — Source-Available governance, API approval dossier, and alpha preparation
 
 Phase 16.5.20 is **ENGINEERING COMPLETE** for owner/counsel governance

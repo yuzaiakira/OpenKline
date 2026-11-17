@@ -1,14 +1,15 @@
 # Superseded Apache-2.0 proposal record
 
-Status: **Superseded as a policy proposal; not an effective license grant.**
+Status: **Historical proposal record; current recommendation restored in Phase
+16.5.21, but not an effective license grant.**
 
 This file previously described Apache License 2.0 as the preferred OpenKline
-licensing candidate. The project owner has since confirmed a different policy:
-a custom source-available proposal that permits use only by Consumer
-Applications meeting the documented free, public-source, no-advertising,
-no-paid-feature, no-subscription, and donation conditions.
+licensing candidate. The Phase 16.5.20 custom Source-Available policy that
+superseded this older proposal is itself now **SUPERSEDED, INACTIVE, AND NOT
+ADOPTED**. Phase 16.5.21 recommends Apache-2.0 for project-authored work, with
+MIT as an alternative.
 
-The current policy draft is
+The historical policy draft is
 [`openkline-source-available-license-proposal.md`](./openkline-source-available-license-proposal.md).
 Its compatibility analysis, practical examples, and ownership/counsel checklist
 are linked from [`README.md`](./README.md).

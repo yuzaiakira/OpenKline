@@ -2,26 +2,31 @@
 
 Status: **Decision required. This document records approvals; it grants none.**
 
+## Phase 16.5.21 supersession
+
+The former custom Source-Available direction described below is **SUPERSEDED,
+INACTIVE, AND NOT ADOPTED**. It is retained as historical evidence only. The
+current owner decision is the open-source license review in
+[`phase-16-5-21-open-source-license-decision.md`](../legal/phase-16-5-21-open-source-license-decision.md),
+which recommends Apache-2.0 over MIT for project-authored work. No license,
+NOTICE, package metadata, visibility change, or publication is authorized until
+the owner and qualified counsel approve the replacement decision.
+
 Candidate under review: `0.1.0-alpha.1` for `openkline` and
 `@openkline/react`. It is a local review artifact only. No package, Git tag,
 GitHub release, repository-visibility change, or onboarding publication is
 authorized by this document.
 
-The Phase 16.5.20 consolidated review is in the [Source-Available owner
-decision dossier](../legal/phase-16-5-20-source-available-owner-decision-dossier.md)
+The Phase 16.5.20 consolidated review is preserved as a historical [Source-
+Available owner decision dossier](../legal/phase-16-5-20-source-available-owner-decision-dossier.md)
 and [proposed NOTICE manifest](../legal/phase-16-5-20-proposed-notice-manifest.md).
-Both remain **PROPOSED — NOT AN EFFECTIVE LICENSE GRANT**.
+Both are superseded and **PROPOSED — NOT AN EFFECTIVE LICENSE GRANT**.
 
-## A. License authorization
+## A. Historical license authorization (superseded)
 
-The owner-confirmed policy is now a proposed custom source-available license:
-Consumer Applications using OpenKline must be free for every end user, publish
-their required source, document compatibility limits, offer no paid features,
-subscriptions, ads, paid promotions, or revenue-generating affiliates, and
-give donors no product benefit. Unrelated company revenue alone is not a
-disqualifier. Any use outside those conditions requires a separate written
-license from the authorized copyright holder. This is a policy instruction, not
-an adopted license grant or legal opinion.
+The prior custom source-available restrictions are no longer the current owner
+direction. They remain below only so that the historical decision trail is not
+lost; they must not be enforced, advertised, or treated as a license grant.
 
 Read the proposed terms, examples, compatibility analysis, and ownership
 checklist in [`docs/legal/README.md`](../legal/README.md). The proposal is not
@@ -63,9 +68,9 @@ Record a written decision here or in an owner-controlled record:
 | --- | --- | --- | --- |
 | Authority and contributor/provenance review complete | Pending | — | — |
 | Approved package distribution scope | **APPROVED: CORE_AND_REACT_ONLY** (scope only; not a license grant or publish auth) | 2026-10-29 | Owner ChatGPT instruction; `docs/reports/phase-8-8-21-distribution-scope-decision.md` |
-| Approved project license (effective grant) | Pending | — | Proposal remains inactive |
-| Counsel-approved source-available terms and patent/trademark position | Pending | — | — |
-| OSI-license compatibility and consumer disclosure approach | Pending | — | — |
+| Approved project license (effective grant) | Pending | — | Phase 16.5.21 Apache-2.0 recommendation; no grant |
+| Counsel-approved open-source terms and patent/trademark position | Pending | — | Apache-v-MIT review required |
+| OSI-license compatibility and consumer disclosure approach | Pending | — | Phase 16.5.21 decision record |
 | Third-party texts/notices reviewed for **approved package scope** | Pending review — example CC-BY/LGPL rows are out of approved package artifact scope if packs stay as verified | — | `docs/reports/phase-8-8-21-package-attribution-scope.md` |
 | Verified notices and metadata approved | Pending | — | Do not activate NOTICE/license metadata yet |
 

@@ -58,18 +58,21 @@ echo "$DIGEST_LINE" | grep -q "$REQUIRED_DIGEST" || die "image digest mismatch: 
 
 GIT_COMMON="$(git rev-parse --git-common-dir)"
 GIT_COMMON="$(cd "$GIT_COMMON" && pwd)"
-MAIN_GITDIR="/home/akira/Projects/git-contribute/OpenKline/.git"
+# Optional path for a linked worktree's primary Git directory. Keep this
+# machine-specific value out of the repository; callers may provide it when a
+# host setup genuinely requires a second mount.
+PRIMARY_GITDIR="${OPENKLINE_PRIMARY_GITDIR:-}"
 DOCKER_MOUNTS=(-v "$ROOT:/work")
 # Dual-mount for detached worktrees whose common gitdir lives outside /work.
-if [[ "$GIT_COMMON" != "$ROOT/.git" && "$GIT_COMMON" != "$MAIN_GITDIR" ]]; then
+if [[ "$GIT_COMMON" != "$ROOT/.git" && ( -z "$PRIMARY_GITDIR" || "$GIT_COMMON" != "$PRIMARY_GITDIR" ) ]]; then
   DOCKER_MOUNTS+=(-v "$GIT_COMMON:$GIT_COMMON")
 elif [[ -f "$ROOT/.git" ]]; then
   # File gitdir pointer worktree: also mount the real common dir.
   DOCKER_MOUNTS+=(-v "$GIT_COMMON:$GIT_COMMON")
 fi
 # Always mount the primary repo gitdir when verifying from a linked worktree.
-if [[ -f "$ROOT/.git" && -d "$MAIN_GITDIR" ]]; then
-  DOCKER_MOUNTS+=(-v "$MAIN_GITDIR:$MAIN_GITDIR")
+if [[ -f "$ROOT/.git" && -n "$PRIMARY_GITDIR" && -d "$PRIMARY_GITDIR" ]]; then
+  DOCKER_MOUNTS+=(-v "$PRIMARY_GITDIR:$PRIMARY_GITDIR")
 fi
 
 run_in_container() {
@@ -91,7 +94,6 @@ run_in_container setup "$(cat <<EOS
 set -euo pipefail
 mkdir -p "\$HOME" "\$npm_config_cache"
 git config --global --add safe.directory /work
-git config --global --add safe.directory /home/akira/Projects/git-contribute/OpenKline || true
 echo "HEAD=\$(git rev-parse HEAD)"
 node -v; npm -v; npx playwright --version
 npm ci --ignore-scripts --no-audit --no-fund

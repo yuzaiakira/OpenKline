@@ -3,9 +3,10 @@
 OpenKline is a framework-independent TypeScript financial chart engine. It is
 being built incrementally from a tested TypeScript core toward Canvas2D
 rendering, datafeed adapters, indicators, drawings, plugins, and framework
-integrations. The repository is not yet a stable release and currently has no
-declared software license; do not redistribute it as a licensed package until
-the project owner adds the appropriate `LICENSE` and package metadata.
+integrations. The repository is preparing a one-repository open-source release.
+Apache-2.0 is recommended for project-authored work, but it is **not yet
+approved or active**: there is no effective root `LICENSE`, `NOTICE`, or npm
+`license` metadata. Do not redistribute this checkout as a licensed package.
 
 OpenKline is a library, not a market-data service or hosted trading platform.
 The consuming application owns and supplies data directly or through its own
@@ -14,13 +15,19 @@ framework, or internet connection is required by the core package.
 
 ## Current status
 
-The current engineering handoff is Phase 16.5.17 package surface hardening and
-Developer Preview rehearsal. Core and React package artifacts, boundary checks,
-and installed Vanilla/TypeScript/React/Next/browser consumers are technically
-ready for review. Private Studio managed-browser, additive API approval, legal,
-physical-device, accessibility, visual-baseline, and release-authorization
-gates remain open. Read the evidence matrix and next actions in
+The current engineering handoff is Phase 16.5.21 unified open-source monorepo
+readiness. Core and React package artifacts, boundary checks, and installed
+Vanilla/TypeScript/React/Next/browser consumers are technically ready for owner
+review. Legal license adoption, provenance, public-repository security,
+external CI, physical-device, accessibility, visual-baseline, API-owner, and
+release-authorization gates remain open. Read the evidence matrix and next
+actions in
 [docs/PROJECT_HANDOFF.md](docs/PROJECT_HANDOFF.md), the
+[Phase 16.5.21 readiness report](docs/reports/phase-16-5-21-open-source-monorepo-readiness.md),
+the [public monorepo surface](docs/architecture/public-monorepo-surface.md),
+and the [transition plan](docs/release/phase-16-5-21-public-repository-transition-plan.md).
+The [license decision](docs/legal/phase-16-5-21-open-source-license-decision.md)
+is a recommendation only. Read the historical evidence matrix and next actions in
 [Phase 16.5.17 package report](docs/reports/phase-16-5-17-package-distribution-verification.md),
 and the [Developer Preview license audit](docs/release/developer-preview-license-audit.md).
 The official pinned Playwright WebKit/Mobile Safari standalone lane passed;
@@ -37,7 +44,8 @@ implemented Phase 2 analysis foundation:
 - framework-independent historical/realtime `Datafeed` contracts with
   deterministic in-memory, paginated REST, and reconnecting WebSocket
   reference adapters;
-- optional React bindings and a private Next.js App Router Studio example;
+- optional React bindings and a public-but-experimental Next.js App Router
+  Studio example;
 - typed technical indicators, synchronized analysis panes, and browser-neutral
   drawing tools with serialization and undo/redo;
 - trusted in-process extension contracts for custom indicators and drawing
@@ -101,12 +109,15 @@ must provide an appropriate process or Worker termination boundary.
 
 ## Development and release readiness
 
-- [CONTRIBUTING.md](CONTRIBUTING.md) describes the local contribution flow.
+- [CONTRIBUTING.md](CONTRIBUTING.md) describes the local and GitHub contribution flow.
 - [SECURITY.md](SECURITY.md) describes the security boundary and reporting
   expectations.
+- [SUPPORT.md](SUPPORT.md) describes issue and support boundaries.
 - [CHANGELOG.md](CHANGELOG.md) records unreleased changes.
 - `npm run release:check` is the reproducible local release verification
-  command. It does not publish packages or use GitHub Actions.
+  command. It does not publish packages. The repository also contains a
+  least-privilege WebKit compatibility workflow; a workflow run is required
+  before claiming CI browser evidence.
 - `node scripts/validate-license-inventory.mjs` validates lockfile provenance
   against the reviewed inventory, and
   `node scripts/consumer-preview-smoke.mjs` verifies installed Vanilla ESM and
@@ -121,6 +132,11 @@ must provide an appropriate process or Worker termination boundary.
 
 ## Project rules
 
-- GitHub Actions are not used.
-- Do not add proprietary charting code, branding, or market data.
-- Do not claim planned features as implemented.
+- Do not add proprietary charting code, branding, credentials, private market
+  data, confidential URLs, or unlicensed assets.
+- Do not claim planned features as implemented. Experimental Studio, Widget,
+  and Research surfaces are not stable packages merely because their source is
+  visible.
+- Public-source preparation does not authorize repository visibility, npm
+  publication, tags, releases, or license activation; see the Phase 16.5.21
+  transition plan.

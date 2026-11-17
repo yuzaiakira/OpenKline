@@ -1,15 +1,23 @@
-# OpenKline proposed licensing materials
+# OpenKline licensing materials
 
-Status: **Policy proposal and legal-review materials only. They are not an
-effective license grant, legal advice, package metadata, or publication
-authorization.** Qualified legal counsel must review and the authorized
-copyright holder must adopt any final text before a root `LICENSE`, `NOTICE`,
-or package `license` field changes.
+Status: **Review materials only. No effective license grant, legal advice,
+package metadata, or publication authorization exists.** Qualified legal
+counsel must review and the authorized copyright holder must adopt any final
+text before a root `LICENSE`, `NOTICE`, or package `license` field changes.
 
-The current owner-confirmed policy is drafted in
+## Phase 16.5.21 policy supersession
+
+The owner’s new one-repository open-source policy supersedes the former custom
+Source-Available direction. The custom restrictions are **SUPERSEDED,
+INACTIVE, AND NOT ADOPTED**. The new recommendation is
+[`phase-16-5-21-open-source-license-decision.md`](./phase-16-5-21-open-source-license-decision.md),
+which recommends Apache-2.0 over MIT for project-authored work while awaiting
+owner and counsel approval. Nothing in this directory activates either choice.
+
+The former policy draft is retained in
 [`openkline-source-available-license-proposal.md`](./openkline-source-available-license-proposal.md).
-It is a custom source-available proposal, not an OSI-approved Open Source
-license. The related documents are:
+It is historical only, not an OSI-approved Open Source license, and has no legal
+effect. The related historical documents are:
 
 - [`phase-16-5-20-source-available-owner-decision-dossier.md`](./phase-16-5-20-source-available-owner-decision-dossier.md): current
   consolidated owner/counsel decision package, ambiguity audit, commercial
@@ -32,6 +40,7 @@ license. The related documents are:
   post-approval steps; it does not authorize adoption, metadata changes, or
   publication.
 
-`apache-2.0-proposal.md` and `LICENSE-APACHE-2.0.PROPOSED` are retained only
-as superseded historical proposal material. They must not be renamed,
-activated, or represented as the current OpenKline policy.
+`apache-2.0-proposal.md` and `LICENSE-APACHE-2.0.PROPOSED` are retained only as
+historical draft material. They must not be renamed, activated, or represented
+as the current OpenKline policy until the Phase 16.5.21 decision is approved and
+the exact standard text is reviewed.

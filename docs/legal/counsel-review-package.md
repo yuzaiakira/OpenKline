@@ -1,11 +1,17 @@
-# OpenKline custom-license counsel review package
+# Historical OpenKline custom-license counsel review package
 
-Status: **Prepared for owner and qualified legal-counsel review only.** This
+Status: **SUPERSEDED, INACTIVE, AND NOT ADOPTED.** This historical package was
+prepared for owner and qualified legal-counsel review only. This
 package is not legal advice, an effective license grant, publication approval,
 or evidence that a contributor owns copyright. It does not change the root
 `LICENSE`, `NOTICE`, package metadata, release state, or distribution rights.
 
 Review date: 2026-10-25 (Asia/Tehran)
+
+Phase 16.5.21 replaces the custom Source-Available direction with an
+Apache-2.0 recommendation (MIT alternative). Use
+[`phase-16-5-21-open-source-license-decision.md`](./phase-16-5-21-open-source-license-decision.md)
+for the current decision; the custom terms below have no legal effect.
 
 Phase 16.5.20 refresh: the current owner/counsel decision dossier is
 [`phase-16-5-20-source-available-owner-decision-dossier.md`](./phase-16-5-20-source-available-owner-decision-dossier.md)
