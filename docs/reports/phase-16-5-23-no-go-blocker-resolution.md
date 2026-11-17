@@ -179,7 +179,7 @@ the source/runtime tree was unchanged by those checks.
 | Studio boundary | PASS — 160 core files and 20 Studio files; Studio remains private |
 | Package smoke | PASS — installed ESM root tarball |
 | Package portability | PASS — zero runtime dependencies; workers present |
-| Distribution check | PASS — 522 files; archive SHA `eb02e96b...`; no problems |
+| Distribution check | PASS — 522 files; archive SHA `3bc512a20b43eadfecb38433a845d5db7110b7e5`; no problems |
 | License inventory | PASS — 70 inventory entries; project license still pending approval |
 | Dependency audit | PASS — root and Next audits report zero vulnerabilities |
 | Independent installed consumers | PASS offline and online with explicit `/usr/bin/chromium` 156.0.8078.79 across vanilla ESM, TypeScript, React SSR, Next App Router, and browser-chart lanes |
@@ -190,9 +190,20 @@ The browser evidence inherited from Phase 16.5.22 is source-equivalent because
 Phase 16.5.23 made no runtime change. It does not remove the managed-browser
 blocker or create physical-device/accessibility evidence.
 
-The required post-commit `npm run release:readiness` result is recorded below
-after this report is committed; its expected disposition remains NOT READY while
-the repository/API, managed-browser, legal, owner, and external gates are open.
+The post-commit `npm run release:readiness` run at commit
+`f69f4d45bbb21b8e601642754e34ef11d7caf377` completed with exit code 2 and
+status **NOT READY**. Its complete machine-readable evidence is
+`artifacts/release-readiness/2026-11-17T20-49-17-396Z/summary.json`. The
+repository gate failed because the branch is `work`, has no upstream, and has
+no local `origin/main`; the API compatibility gate failed only for the known
+additive owner decision; typecheck, unit/integration (462), Chromium diagnostic,
+React browser, Canvas benchmark, package portability, distribution, package
+smoke, trusted-browser evidence, license inventory, root audit, Next audit, and
+Next production build passed. Consumer smoke was blocked by the managed-browser
+requirement, managed-browser compatibility failed because its executable is
+unavailable, and effective-license, third-party notices, accessibility, visual
+baselines, physical devices, and release authorization remain owner/legal or
+external gates.
 
 ## Minimum owner actions before any GO decision
 

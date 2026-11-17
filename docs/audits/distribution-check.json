@@ -4,9 +4,9 @@
   "package": "openkline",
   "version": "0.1.0",
   "files": 522,
-  "packageSize": 618789,
-  "unpackedSize": 3642092,
-  "sha": "eb02e96b2c44e0c3d2b0fe073771e483d81f6107",
+  "packageSize": 618815,
+  "unpackedSize": 3642191,
+  "sha": "3bc512a20b43eadfecb38433a845d5db7110b7e5",
   "problems": [],
   "notes": [
     "This verifies local pack contents and does not publish or select a release version/channel.",
