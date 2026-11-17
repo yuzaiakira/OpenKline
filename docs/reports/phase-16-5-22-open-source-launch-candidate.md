@@ -4,7 +4,7 @@
 Review date: 2026-11-17 (UTC execution environment; client timezone Asia/Tehran)<br>
 Expected prior milestone: `fe6e5412253d9fb06219873cfa81ab2d58364323`<br>
 Starting checkout: `fe6e5412253d9fb06219873cfa81ab2d58364323`<br>
-Ending checkout: `236a6a7db1aac6f1dfcea2329951ce5bac13430e`<br>
+Evidence checkout before final handoff closure: `236a6a7db1aac6f1dfcea2329951ce5bac13430e`<br>
 Working branch: `work`<br>
 Protected API baseline: `4af4cc5e6d00bce7cde8a1666a95672947d5aa47`<br>
 Remote: `https://github.com/yuzaiakira/OpenKline.git`
