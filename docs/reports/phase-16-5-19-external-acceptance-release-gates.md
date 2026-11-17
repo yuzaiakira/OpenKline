@@ -77,19 +77,18 @@ restored after verification; no generated output is part of the source change.
 | pinned `node scripts/consumer-preview-smoke.mjs` with `OPENKLINE_CONSUMER_PREVIEW_OFFLINE=0` | **PASS** | Vanilla ESM, TypeScript, React SSR, Next App Router, browser chart; managed Chromium; canvas cleanup 0 |
 | pinned `npm run preview:verify` | **ENVIRONMENT BLOCKED** | The script's hard-coded offline install hit an ERESOLVE/cache metadata problem in the fresh container; no `--force` or peer bypass was used |
 
-The fresh `npm run release:readiness` artifact after the dependency patch is
-`artifacts/release-readiness/2026-11-17T17-23-43-199Z/summary.json` (HEAD
-`0ec0329e5d5b0c45aa0d320c7a42da73c32e63f0`). It reports **NOT READY** with
+The fresh `npm run release:readiness` artifact after the dependency and
+inventory patches is
+`artifacts/release-readiness/2026-11-17T17-35-11-522Z/summary.json` (HEAD
+`5542b07d32acd6ec0f7e53c7dcf94101988348bd`). It reports **NOT READY** with
 typecheck, Node, Chromium diagnostic, React Chromium, Canvas benchmark,
-package, distribution, root-audit, Next audit/build, trusted-evidence, and
-other engineering checks passing. Its explicit blockers are the expected
+package, distribution, license-inventory, root-audit, Next audit/build,
+trusted-evidence, and other engineering checks passing. Its explicit blockers are the expected
 work-branch/upstream policy, strict API owner gate, offline consumer cache,
 managed-browser host absence, effective license,
 third-party notices, formal accessibility, visual approval, physical devices,
-and release authorization. This artifact is the authoritative local
-readiness snapshot; it did not publish anything. The artifact captured the
-license-inventory check before the post-patch inventory refresh; the refreshed
-70-entry inventory separately passes `node scripts/validate-license-inventory.mjs`.
+and release authorization. This artifact is the authoritative local readiness
+snapshot; it did not publish anything.
 
 The variable WebKit failures were not reproducible as a single product defect:
 the named comparison and screener scenarios each passed three targeted repeats,

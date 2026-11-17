@@ -37,11 +37,10 @@ See the complete [Phase 16.5.19 report](reports/phase-16-5-19-external-acceptanc
 [gate matrix](release/phase-16-5-19-developer-preview-gate-matrix.md) for
 commands, provenance, external procedures, and owner actions. The fresh local
 readiness snapshot is
-`artifacts/release-readiness/2026-11-17T17-23-43-199Z/summary.json` and is
+`artifacts/release-readiness/2026-11-17T17-35-11-522Z/summary.json` and is
 `NOT READY` by design; it records the remaining owner, legal, external, and
-branch-policy blockers without publishing anything. Its license-inventory gate
-was captured before the post-patch inventory refresh; the current 70-entry
-inventory now passes `node scripts/validate-license-inventory.mjs`.
+branch-policy blockers without publishing anything. Its 70-entry
+license-inventory gate passes.
 
 ## Phase 16.5.18 addendum — Studio Mobile Safari closure and release-gate reconciliation
 
