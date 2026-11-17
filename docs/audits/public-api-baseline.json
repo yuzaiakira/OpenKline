@@ -14785,5 +14785,5 @@
     "Signature hashes are compared for actual exported declarations; formatting-only source changes are not a compatibility failure.",
     "Additive exports are reported separately from removals and signature changes."
   ],
-  "baselineCommit": "4af4cc5e6d00bce7cde8a1666a95672947d5aa47"
+  "baselineCommit": "9df6d48127fb15dcd5b7b314b4c73577ac6c7732"
 }
