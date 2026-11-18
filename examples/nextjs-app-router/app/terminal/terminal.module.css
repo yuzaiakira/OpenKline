@@ -23,6 +23,8 @@
   color: var(--terminal-text);
   font: 12px/1.4 Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   letter-spacing: .005em;
+  --terminal-sidebar-width: 316px;
+  --terminal-dock-height: 300px;
 }
 
 .terminal[data-theme="light"] {
@@ -41,6 +43,11 @@
   --terminal-down: #d83b4b;
   --terminal-warn: #a86300;
 }
+
+.terminal[data-density="compact"] .toolbarButton { padding-block: 4px; }
+.terminal[data-density="compact"] .sidebarContent { gap: 8px; padding-block: 9px 14px; }
+.terminal[data-density="compact"] .watchlistRow { padding-block: 5px; }
+.terminal[data-density="compact"] .dockPanel { gap: 8px; padding-block: 9px 11px; }
 
 .terminal button,
 .terminal input,
@@ -166,6 +173,27 @@
 .indicatorPopover { right: 0; left: auto; width: 260px; }
 .layoutPopover { right: 0; left: auto; width: 220px; }
 .layoutPopover button { padding: 8px; border: 0; border-radius: 5px; background: transparent; color: var(--terminal-text); text-align: left; }
+.workspacePopover { right: 0; left: auto; width: 310px; }
+.workspacePopover > button { width: 100%; }
+.workspaceRow { display: grid; grid-template-columns: minmax(0, 1fr) repeat(4, auto); align-items: center; gap: 3px; }
+.workspaceRow > button:first-child { display: grid; gap: 1px; min-width: 0; padding: 7px; border: 0; border-radius: 4px; background: transparent; color: var(--terminal-text); text-align: left; }
+.workspaceRow > button:first-child small { color: var(--terminal-muted); font-size: 9px; }
+.workspaceRow > button:not(:first-child) { width: 23px; height: 23px; padding: 0; border: 0; border-radius: 4px; background: transparent; color: var(--terminal-muted); }
+.workspaceRow > button:hover { background: var(--terminal-hover); color: var(--terminal-text); }
+.workspaceImportExport { display: flex; gap: 5px; padding-top: 5px; border-top: 1px solid var(--terminal-border-soft); }
+.toolbarCustomizer { position: absolute; top: calc(100% + 7px); right: 9px; z-index: 55; display: grid; gap: 7px; width: min(350px, calc(100vw - 18px)); padding: 12px; border: 1px solid var(--terminal-border); border-radius: 8px; background: var(--terminal-surface); box-shadow: 0 16px 40px rgba(0, 0, 0, .34); }
+.toolbarCustomizer > small { color: var(--terminal-muted); }
+.customizerRow { display: grid; grid-template-columns: 25px minmax(0, 1fr) 25px auto 25px; align-items: center; gap: 3px; }
+.customizerRow > button { min-height: 24px; padding: 3px 5px; border: 1px solid var(--terminal-border); border-radius: 4px; background: var(--terminal-surface-2); color: var(--terminal-muted); font-size: 10px; }
+.customizerRow > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.customizerRow > button:disabled { opacity: .35; }
+.visibleToggle,
+.hiddenToggle { min-width: 54px; }
+.hiddenToggle { color: var(--terminal-down) !important; }
+.visibleToggle { color: var(--terminal-up) !important; }
+.favoriteActive { border-color: var(--terminal-warn) !important; background: color-mix(in srgb, var(--terminal-warn) 15%, transparent) !important; color: var(--terminal-warn) !important; }
+.densityToggle { display: flex; align-items: center; flex-wrap: wrap; gap: 5px; padding-top: 5px; border-top: 1px solid var(--terminal-border-soft); color: var(--terminal-muted); }
+.densityToggle button { padding: 5px 7px; border: 1px solid var(--terminal-border); border-radius: 4px; background: var(--terminal-surface-2); color: var(--terminal-text); font-size: 9px; }
 .checkRow { display: flex; align-items: center; gap: 8px; padding: 7px 5px; border: 0; background: transparent; color: var(--terminal-text); text-align: left; }
 .checkRow:hover { background: var(--terminal-hover); }
 .checkRow > span:last-child { display: grid; gap: 1px; }
@@ -173,8 +201,16 @@
 .checkbox,
 .checkboxOn { display: grid; place-items: center; width: 15px; height: 15px; border: 1px solid var(--terminal-border); border-radius: 3px; color: transparent; font-size: 10px; }
 .checkboxOn { border-color: var(--terminal-accent); background: var(--terminal-accent); color: #fff; }
+.indicatorRow { display: grid; grid-template-columns: minmax(0, 1fr) 22px 48px auto auto; align-items: center; gap: 3px; }
+.indicatorRow .checkRow { min-width: 0; }
+.favoriteButton,
+.presetButton { min-height: 22px; padding: 2px 5px; border: 1px solid transparent; border-radius: 3px; background: transparent; color: var(--terminal-muted); font-size: 9px; }
+.favoriteButton:hover,
+.presetButton:hover { border-color: var(--terminal-border); background: var(--terminal-hover); color: var(--terminal-text); }
+.parameterInput { width: 44px; box-sizing: border-box; padding: 3px; border: 1px solid var(--terminal-border); border-radius: 3px; background: var(--terminal-bg); color: var(--terminal-text); font-size: 9px; }
+.presetButtons { display: flex; flex-wrap: wrap; gap: 4px; }
 
-.workspace { display: grid; grid-template-columns: 44px minmax(0, 1fr) 316px; min-height: 0; overflow: hidden; }
+.workspace { display: grid; grid-template-columns: 44px minmax(0, 1fr) var(--terminal-sidebar-width); min-height: 0; overflow: hidden; transition: grid-template-columns .16s ease-out; }
 .drawingToolbar { z-index: 5; display: flex; flex-direction: column; align-items: center; gap: 5px; padding: 9px 5px; border-right: 1px solid var(--terminal-border); background: var(--terminal-surface); }
 .toolRailLabel { margin-bottom: 5px; color: var(--terminal-faint); font-size: 7px; font-weight: 800; letter-spacing: .14em; writing-mode: vertical-rl; transform: rotate(180deg); }
 .toolButton { display: grid; place-items: center; width: 32px; height: 32px; border: 1px solid transparent; border-radius: 5px; background: transparent; color: var(--terminal-muted); font-size: 16px; }
@@ -182,6 +218,19 @@
 .toolButton.toolActive { border-color: var(--terminal-accent); background: var(--terminal-accent-soft); color: var(--terminal-accent); box-shadow: inset 2px 0 0 var(--terminal-accent); }
 .toolDivider { width: 22px; height: 1px; margin: 5px 0; background: var(--terminal-border); }
 .toolStatus { margin-top: auto; color: var(--terminal-accent); font-size: 11px; }
+.drawingFavoritesPopover,
+.drawingPropertiesPopover { position: absolute; left: 48px; z-index: 40; display: grid; gap: 7px; width: 220px; padding: 10px; border: 1px solid var(--terminal-border); border-radius: 7px; background: var(--terminal-surface); box-shadow: 0 16px 34px rgba(0, 0, 0, .35); }
+.drawingFavoritesPopover { top: 42px; }
+.drawingPropertiesPopover { top: 160px; }
+.drawingFavoritesPopover strong,
+.drawingPropertiesPopover strong { font-size: 11px; }
+.drawingFavoritesPopover small,
+.drawingPropertiesPopover small { color: var(--terminal-muted); font-size: 9px; }
+.drawingFavoritesPopover label { display: flex; align-items: center; gap: 7px; padding: 4px; color: var(--terminal-text); font-size: 10px; }
+.drawingFavoritesPopover label:hover { background: var(--terminal-hover); }
+.drawingPropertiesPopover .checkRow { padding: 3px 0; font-size: 10px; }
+.drawingPropertiesPopover input[type="color"] { width: 100%; height: 25px; padding: 0; border: 1px solid var(--terminal-border); background: transparent; }
+.drawingPropertiesPopover input[type="range"] { width: 100%; accent-color: var(--terminal-accent); }
 
 .chartWorkspace { position: relative; display: grid; grid-template-rows: auto minmax(0, 1fr) 27px; min-width: 0; min-height: 0; background: var(--terminal-bg); }
 .chartHeader { display: flex; align-items: center; gap: 17px; min-width: 0; padding: 10px 14px 9px; border-bottom: 1px solid var(--terminal-border-soft); background: var(--terminal-bg); }
@@ -222,7 +271,10 @@
 .layoutNotice span { color: var(--terminal-muted); }
 .layoutNotice a { color: var(--terminal-accent); font-weight: 700; text-decoration: none; white-space: nowrap; }
 
-.rightSidebar { min-width: 0; overflow: auto; border-left: 1px solid var(--terminal-border); background: var(--terminal-surface); }
+.rightSidebar { position: relative; min-width: 0; overflow: auto; border-left: 1px solid var(--terminal-border); background: var(--terminal-surface); }
+.sidebarResizeHandle { position: absolute; top: 0; bottom: 0; left: -3px; z-index: 4; width: 6px; padding: 0; border: 0; background: transparent; cursor: col-resize; }
+.sidebarResizeHandle:hover,
+.sidebarResizeHandle:focus-visible { background: var(--terminal-accent); opacity: .65; }
 .sidebarTabs { position: sticky; top: 0; z-index: 3; display: flex; align-items: center; gap: 0; border-bottom: 1px solid var(--terminal-border); background: var(--terminal-surface); }
 .sidebarTabs button[role="tab"] { padding: 12px 10px 10px; border: 0; border-bottom: 2px solid transparent; background: transparent; color: var(--terminal-muted); font-size: 10px; font-weight: 700; }
 .sidebarTabs button[aria-selected="true"] { border-bottom-color: var(--terminal-accent); color: var(--terminal-text); }
@@ -276,6 +328,16 @@
 .sidebarReveal { position: absolute; right: 0; top: 86px; z-index: 10; display: grid; place-items: center; width: 28px; height: 68px; border: 1px solid var(--terminal-border); border-right: 0; border-radius: 5px 0 0 5px; background: var(--terminal-surface); color: var(--terminal-muted); }
 .sidebarReveal span { writing-mode: vertical-rl; font-size: 8px; letter-spacing: .08em; text-transform: uppercase; }
 
+.commandPaletteBackdrop { position: fixed; inset: 0; z-index: 100; display: grid; place-items: start center; padding-top: 12vh; background: rgba(4, 7, 12, .58); backdrop-filter: blur(2px); }
+.commandPalette { display: grid; gap: 9px; width: min(620px, calc(100vw - 24px)); max-height: min(70vh, 640px); padding: 13px; border: 1px solid var(--terminal-border); border-radius: 10px; background: var(--terminal-surface); box-shadow: 0 24px 70px rgba(0, 0, 0, .5); }
+.commandPaletteHeading { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
+.commandPaletteHeading span { color: var(--terminal-muted); font-size: 9px; }
+.commandResults { display: grid; max-height: 52vh; overflow: auto; }
+.commandResults button { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 9px 10px; border: 0; border-radius: 5px; background: transparent; color: var(--terminal-text); text-align: left; }
+.commandResults button:hover,
+.commandSelected { background: var(--terminal-accent-soft) !important; }
+.commandResults button small { color: var(--terminal-muted); font-size: 9px; white-space: nowrap; }
+
 .bottomDock { min-height: 34px; border-top: 1px solid var(--terminal-border); background: var(--terminal-surface); }
 .dockBar { display: flex; align-items: center; justify-content: space-between; min-height: 33px; padding: 0 11px; }
 .dockTabs { display: flex; align-items: stretch; gap: 2px; overflow: auto hidden; scrollbar-width: none; }
@@ -285,7 +347,10 @@
 .dockTabs button[aria-selected="true"] { border-bottom-color: var(--terminal-accent); color: var(--terminal-text); }
 .dockActions { display: flex; align-items: center; gap: 8px; color: var(--terminal-faint); font-size: 9px; }
 .dockToggle { width: 26px; height: 24px; border-radius: 4px; font-size: 15px; }
-.dockContent { border-top: 1px solid var(--terminal-border-soft); background: var(--terminal-bg); }
+.dockContent { position: relative; max-height: var(--terminal-dock-height); overflow: auto; border-top: 1px solid var(--terminal-border-soft); background: var(--terminal-bg); }
+.dockResizeHandle { display: block; width: 100%; height: 5px; margin: 0; padding: 0; border: 0; background: transparent; cursor: row-resize; }
+.dockResizeHandle:hover,
+.dockResizeHandle:focus-visible { background: var(--terminal-accent); opacity: .65; }
 .dockPanel { display: grid; gap: 12px; max-width: 1040px; padding: 14px 18px 16px; }
 .dockPanelHeader { display: flex; align-items: flex-start; justify-content: space-between; gap: 14px; }
 .dockPanelHeader h2 { margin: 2px 0 3px; font-size: 13px; }
@@ -360,4 +425,9 @@
   .multiChartGrid { grid-template-columns: minmax(0, 1fr); grid-template-rows: repeat(2, minmax(260px, 1fr)); overflow: auto; }
   .multiChartGrid[data-chart-count="4"] { grid-template-rows: repeat(4, minmax(220px, 1fr)); }
   .multiChartPanelHeader select { max-width: 72px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .workspace { transition: none; }
+  .terminal, .terminal * { scroll-behavior: auto !important; animation-duration: .001ms !important; transition-duration: .001ms !important; }
 }

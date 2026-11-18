@@ -31,17 +31,16 @@ export function prepareCandleRenderPoints(
   pane: CandleRenderPane,
   applyLod = true,
 ): CandleRenderPoint[] {
-  const xs = candles.map((candle) => timeScale.xForTime(candle.time));
   const pixelColumns = Math.max(1, Math.ceil(pane.right - pane.left));
   const maxIndividualCandles = Math.max(512, pixelColumns * 2);
   if (!applyLod || candles.length <= maxIndividualCandles) {
-    return candles.map((candle, index) => ({ candle, x: xs[index] ?? pane.left }));
+    return candles.map((candle) => ({ candle, x: timeScale.xForTime(candle.time) }));
   }
 
   const buckets = new Map<number, CandleRenderBucket>();
   for (let index = 0; index < candles.length; index += 1) {
     const candle = candles[index]!;
-    const x = xs[index] ?? pane.left;
+    const x = timeScale.xForTime(candle.time);
     const column = Math.max(0, Math.min(pixelColumns - 1, Math.floor(x - pane.left)));
     const current = buckets.get(column);
     if (current === undefined) {

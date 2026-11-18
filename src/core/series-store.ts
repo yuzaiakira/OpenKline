@@ -204,7 +204,7 @@ export class SeriesCollection {
 
   private getTimes(series: StoredSeries): number[] {
     return series.store instanceof CandleStore
-      ? series.store.getAll().map((candle) => candle.time)
+      ? series.store.getTimes()
       : series.store.getTimes();
   }
 

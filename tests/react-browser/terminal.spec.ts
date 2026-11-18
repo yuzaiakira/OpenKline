@@ -112,6 +112,40 @@ test.describe("OpenKline terminal", () => {
     await page.getByRole("button", { name: "Exit replay" }).click();
   });
 
+  test("supports command navigation, toolbar personalization, drawing favorites, and local workspaces", async ({ page }) => {
+    await page.goto("/terminal");
+    await page.keyboard.press("Control+K");
+    const palette = page.getByRole("dialog", { name: "Command palette" });
+    await expect(palette).toBeVisible();
+    await palette.getByRole("textbox", { name: "Search commands" }).fill("Open ETH");
+    await page.keyboard.press("Enter");
+    await expect(page.getByRole("heading", { name: "ETH-USD · 1H" })).toBeVisible();
+
+    await page.getByRole("button", { name: "Customize toolbar" }).click();
+    const customizer = page.getByRole("dialog", { name: "Customize toolbar" });
+    await expect(customizer).toBeVisible();
+    await customizer.getByRole("button", { name: "Shown", exact: true }).nth(1).click();
+    await page.getByRole("button", { name: "Customize toolbar" }).click();
+    await expect(page.getByRole("button", { name: "Toggle volume" })).toHaveCount(0);
+
+    await page.getByRole("button", { name: "Customize drawing favorites" }).click();
+    const favorites = page.getByRole("dialog", { name: "Favorite drawing tools" });
+    await favorites.getByLabel("Ray").uncheck();
+    await favorites.getByLabel("Rectangle").check();
+    await page.keyboard.press("Escape");
+    await page.getByRole("button", { name: "Drawing properties" }).click();
+    await expect(page.getByRole("dialog", { name: "Drawing properties" })).toBeVisible();
+
+    const workspaceDialog = page.getByRole("dialog", { name: "Workspace manager" });
+    await page.getByRole("button", { name: "Open workspaces" }).click();
+    page.once("dialog", (dialog) => void dialog.accept("Scalper desk"));
+    await workspaceDialog.getByRole("button", { name: /Create workspace/ }).click();
+    await expect(page.getByText("Scalper desk")).toBeVisible();
+    await page.getByRole("button", { name: "Resize watchlist sidebar" }).dblclick();
+    await page.getByRole("tab", { name: "Analytics" }).click();
+    await page.getByRole("button", { name: "Resize bottom dock" }).dblclick();
+  });
+
   test("captures the terminal visual review matrix", async ({ page }, testInfo) => {
     const captures = [
       { name: "terminal-dark-1440x900.png", width: 1440, height: 900, light: false },

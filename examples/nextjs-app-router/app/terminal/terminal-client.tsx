@@ -1,14 +1,30 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type { CSSProperties, PointerEvent as ReactPointerEvent, ReactNode } from "react";
 import { FinancialChart } from "@openkline/react";
-import type { AlertDefinition, Chart, CrosshairMoveEvent, ReplayApi, ReplayStatus, StudioAppliedIndicatorRef, WorkspaceDocument } from "openkline";
+import type { AlertDefinition, Chart, CrosshairMoveEvent, DrawingSnapshot, DrawingStyle, ReplayApi, ReplayStatus, StudioAppliedIndicatorRef, WorkspaceDocument } from "openkline";
 import { StrategyTester } from "../strategy-tester";
 import { PaperTradingPanel } from "../paper-trading-panel";
 import { KlineScriptStudioEditor } from "../klinescript-studio-editor";
 import styles from "./terminal.module.css";
 import { TerminalMultiChart, type TerminalPanelConfig } from "./terminal-multi-chart";
 import { buildCandles, DEFAULT_SYMBOL, DEFAULT_TIMEFRAME, formatPrice, linePoints, quoteFor, symbolInfo, SYMBOLS, TIMEFRAMES, volumePoints, type ChartType, type Timeframe } from "./terminal-data";
+import {
+  DEFAULT_SHORTCUT_MAP,
+  DEFAULT_TOOLBAR_ORDER,
+  TERMINAL_LEGACY_WORKSPACE_KEY,
+  TERMINAL_PREFERENCES_KEY,
+  createDefaultTerminalPreferences,
+  migrateLegacyTerminalWorkspace,
+  parseTerminalPreferences,
+  parseTerminalPreferencesText,
+  serializeTerminalPreferences,
+  type TerminalDensity,
+  type TerminalPreferencesDocument,
+  type TerminalToolbarPreset,
+  type TerminalWorkspaceRecord,
+} from "./terminal-preferences";
 
 type ThemeName = "dark" | "light";
 type DockTab = "script" | "strategy" | "replay" | "paper" | "analytics";
@@ -30,7 +46,7 @@ interface TerminalSeries {
   volume?: SeriesController;
 }
 
-const STORAGE_KEY = "openkline-terminal-workspace-v2";
+const STORAGE_KEY = TERMINAL_LEGACY_WORKSPACE_KEY;
 const IDLE_REPLAY_STATUS: ReplayStatus = { state: "idle", currentIndex: null, currentTimestamp: null, totalBars: 0, speed: 1 };
 
 interface TerminalWorkspaceEnvelope {
@@ -51,6 +67,13 @@ interface TerminalWorkspaceEnvelope {
   readonly panels: readonly TerminalPanelConfig[];
   readonly chart?: WorkspaceDocument;
   readonly charts?: readonly { readonly panelId: string; readonly workspace: WorkspaceDocument }[];
+}
+
+interface TerminalPaletteCommand {
+  readonly id: string;
+  readonly label: string;
+  readonly detail: string;
+  readonly execute: () => void;
 }
 
 function panelsFor(layout: "1" | "2" | "4", symbol: string, timeframe: Timeframe): TerminalPanelConfig[] {
@@ -95,6 +118,23 @@ const DRAWING_TOOLS = [
   { id: "long-position", label: "Long position", glyph: "L", description: "Mark a simulated long position" },
   { id: "short-position", label: "Short position", glyph: "S", description: "Mark a simulated short position" },
 ] as const;
+
+const TOOLBAR_TOOL_IDS = ["indicators", "volume", "settings", "alerts", "replay"] as const;
+type ToolbarToolId = (typeof TOOLBAR_TOOL_IDS)[number];
+
+const TOOLBAR_TOOL_LABELS: Readonly<Record<ToolbarToolId, string>> = {
+  indicators: "Indicators",
+  volume: "Volume",
+  settings: "Settings",
+  alerts: "Alerts",
+  replay: "Replay",
+};
+
+const DRAWING_STYLE_PRESETS: Readonly<Record<string, DrawingStyle>> = {
+  default: { color: "#5b8cff", lineWidth: 2, visible: true, locked: false },
+  support: { color: "#22c55e", lineWidth: 2, visible: true, locked: false },
+  risk: { color: "#ef4444", lineWidth: 2, visible: true, locked: false },
+};
 
 const CHART_SERIES_IDS = ["terminal-price", "terminal-ohlc", "terminal-hollow", "terminal-heikin", "terminal-line", "terminal-area", "terminal-baseline"] as const;
 
@@ -147,6 +187,37 @@ export default function TerminalClient() {
   const [replayStartIndex, setReplayStartIndex] = useState(0);
   const [analytics, setAnalytics] = useState("Chart analytics are derived from local OHLCV sample data.");
   const [restoredPanelWorkspaces, setRestoredPanelWorkspaces] = useState<Record<string, WorkspaceDocument>>({});
+  const [density, setDensity] = useState<TerminalDensity>("comfortable");
+  const [sidebarWidth, setSidebarWidth] = useState(316);
+  const [dockHeight, setDockHeight] = useState(300);
+  const [toolbarOrder, setToolbarOrder] = useState<string[]>(() => [...DEFAULT_TOOLBAR_ORDER]);
+  const [hiddenToolbarTools, setHiddenToolbarTools] = useState<string[]>([]);
+  const [favoriteToolbarTools, setFavoriteToolbarTools] = useState<string[]>(["indicators", "replay"]);
+  const [toolbarPresets, setToolbarPresets] = useState<Record<string, TerminalToolbarPreset>>({});
+  const [favoriteDrawingTools, setFavoriteDrawingTools] = useState<string[]>(["trend-line", "horizontal-line", "ray"]);
+  const [recentDrawingTools, setRecentDrawingTools] = useState<string[]>([]);
+  const [favoriteIndicators, setFavoriteIndicators] = useState<string[]>(["SMA", "RSI"]);
+  const [indicatorQuery, setIndicatorQuery] = useState("");
+  const [indicatorParameters, setIndicatorParameters] = useState<Record<string, Record<string, unknown>>>(() => Object.fromEntries(INDICATORS.map((item) => [item.id, { ...item.parameters }])));
+  const [indicatorPresets, setIndicatorPresets] = useState<Record<string, Record<string, unknown>>>({});
+  const [drawingStylePresets, setDrawingStylePresets] = useState<Record<string, DrawingStyle>>({ ...DRAWING_STYLE_PRESETS });
+  const [drawingFavoritesOpen, setDrawingFavoritesOpen] = useState(false);
+  const [drawingPropertiesOpen, setDrawingPropertiesOpen] = useState(false);
+  const [toolbarCustomizerOpen, setToolbarCustomizerOpen] = useState(false);
+  const [workspaceMenuOpen, setWorkspaceMenuOpen] = useState(false);
+  const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
+  const [commandQuery, setCommandQuery] = useState("");
+  const [commandIndex, setCommandIndex] = useState(0);
+  const [workspaceRecords, setWorkspaceRecords] = useState<TerminalWorkspaceRecord[]>([]);
+  const [activeWorkspaceId, setActiveWorkspaceId] = useState("workspace-default");
+  const [workspaceNotice, setWorkspaceNotice] = useState<string | null>(null);
+  const [drawingRevision, setDrawingRevision] = useState(0);
+  const [selectedDrawingSnapshot, setSelectedDrawingSnapshot] = useState<DrawingSnapshot | null>(null);
+  const [resizeMode, setResizeMode] = useState<"sidebar" | "dock" | null>(null);
+  const resizeStartRef = useRef<{ pointer: number; value: number } | null>(null);
+  const indicatorRefsRef = useRef(new Map<string, { setParameters(parameters: Record<string, unknown>): void }>());
+  const preferencesRef = useRef<TerminalPreferencesDocument | null>(null);
+  const workspaceImportInputRef = useRef<HTMLInputElement>(null);
   const previousLayoutRef = useRef<"1" | "2" | "4">("1");
 
   const info = symbolInfo(symbol);
@@ -166,6 +237,25 @@ export default function TerminalClient() {
     const query = watchlistQuery.trim().toLowerCase();
     return SYMBOLS.filter((item) => watchlist.includes(item.symbol) && (query === "" || `${item.symbol} ${item.name}`.toLowerCase().includes(query)));
   }, [watchlist, watchlistQuery]);
+  const filteredIndicators = useMemo(() => {
+    const query = indicatorQuery.trim().toLowerCase();
+    return INDICATORS.filter((item) => query === "" || `${item.id} ${item.label} ${item.short}`.toLowerCase().includes(query));
+  }, [indicatorQuery]);
+  const drawingToolsForRail = useMemo(() => {
+    const favorite = favoriteDrawingTools.map((id) => DRAWING_TOOLS.find((tool) => tool.id === id)).filter((tool): tool is (typeof DRAWING_TOOLS)[number] => tool !== undefined);
+    const recent = recentDrawingTools.map((id) => DRAWING_TOOLS.find((tool) => tool.id === id)).filter((tool): tool is (typeof DRAWING_TOOLS)[number] => tool !== undefined && !favoriteDrawingTools.includes(tool.id));
+    const fallback = DRAWING_TOOLS.filter((tool) => !favoriteDrawingTools.includes(tool.id) && !recentDrawingTools.includes(tool.id));
+    return [...favorite, ...recent, ...fallback];
+  }, [favoriteDrawingTools, recentDrawingTools]);
+  const watchlistRows = useMemo(() => watchlistSymbols.map((item) => {
+    const itemQuote = quoteFor(item.symbol);
+    const itemCandles = buildCandles(item.symbol, timeframe);
+    const itemLast = item.symbol === symbol ? displayLast : itemCandles.at(-1)?.close ?? itemQuote.last;
+    const itemPrevious = itemCandles.at(-2)?.close ?? itemLast;
+    const itemChange = item.symbol === symbol ? displayChange : itemLast - itemPrevious;
+    const itemPercent = itemPrevious === 0 ? itemQuote.percent : item.symbol === symbol ? displayPercent : (itemChange / itemPrevious) * 100;
+    return { item, itemLast, itemPercent, positive: itemChange >= 0 };
+  }), [displayChange, displayLast, displayPercent, symbol, timeframe, watchlistSymbols]);
 
   const selectSymbol = useCallback((nextSymbol: string): void => {
     setSymbol(nextSymbol);
@@ -176,6 +266,12 @@ export default function TerminalClient() {
     setTimeframe(nextTimeframe);
     setPanels((current) => current.map((panel, index) => index === 0 ? { ...panel, timeframe: nextTimeframe } : panel));
   }, []);
+
+  const beginResize = useCallback((mode: "sidebar" | "dock", event: ReactPointerEvent<HTMLButtonElement>): void => {
+    event.preventDefault();
+    resizeStartRef.current = { pointer: mode === "sidebar" ? event.clientX : event.clientY, value: mode === "sidebar" ? sidebarWidth : dockHeight };
+    setResizeMode(mode);
+  }, [dockHeight, sidebarWidth]);
 
   const exitReplay = useCallback((): void => {
     const replay = replayRef.current;
@@ -189,6 +285,16 @@ export default function TerminalClient() {
   const refreshAlerts = useCallback((chart: Chart | null = chartRef.current): void => {
     if (chart === null) return;
     setAlerts(chart.getAlerts());
+  }, []);
+
+  const refreshDrawingSelection = useCallback((chart: Chart | null = chartRef.current): void => {
+    if (chart === null) {
+      setSelectedDrawingSnapshot(null);
+      return;
+    }
+    const selected = chart.getSelectedDrawingId();
+    setSelectedDrawingSnapshot(selected === null ? null : chart.getDrawings().find((drawing) => drawing.id === selected) ?? null);
+    setDrawingRevision((current) => current + 1);
   }, []);
 
   const initializeChart = useCallback((chart: Chart): void => {
@@ -223,24 +329,26 @@ export default function TerminalClient() {
     seriesRef.current.baseline?.setData(linePoints(initialData));
     seriesRef.current.volume?.setData(volumePoints(initialData));
     for (const definition of INDICATORS.filter((item) => item.id === "SMA" || item.id === "RSI")) {
-      try { chart.addIndicator(definition.id, { id: indicatorId(definition.id), pane: definition.pane, parameters: { ...definition.parameters } }); } catch { /* The deterministic default remains usable if a registry changes. */ }
+      try { indicatorRefsRef.current.set(definition.id, chart.addIndicator(definition.id, { id: indicatorId(definition.id), pane: definition.pane, parameters: { ...definition.parameters } })); } catch { /* The deterministic default remains usable if a registry changes. */ }
     }
     const cleanup = [
       chart.subscribe("toolActivation", (event) => setActiveTool(event.active ? event.type : null)),
-      chart.subscribe("drawingSelection", (event) => setSelectedDrawing(event.id)),
+      chart.subscribe("drawingSelection", (event) => { setSelectedDrawing(event.id); refreshDrawingSelection(chart); }),
       chart.subscribe("indicatorChange", () => setEnabledIndicators(chart.serializeWorkspace().indicators.filter((item) => item.script === undefined).map((item) => item.indicatorId))),
       chart.subscribe("dataUpdated", () => setChartReady(true)),
     ];
     unsubscribeRef.current = cleanup;
     refreshAlerts(chart);
+    refreshDrawingSelection(chart);
     setChartReady(true);
-  }, [refreshAlerts]);
+  }, [refreshAlerts, refreshDrawingSelection]);
 
   useEffect(() => () => {
     for (const unsubscribe of unsubscribeRef.current) unsubscribe();
     unsubscribeRef.current = [];
     replayRef.current?.dispose();
     replayRef.current = null;
+    indicatorRefsRef.current.clear();
   }, []);
 
   useEffect(() => {
@@ -251,12 +359,61 @@ export default function TerminalClient() {
     exitReplay();
     chartRef.current = null;
     seriesRef.current = {};
+    indicatorRefsRef.current.clear();
     setChartReady(false);
     setCrosshair(null);
   }, [exitReplay, layout]);
 
   useEffect(() => {
     if (window.innerWidth <= 820) setSidebarOpen(false);
+  }, []);
+
+  useEffect(() => {
+    const onPointerMove = (event: PointerEvent): void => {
+      const start = resizeStartRef.current;
+      if (resizeMode === null || start === null) return;
+      if (resizeMode === "sidebar") setSidebarWidth(Math.max(240, Math.min(520, start.value - (event.clientX - start.pointer))));
+      else setDockHeight(Math.max(160, Math.min(680, start.value - (event.clientY - start.pointer))));
+    };
+    const onPointerUp = (): void => {
+      resizeStartRef.current = null;
+      setResizeMode(null);
+    };
+    if (resizeMode !== null) {
+      window.addEventListener("pointermove", onPointerMove);
+      window.addEventListener("pointerup", onPointerUp, { once: true });
+    }
+    return () => {
+      window.removeEventListener("pointermove", onPointerMove);
+      window.removeEventListener("pointerup", onPointerUp);
+    };
+  }, [resizeMode]);
+
+  useEffect(() => {
+    try {
+      const raw = window.localStorage.getItem(TERMINAL_PREFERENCES_KEY);
+      const legacy = window.localStorage.getItem(STORAGE_KEY);
+      const parsed = raw === null ? (legacy === null ? null : migrateLegacyTerminalWorkspace(JSON.parse(legacy))) : parseTerminalPreferences(JSON.parse(raw));
+      if (parsed === null) return;
+      preferencesRef.current = parsed;
+      setDensity(parsed.density);
+      setSidebarWidth(parsed.sidebarWidth);
+      setDockHeight(parsed.dockHeight);
+      setToolbarOrder([...parsed.toolbarOrder]);
+      setHiddenToolbarTools([...parsed.hiddenToolbarTools]);
+      setFavoriteToolbarTools([...parsed.favoriteToolbarTools]);
+      setToolbarPresets(Object.fromEntries(Object.entries(parsed.toolbarPresets).map(([name, preset]) => [name, { order: [...preset.order], hidden: [...preset.hidden], favorite: [...preset.favorite], density: preset.density }])));
+      setFavoriteDrawingTools([...parsed.favoriteDrawingTools]);
+      setRecentDrawingTools([...parsed.recentDrawingTools]);
+      setFavoriteIndicators([...parsed.favoriteIndicators]);
+      setIndicatorPresets(Object.fromEntries(Object.entries(parsed.indicatorPresets).map(([key, value]) => [key, { ...value }])));
+      setDrawingStylePresets(Object.fromEntries(Object.entries(parsed.drawingStylePresets).map(([key, value]) => [key, { ...value }])) as Record<string, DrawingStyle>);
+      setWorkspaceRecords([...parsed.workspaces]);
+      setActiveWorkspaceId(parsed.activeWorkspaceId);
+      if (raw === null) window.localStorage.setItem(TERMINAL_PREFERENCES_KEY, serializeTerminalPreferences(parsed));
+    } catch (error) {
+      setWorkspaceNotice(`Saved preferences were ignored: ${error instanceof Error ? error.message : String(error)}`);
+    }
   }, []);
 
   useEffect(() => {
@@ -302,93 +459,299 @@ export default function TerminalClient() {
     chart.setSeriesStyle(`${layout === "1" ? "terminal" : activePanelId}-volume`, { visible: volumeVisible });
   }, [activePanelId, chartReady, layout, volumeVisible]);
 
+  const buildWorkspaceEnvelope = useCallback((): TerminalWorkspaceEnvelope => {
+    const chart = chartRef.current;
+    return {
+      version: 2,
+      layout,
+      activePanelId,
+      theme,
+      sidebarOpen,
+      sidebarTab,
+      dockOpen,
+      dockTab,
+      symbol,
+      timeframe,
+      chartType,
+      volumeVisible,
+      enabledIndicators,
+      watchlist,
+      panels,
+      ...(chart === null || layout !== "1" ? {} : { chart: chart.serializeWorkspace({ symbol, timeframe }) }),
+      ...(layout === "1" || panelWorkspacesRef.current.size === 0 ? {} : { charts: [...panelWorkspacesRef.current.entries()].map(([panelId, workspace]) => ({ panelId, workspace })) }),
+    };
+  }, [activePanelId, chartType, dockOpen, dockTab, enabledIndicators, layout, panels, sidebarOpen, sidebarTab, symbol, timeframe, volumeVisible, watchlist]);
+
+  const persistPreferences = useCallback((records: readonly TerminalWorkspaceRecord[], activeId: string): void => {
+    try {
+      const defaultId = records.find((workspace) => workspace.isDefault)?.id ?? records[0]?.id;
+      if (defaultId === undefined) throw new Error("At least one workspace is required");
+      const normalizedRecords = records.map((workspace) => ({ ...workspace, isDefault: workspace.id === defaultId }));
+      const current = parseTerminalPreferences({
+        version: 1,
+        activeWorkspaceId: activeId,
+        density,
+        sidebarWidth,
+        dockHeight,
+        toolbarOrder,
+        hiddenToolbarTools,
+        favoriteToolbarTools,
+        toolbarPresets,
+        favoriteDrawingTools,
+        recentDrawingTools,
+        favoriteIndicators,
+        shortcutMap: DEFAULT_SHORTCUT_MAP,
+        indicatorPresets,
+        drawingStylePresets,
+        workspaces: normalizedRecords,
+      });
+      preferencesRef.current = current;
+      window.localStorage.setItem(TERMINAL_PREFERENCES_KEY, serializeTerminalPreferences(current));
+      setWorkspaceRecords([...current.workspaces]);
+      setActiveWorkspaceId(current.activeWorkspaceId);
+    } catch (error) {
+      setWorkspaceNotice(`Preferences could not be saved: ${error instanceof Error ? error.message : String(error)}`);
+    }
+  }, [density, dockHeight, drawingStylePresets, favoriteDrawingTools, favoriteIndicators, favoriteToolbarTools, hiddenToolbarTools, indicatorPresets, recentDrawingTools, sidebarWidth, toolbarOrder, toolbarPresets]);
+
   useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent): void => {
-      if (event.key === "Escape") {
-        setMenu(null);
-        setDrawingsExpanded(false);
-      }
-      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "s") {
-        event.preventDefault();
-        saveWorkspace();
-      }
-    };
-    const onPointerDown = (event: PointerEvent): void => {
-      if (rootRef.current !== null && !rootRef.current.contains(event.target as Node)) setMenu(null);
-    };
-    window.addEventListener("keydown", onKeyDown);
-    document.addEventListener("pointerdown", onPointerDown);
-    return () => {
-      window.removeEventListener("keydown", onKeyDown);
-      document.removeEventListener("pointerdown", onPointerDown);
-    };
-  });
+    const current = preferencesRef.current;
+    if (current === null || workspaceRecords.length === 0) return;
+    try {
+      const next = parseTerminalPreferences({
+        ...current,
+        density,
+        sidebarWidth,
+        dockHeight,
+        toolbarOrder,
+        hiddenToolbarTools,
+        favoriteToolbarTools,
+        toolbarPresets,
+        favoriteDrawingTools,
+        recentDrawingTools,
+        favoriteIndicators,
+        indicatorPresets,
+        drawingStylePresets,
+        workspaces: workspaceRecords,
+      });
+      preferencesRef.current = next;
+      window.localStorage.setItem(TERMINAL_PREFERENCES_KEY, serializeTerminalPreferences(next));
+    } catch (error) {
+      setWorkspaceNotice(`Preferences could not be autosaved: ${error instanceof Error ? error.message : String(error)}`);
+    }
+  }, [density, dockHeight, drawingStylePresets, favoriteDrawingTools, favoriteIndicators, favoriteToolbarTools, hiddenToolbarTools, indicatorPresets, recentDrawingTools, sidebarWidth, toolbarOrder, toolbarPresets, workspaceRecords]);
+
+  const applyWorkspaceEnvelope = useCallback((parsed: TerminalWorkspaceEnvelope): void => {
+    setLayout(parsed.layout);
+    setPanels(parsed.panels.map((panel) => ({ ...panel })));
+    setActivePanelId(parsed.activePanelId);
+    setSymbol(parsed.symbol);
+    setTimeframe(parsed.timeframe as Timeframe);
+    setTheme(parsed.theme);
+    setSidebarOpen(parsed.sidebarOpen);
+    setSidebarTab(parsed.sidebarTab);
+    setDockOpen(parsed.dockOpen);
+    setDockTab(parsed.dockTab);
+    setChartType(parsed.chartType);
+    setVolumeVisible(parsed.volumeVisible);
+    setEnabledIndicators([...parsed.enabledIndicators]);
+    setWatchlist([...parsed.watchlist]);
+    const restored = Object.fromEntries((parsed.charts ?? []).map((item) => [item.panelId, item.workspace]));
+    setRestoredPanelWorkspaces(restored);
+    panelWorkspacesRef.current = new Map(Object.entries(restored));
+    const chart = chartRef.current;
+    if (chart !== null && parsed.layout === "1" && parsed.chart !== undefined) {
+      try { chart.restoreWorkspace(parsed.chart); refreshAlerts(chart); refreshDrawingSelection(chart); }
+      catch { setNotice("Saved chart state was stale; the current chart data was preserved"); }
+    }
+  }, [refreshAlerts, refreshDrawingSelection]);
 
   const saveWorkspace = useCallback((): void => {
-    const chart = chartRef.current;
     try {
-      const envelope: TerminalWorkspaceEnvelope = {
-        version: 2,
-        layout,
-        activePanelId,
-        theme,
-        sidebarOpen,
-        sidebarTab,
-        dockOpen,
-        dockTab,
-        symbol,
-        timeframe,
-        chartType,
-        volumeVisible,
-        enabledIndicators,
-        watchlist,
-        panels,
-        ...(chart === null || layout !== "1" ? {} : { chart: chart.serializeWorkspace({ symbol, timeframe }) }),
-        ...(layout === "1" || panelWorkspacesRef.current.size === 0 ? {} : { charts: [...panelWorkspacesRef.current.entries()].map(([panelId, workspace]) => ({ panelId, workspace })) }),
-      };
+      const envelope = buildWorkspaceEnvelope();
       window.localStorage.setItem(STORAGE_KEY, JSON.stringify(envelope));
+      const existing = workspaceRecords.length > 0 ? workspaceRecords : [createDefaultTerminalPreferences(envelope).workspaces[0]!];
+      const records = existing.map((workspace) => workspace.id === activeWorkspaceId ? { ...workspace, state: envelope, updatedAt: Date.now() } : workspace);
+      persistPreferences(records, activeWorkspaceId);
       setNotice("Workspace saved locally · Ctrl/Cmd+S");
     } catch (error) {
       setNotice(`Workspace save unavailable: ${error instanceof Error ? error.message : String(error)}`);
     }
-  }, [activePanelId, chartType, dockOpen, dockTab, enabledIndicators, layout, panels, sidebarOpen, sidebarTab, symbol, theme, timeframe, volumeVisible, watchlist]);
+  }, [activeWorkspaceId, buildWorkspaceEnvelope, persistPreferences, workspaceRecords]);
 
   const restoreWorkspace = useCallback((): void => {
     try {
-      const raw = window.localStorage.getItem(STORAGE_KEY);
-      if (raw === null) {
+      const active = workspaceRecords.find((workspace) => workspace.id === activeWorkspaceId);
+      const raw = active?.state === undefined ? window.localStorage.getItem(STORAGE_KEY) : null;
+      if (active?.state === undefined && raw === null) {
         setNotice("No saved terminal workspace found");
         return;
       }
-      const parsed: unknown = JSON.parse(raw);
-      if (!isTerminalWorkspaceEnvelope(parsed)) throw new Error("Saved workspace is stale or has an unsupported version");
-      setLayout(parsed.layout);
-      setPanels(parsed.panels.map((panel) => ({ ...panel })));
-      setActivePanelId(parsed.activePanelId);
-      setSymbol(parsed.symbol);
-      setTimeframe(parsed.timeframe as Timeframe);
-      setTheme(parsed.theme);
-      setSidebarOpen(parsed.sidebarOpen);
-      setSidebarTab(parsed.sidebarTab);
-      setDockOpen(parsed.dockOpen);
-      setDockTab(parsed.dockTab);
-      setChartType(parsed.chartType);
-      setVolumeVisible(parsed.volumeVisible);
-      setEnabledIndicators([...parsed.enabledIndicators]);
-      setWatchlist([...parsed.watchlist]);
-      const restored = Object.fromEntries((parsed.charts ?? []).map((item) => [item.panelId, item.workspace]));
-      setRestoredPanelWorkspaces(restored);
-      panelWorkspacesRef.current = new Map(Object.entries(restored));
-      const chart = chartRef.current;
-      if (chart !== null && parsed.layout === "1" && parsed.chart !== undefined) {
-        chart.restoreWorkspace(parsed.chart);
-        refreshAlerts(chart);
-      }
-      setNotice("Saved workspace restored");
+      const candidate: unknown = active?.state ?? JSON.parse(raw!);
+      if (!isTerminalWorkspaceEnvelope(candidate)) throw new Error("Saved workspace is stale or has an unsupported version");
+      applyWorkspaceEnvelope(candidate);
+      setNotice(`Workspace restored · ${active?.name ?? "legacy workspace"}`);
     } catch (error) {
       setNotice(`Could not restore workspace: ${error instanceof Error ? error.message : String(error)}`);
     }
-  }, [refreshAlerts]);
+  }, [activeWorkspaceId, applyWorkspaceEnvelope, workspaceRecords]);
+
+  const createWorkspace = useCallback((): void => {
+    const name = window.prompt("Workspace name", `Workspace ${workspaceRecords.length + 1}`)?.trim();
+    if (name === undefined || name.length === 0) return;
+    const envelope = buildWorkspaceEnvelope();
+    const id = `workspace-${Date.now()}`;
+    const record: TerminalWorkspaceRecord = { id, name, favorite: false, isDefault: false, updatedAt: Date.now(), state: envelope };
+    persistPreferences([...workspaceRecords, record], id);
+    setWorkspaceMenuOpen(false);
+    setNotice(`${name} created and selected`);
+  }, [buildWorkspaceEnvelope, persistPreferences, workspaceRecords]);
+
+  const switchWorkspace = useCallback((id: string): void => {
+    const record = workspaceRecords.find((workspace) => workspace.id === id);
+    if (record === undefined || !isTerminalWorkspaceEnvelope(record.state)) return;
+    applyWorkspaceEnvelope(record.state);
+    persistPreferences(workspaceRecords, id);
+    setWorkspaceMenuOpen(false);
+    setNotice(`${record.name} selected`);
+  }, [applyWorkspaceEnvelope, persistPreferences, workspaceRecords]);
+
+  const renameWorkspace = useCallback((record: TerminalWorkspaceRecord): void => {
+    const name = window.prompt("Rename workspace", record.name)?.trim();
+    if (name === undefined || name.length === 0 || name === record.name) return;
+    persistPreferences(workspaceRecords.map((item) => item.id === record.id ? { ...item, name } : item), activeWorkspaceId);
+    setNotice(`Workspace renamed to ${name}`);
+  }, [activeWorkspaceId, persistPreferences, workspaceRecords]);
+
+  const toggleWorkspaceFavorite = useCallback((record: TerminalWorkspaceRecord): void => {
+    persistPreferences(workspaceRecords.map((item) => item.id === record.id ? { ...item, favorite: !item.favorite } : item), activeWorkspaceId);
+  }, [activeWorkspaceId, persistPreferences, workspaceRecords]);
+
+  const duplicateWorkspace = useCallback((record: TerminalWorkspaceRecord): void => {
+    const name = window.prompt("Duplicate workspace as", `${record.name} copy`)?.trim();
+    if (name === undefined || name.length === 0) return;
+    const id = `workspace-${Date.now()}`;
+    const copy: TerminalWorkspaceRecord = { ...record, id, name, favorite: false, isDefault: false, updatedAt: Date.now() };
+    persistPreferences([...workspaceRecords, copy], id);
+    if (isTerminalWorkspaceEnvelope(copy.state)) applyWorkspaceEnvelope(copy.state);
+    setNotice(`${name} duplicated and selected`);
+  }, [applyWorkspaceEnvelope, persistPreferences, workspaceRecords]);
+
+  const deleteWorkspace = useCallback((record: TerminalWorkspaceRecord): void => {
+    if (record.isDefault || workspaceRecords.length <= 1) {
+      setNotice("The default workspace cannot be deleted");
+      return;
+    }
+    if (!window.confirm(`Delete ${record.name}? This removes only the local saved copy.`)) return;
+    const next = workspaceRecords.filter((item) => item.id !== record.id);
+    const nextId = record.id === activeWorkspaceId ? next[0]!.id : activeWorkspaceId;
+    persistPreferences(next, nextId);
+    if (record.id === activeWorkspaceId && isTerminalWorkspaceEnvelope(next[0]?.state)) applyWorkspaceEnvelope(next[0]!.state);
+    setNotice(`${record.name} deleted`);
+  }, [activeWorkspaceId, applyWorkspaceEnvelope, persistPreferences, workspaceRecords]);
+
+  const resetWorkspace = useCallback((): void => {
+    if (!window.confirm("Reset the active workspace to the OpenKline terminal defaults? Saved copies are replaced only after confirmation.")) return;
+    const chart = chartRef.current;
+    const cleanChart = chart === null ? undefined : {
+      ...chart.serializeWorkspace({ symbol: DEFAULT_SYMBOL, timeframe: DEFAULT_TIMEFRAME }),
+      indicators: [],
+      drawings: { version: 1 as const, drawings: [] },
+      alerts: undefined,
+      replay: undefined,
+    };
+    const envelope: TerminalWorkspaceEnvelope = {
+      version: 2,
+      layout: "1",
+      activePanelId: "chart-1",
+      theme: "dark",
+      sidebarOpen: true,
+      sidebarTab: "watchlist",
+      dockOpen: false,
+      dockTab: "analytics",
+      symbol: DEFAULT_SYMBOL,
+      timeframe: DEFAULT_TIMEFRAME,
+      chartType: "candles",
+      volumeVisible: true,
+      enabledIndicators: [],
+      watchlist: SYMBOLS.map((item) => item.symbol),
+      panels: panelsFor("1", DEFAULT_SYMBOL, DEFAULT_TIMEFRAME),
+      ...(cleanChart === undefined ? {} : { chart: cleanChart }),
+    };
+    setDensity("comfortable");
+    setSidebarWidth(316);
+    setDockHeight(300);
+    setToolbarOrder([...DEFAULT_TOOLBAR_ORDER]);
+    setHiddenToolbarTools([]);
+    setFavoriteToolbarTools(["indicators", "replay"]);
+    setWorkspaceMenuOpen(false);
+    applyWorkspaceEnvelope(envelope);
+    const records = workspaceRecords.length > 0
+      ? workspaceRecords.map((record) => record.id === activeWorkspaceId ? { ...record, state: envelope, updatedAt: Date.now() } : record)
+      : [{ id: "workspace-default", name: "Default workspace", favorite: true, isDefault: true, updatedAt: Date.now(), state: envelope }];
+    persistPreferences(records, activeWorkspaceId === "workspace-default" || workspaceRecords.some((record) => record.id === activeWorkspaceId) ? activeWorkspaceId : records[0]!.id);
+    setNotice("Active workspace reset to terminal defaults");
+  }, [activeWorkspaceId, applyWorkspaceEnvelope, persistPreferences, workspaceRecords]);
+
+  const exportPreferences = useCallback((): void => {
+    try {
+      const preferences = preferencesRef.current ?? parseTerminalPreferences({
+        version: 1,
+        activeWorkspaceId,
+        density,
+        sidebarWidth,
+        dockHeight,
+        toolbarOrder,
+        hiddenToolbarTools,
+        favoriteToolbarTools,
+        toolbarPresets,
+        favoriteDrawingTools,
+        recentDrawingTools,
+        favoriteIndicators,
+        shortcutMap: DEFAULT_SHORTCUT_MAP,
+        indicatorPresets,
+        drawingStylePresets,
+        workspaces: workspaceRecords.length > 0 ? workspaceRecords : [createDefaultTerminalPreferences(buildWorkspaceEnvelope()).workspaces[0]!],
+      });
+      const blob = new Blob([serializeTerminalPreferences(preferences)], { type: "application/json" });
+      const url = URL.createObjectURL(blob);
+      const anchor = document.createElement("a");
+      anchor.href = url;
+      anchor.download = `${preferences.activeWorkspaceId}-openkline-terminal.json`;
+      anchor.click();
+      URL.revokeObjectURL(url);
+      setNotice("Workspace preferences exported as JSON");
+    } catch (error) {
+      setNotice(`Workspace export failed: ${error instanceof Error ? error.message : String(error)}`);
+    }
+  }, [activeWorkspaceId, buildWorkspaceEnvelope, density, dockHeight, drawingStylePresets, favoriteDrawingTools, favoriteIndicators, favoriteToolbarTools, hiddenToolbarTools, indicatorPresets, recentDrawingTools, sidebarWidth, toolbarOrder, toolbarPresets, workspaceRecords]);
+
+  const importPreferencesFile = useCallback(async (file: File): Promise<void> => {
+    try {
+      const imported = parseTerminalPreferencesText(await file.text());
+      preferencesRef.current = imported;
+      window.localStorage.setItem(TERMINAL_PREFERENCES_KEY, serializeTerminalPreferences(imported));
+      setWorkspaceRecords([...imported.workspaces]);
+      setActiveWorkspaceId(imported.activeWorkspaceId);
+      setDensity(imported.density);
+      setSidebarWidth(imported.sidebarWidth);
+      setDockHeight(imported.dockHeight);
+      setToolbarOrder([...imported.toolbarOrder]);
+      setHiddenToolbarTools([...imported.hiddenToolbarTools]);
+      setFavoriteToolbarTools([...imported.favoriteToolbarTools]);
+      setToolbarPresets(Object.fromEntries(Object.entries(imported.toolbarPresets).map(([name, preset]) => [name, { order: [...preset.order], hidden: [...preset.hidden], favorite: [...preset.favorite], density: preset.density }])));
+      setFavoriteDrawingTools([...imported.favoriteDrawingTools]);
+      setRecentDrawingTools([...imported.recentDrawingTools]);
+      setFavoriteIndicators([...imported.favoriteIndicators]);
+      setIndicatorPresets(Object.fromEntries(Object.entries(imported.indicatorPresets).map(([key, value]) => [key, { ...value }])));
+      setDrawingStylePresets(Object.fromEntries(Object.entries(imported.drawingStylePresets).map(([key, value]) => [key, { ...value }])) as Record<string, DrawingStyle>);
+      const active = imported.workspaces.find((workspace) => workspace.id === imported.activeWorkspaceId);
+      if (active !== undefined && isTerminalWorkspaceEnvelope(active.state)) applyWorkspaceEnvelope(active.state);
+      setNotice("Workspace preferences imported and validated");
+    } catch (error) {
+      setNotice(`Workspace import rejected; current data was preserved: ${error instanceof Error ? error.message : String(error)}`);
+    }
+  }, [applyWorkspaceEnvelope]);
 
   const toggleIndicator = useCallback((indicator: string): void => {
     const chart = chartRef.current;
@@ -398,17 +761,46 @@ export default function TerminalClient() {
     try {
       if (enabledIndicators.includes(indicator)) {
         chart.removeIndicator(id);
+        indicatorRefsRef.current.delete(indicator);
         setEnabledIndicators((current) => current.filter((item) => item !== indicator));
         setNotice(`${definition.short} removed`);
       } else {
-        chart.addIndicator(definition.id, { id, pane: definition.pane, parameters: { ...definition.parameters } });
+        const parameters = indicatorParameters[indicator] ?? definition.parameters;
+        const api = chart.addIndicator(definition.id, { id, pane: definition.pane, parameters: { ...parameters } });
+        indicatorRefsRef.current.set(indicator, api);
         setEnabledIndicators((current) => [...current, indicator]);
         setNotice(`${definition.short} added to ${definition.pane === "main" ? "price pane" : "new pane"}`);
       }
     } catch (error) {
       setNotice(`Indicator action failed: ${error instanceof Error ? error.message : String(error)}`);
     }
-  }, [activePanelId, enabledIndicators, layout]);
+  }, [activePanelId, enabledIndicators, indicatorParameters, layout]);
+
+  const updateIndicatorParameter = useCallback((indicator: string, key: string, value: number): void => {
+    if (!Number.isFinite(value) || value < 1) return;
+    setIndicatorParameters((current) => ({ ...current, [indicator]: { ...(current[indicator] ?? {}), [key]: value } }));
+    const api = indicatorRefsRef.current.get(indicator);
+    if (api !== undefined) {
+      try { api.setParameters({ ...(indicatorParameters[indicator] ?? {}), [key]: value }); }
+      catch (error) { setNotice(`Could not update ${indicator}: ${error instanceof Error ? error.message : String(error)}`); }
+    }
+  }, [indicatorParameters]);
+
+  const saveIndicatorPreset = useCallback((indicator: string): void => {
+    const parameters = indicatorParameters[indicator];
+    if (parameters === undefined) return;
+    setIndicatorPresets((current) => ({ ...current, [indicator]: { ...parameters } }));
+    setNotice(`${indicator} parameter preset saved locally`);
+  }, [indicatorParameters]);
+
+  const applyIndicatorPreset = useCallback((indicator: string): void => {
+    const parameters = indicatorPresets[indicator];
+    if (parameters === undefined) return;
+    setIndicatorParameters((current) => ({ ...current, [indicator]: { ...parameters } }));
+    const api = indicatorRefsRef.current.get(indicator);
+    try { api?.setParameters({ ...parameters }); } catch (error) { setNotice(`Could not apply ${indicator} preset: ${error instanceof Error ? error.message : String(error)}`); }
+    setNotice(`${indicator} parameter preset applied`);
+  }, [indicatorPresets]);
 
   const activateDrawing = useCallback((tool: string): void => {
     const chart = chartRef.current;
@@ -420,6 +812,7 @@ export default function TerminalClient() {
     }
     try {
       chart.startDrawing(tool, { snap: "visible-ohlc" });
+      setRecentDrawingTools((current) => [tool, ...current.filter((item) => item !== tool)].slice(0, 4));
       setNotice(`${DRAWING_TOOLS.find((item) => item.id === tool)?.label ?? tool} active · click the chart to place anchors`);
     } catch (error) {
       setNotice(`Drawing tool unavailable: ${error instanceof Error ? error.message : String(error)}`);
@@ -435,7 +828,57 @@ export default function TerminalClient() {
     }
     chart.removeDrawing(selected);
     setNotice("Selected drawing deleted");
-  }, []);
+    refreshDrawingSelection(chart);
+  }, [refreshDrawingSelection]);
+
+  const applySelectedDrawingStyle = useCallback((style: DrawingStyle): void => {
+    const chart = chartRef.current;
+    const selected = chart?.getSelectedDrawingId();
+    if (chart === null || chart === undefined || selected === null || selected === undefined) {
+      setNotice("Select a drawing before changing its style");
+      return;
+    }
+    try {
+      chart.setDrawingStyle(selected, style);
+      refreshDrawingSelection(chart);
+      setNotice("Drawing style updated");
+    } catch (error) {
+      setNotice(`Drawing style update failed: ${error instanceof Error ? error.message : String(error)}`);
+    }
+  }, [refreshDrawingSelection]);
+
+  const saveDrawingStylePreset = useCallback((name: string): void => {
+    if (selectedDrawingSnapshot === null) return;
+    const trimmed = name.trim();
+    if (trimmed.length === 0) return;
+    setDrawingStylePresets((current) => ({ ...current, [trimmed]: { ...selectedDrawingSnapshot.style } }));
+    setNotice(`${trimmed} drawing style preset saved locally`);
+  }, [selectedDrawingSnapshot]);
+
+  const saveToolbarPreset = useCallback((name: string): void => {
+    const trimmed = name.trim();
+    if (trimmed.length === 0) return;
+    setToolbarPresets((current) => ({
+      ...current,
+      [trimmed]: {
+        order: [...toolbarOrder],
+        hidden: [...hiddenToolbarTools],
+        favorite: [...favoriteToolbarTools],
+        density,
+      },
+    }));
+    setNotice(`${trimmed} toolbar preset saved locally`);
+  }, [density, favoriteToolbarTools, hiddenToolbarTools, toolbarOrder]);
+
+  const applyToolbarPreset = useCallback((name: string): void => {
+    const preset = toolbarPresets[name];
+    if (preset === undefined) return;
+    setToolbarOrder([...preset.order]);
+    setHiddenToolbarTools([...preset.hidden]);
+    setFavoriteToolbarTools([...preset.favorite]);
+    setDensity(preset.density);
+    setNotice(`${name} toolbar preset applied`);
+  }, [toolbarPresets]);
 
   const toggleReplay = useCallback((): void => {
     const chart = chartRef.current;
@@ -574,6 +1017,83 @@ export default function TerminalClient() {
       .map((indicator) => ({ id: indicator.id, indicatorId: indicator.indicatorId, paneId: indicator.paneId, parameters: indicator.parameters, script: indicator.script }));
   }, [activeChartId, chartEpoch, chartReady, layout, scriptRevision]);
 
+  const paletteCommands = useMemo<TerminalPaletteCommand[]>(() => {
+    const commands: TerminalPaletteCommand[] = [
+      { id: "action-save", label: "Save current workspace", detail: "Workspace", execute: saveWorkspace },
+      { id: "action-restore", label: "Restore active workspace", detail: "Workspace", execute: restoreWorkspace },
+      { id: "action-reset", label: "Reset active workspace", detail: "Workspace · confirmation required", execute: resetWorkspace },
+      { id: "action-layout-1", label: "Use single chart layout", detail: "Layout", execute: () => changeLayout("1") },
+      { id: "action-layout-2", label: "Use two-chart layout", detail: "Layout", execute: () => changeLayout("2") },
+      { id: "action-layout-4", label: "Use four-chart layout", detail: "Layout", execute: () => changeLayout("4") },
+      { id: "action-theme", label: "Toggle dark/light theme", detail: "Settings", execute: () => setTheme((current) => current === "dark" ? "light" : "dark") },
+      { id: "action-volume", label: "Toggle volume pane", detail: "Chart", execute: () => setVolumeVisible((current) => !current) },
+      ...TIMEFRAMES.map(([value, label]) => ({ id: `timeframe-${value}`, label: `Switch timeframe to ${value}`, detail: label, execute: () => selectTimeframe(value) })),
+      ...(["candles", "ohlc", "hollow", "heikin", "line", "area", "baseline"] as const).map((value) => ({ id: `chart-${value}`, label: `Use ${value} chart`, detail: "Chart style", execute: () => setChartType(value) })),
+      ...INDICATORS.map((item) => ({ id: `indicator-${item.id}`, label: `${enabledIndicators.includes(item.id) ? "Remove" : "Add"} ${item.label}`, detail: `Indicator · ${item.short}`, execute: () => toggleIndicator(item.id) })),
+      ...DRAWING_TOOLS.filter((item) => item.id !== "cursor").map((item) => ({ id: `drawing-${item.id}`, label: `Activate ${item.label}`, detail: "Drawing tool", execute: () => activateDrawing(item.id) })),
+      ...workspaceRecords.map((workspace) => ({ id: `workspace-${workspace.id}`, label: `Switch to ${workspace.name}`, detail: "Workspace", execute: () => switchWorkspace(workspace.id) })),
+      ...SYMBOLS.map((item) => ({ id: `symbol-${item.symbol}`, label: `Open ${item.symbol}`, detail: `${item.name} · ${item.exchange}`, execute: () => selectSymbol(item.symbol) })),
+    ];
+    const query = commandQuery.trim().toLowerCase();
+    return query.length === 0 ? commands : commands.filter((command) => `${command.label} ${command.detail}`.toLowerCase().includes(query));
+  }, [activateDrawing, changeLayout, commandQuery, enabledIndicators, resetWorkspace, restoreWorkspace, saveWorkspace, selectSymbol, selectTimeframe, switchWorkspace, toggleIndicator, workspaceRecords]);
+
+  const executePaletteCommand = useCallback((command: TerminalPaletteCommand | undefined): void => {
+    if (command === undefined) return;
+    command.execute();
+    setCommandPaletteOpen(false);
+    setCommandQuery("");
+    setCommandIndex(0);
+  }, []);
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent): void => {
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
+        event.preventDefault();
+        setCommandPaletteOpen(true);
+        setCommandIndex(0);
+        return;
+      }
+      if (commandPaletteOpen && event.key === "ArrowDown") {
+        event.preventDefault();
+        setCommandIndex((current) => paletteCommands.length === 0 ? 0 : (current + 1) % paletteCommands.length);
+        return;
+      }
+      if (commandPaletteOpen && event.key === "ArrowUp") {
+        event.preventDefault();
+        setCommandIndex((current) => paletteCommands.length === 0 ? 0 : (current - 1 + paletteCommands.length) % paletteCommands.length);
+        return;
+      }
+      if (commandPaletteOpen && event.key === "Enter") {
+        event.preventDefault();
+        executePaletteCommand(paletteCommands[commandIndex]);
+        return;
+      }
+      if (event.key === "Escape") {
+        setMenu(null);
+        setDrawingsExpanded(false);
+        setCommandPaletteOpen(false);
+        setDrawingFavoritesOpen(false);
+        setDrawingPropertiesOpen(false);
+        setToolbarCustomizerOpen(false);
+        setWorkspaceMenuOpen(false);
+      }
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "s") {
+        event.preventDefault();
+        saveWorkspace();
+      }
+    };
+    const onPointerDown = (event: PointerEvent): void => {
+      if (rootRef.current !== null && !rootRef.current.contains(event.target as Node)) setMenu(null);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    document.addEventListener("pointerdown", onPointerDown);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+      document.removeEventListener("pointerdown", onPointerDown);
+    };
+  }, [commandIndex, commandPaletteOpen, executePaletteCommand, paletteCommands, saveWorkspace]);
+
   const toggleFullscreen = useCallback((): void => {
     const element = rootRef.current;
     if (element === null) return;
@@ -582,6 +1102,25 @@ export default function TerminalClient() {
     else setNotice("Fullscreen is unavailable in this browser");
   }, []);
 
+  const renderToolbarTool = (toolId: string): ReactNode => {
+    switch (toolId as ToolbarToolId) {
+      case "indicators":
+        return <div className={styles.menuAnchor} key={toolId}><button type="button" className={styles.toolbarButton} aria-label="Indicators" aria-expanded={menu === "indicators"} onClick={() => setMenu(menu === "indicators" ? null : "indicators")}><span>◒</span><span>Indicators</span></button>{menu === "indicators" ? <div className={`${styles.popover} ${styles.indicatorPopover}`} role="dialog" aria-label="Indicators menu"><strong>Indicators</strong><small>Search, favorite, and tune parameters</small><label className={styles.searchField}><span>⌕</span><input aria-label="Search indicators" placeholder="Search indicators" value={indicatorQuery} onChange={(event) => setIndicatorQuery(event.target.value)} /></label>{filteredIndicators.map((item) => { const parameters = indicatorParameters[item.id] ?? item.parameters; const period = typeof parameters.period === "number" ? parameters.period : undefined; const favorite = favoriteIndicators.includes(item.id); return <div className={styles.indicatorRow} key={item.id}><button type="button" className={styles.checkRow} aria-pressed={enabledIndicators.includes(item.id)} onClick={() => toggleIndicator(item.id)}><span className={enabledIndicators.includes(item.id) ? styles.checkboxOn : styles.checkbox}>✓</span><span>{item.label}<small>{item.short} · {item.pane === "main" ? "overlay" : "new pane"}</small></span></button><button type="button" className={`${styles.favoriteButton} ${favorite ? styles.favoriteActive : ""}`} aria-label={`${favorite ? "Unfavorite" : "Favorite"} indicator`} title={`${favorite ? "Unfavorite" : "Favorite"} ${item.label}`} onClick={() => setFavoriteIndicators((current) => favorite ? current.filter((id) => id !== item.id) : [...current, item.id])}>★</button>{period !== undefined ? <input className={styles.parameterInput} aria-label={`${item.label} period`} type="number" min={1} max={500} value={period} onChange={(event) => updateIndicatorParameter(item.id, "period", Number(event.target.value))} /> : null}<button type="button" className={styles.presetButton} aria-label="Save indicator preset" title={`Save ${item.label} preset`} onClick={() => saveIndicatorPreset(item.id)}>Save</button>{indicatorPresets[item.id] !== undefined ? <button type="button" className={styles.presetButton} aria-label="Apply indicator preset" title={`Apply ${item.label} preset`} onClick={() => applyIndicatorPreset(item.id)}>Use</button> : null}</div>; })}</div> : null}</div>;
+      case "volume":
+        return <button type="button" key={toolId} className={`${styles.toolbarButton} ${volumeVisible ? styles.activeButton : ""}`} aria-label="Toggle volume" aria-pressed={volumeVisible} onClick={() => { setVolumeVisible((current) => !current); setNotice(`Volume pane ${volumeVisible ? "hidden" : "visible"}`); }}><span>▥</span><span>Volume</span></button>;
+      case "settings":
+        return <button type="button" key={toolId} className={styles.toolbarButton} aria-label="Chart settings" onClick={() => { setSidebarTab("details"); setSidebarOpen(true); }}><span>⚙</span><span>Settings</span></button>;
+      case "alerts":
+        return <button type="button" key={toolId} className={styles.toolbarButton} aria-label="Create alert" onClick={() => { setSidebarTab("alerts"); setSidebarOpen(true); }}><span>⌁</span><span>Alert</span></button>;
+      case "replay":
+        return <button type="button" key={toolId} className={`${styles.toolbarButton} ${replayRef.current !== null ? styles.activeButton : ""}`} aria-label="Toggle market replay" onClick={toggleReplay}><span>▶</span><span>Replay</span></button>;
+      default:
+        return null;
+    }
+  };
+
+  const visibleToolbarTools = [...favoriteToolbarTools, ...toolbarOrder].filter((tool, index, list) => list.indexOf(tool) === index && TOOLBAR_TOOL_IDS.includes(tool as ToolbarToolId) && !hiddenToolbarTools.includes(tool));
+
   const crosshairValue = crosshair?.series.find((item) => item.id === "terminal-price")?.value;
   const crosshairCandle = crosshairValue !== null && crosshairValue !== undefined && "open" in crosshairValue ? crosshairValue : undefined;
   const chartValue = crosshair?.price ?? displayLast;
@@ -589,7 +1128,7 @@ export default function TerminalClient() {
   const currentChangePositive = displayChange >= 0;
 
   return (
-    <main ref={rootRef} className={styles.terminal} data-theme={theme} data-layout={layout}>
+    <main ref={rootRef} className={styles.terminal} data-theme={theme} data-layout={layout} data-density={density} style={{ "--terminal-sidebar-width": `${sidebarOpen ? sidebarWidth : 0}px`, "--terminal-dock-height": `${dockOpen ? dockHeight : 34}px` } as CSSProperties}>
       <header className={styles.topbar}>
         <a className={styles.brand} href="/" aria-label="OpenKline Terminal home">
           <span className={styles.brandMark}>OK</span>
@@ -612,11 +1151,7 @@ export default function TerminalClient() {
         <div className={styles.toolbarGroup} aria-label="Chart controls">
           <label className={styles.compactSelect}><span>Interval</span><select aria-label="Terminal timeframe" value={timeframe} onChange={(event) => selectTimeframe(event.target.value as Timeframe)}>{TIMEFRAMES.map(([value, label]) => <option key={value} value={value}>{value.toUpperCase()} · {label}</option>)}</select></label>
           <label className={styles.compactSelect}><span>Chart</span><select aria-label="Chart type" value={chartType} onChange={(event) => setChartType(event.target.value as ChartType)}>{([["candles", "Candles"], ["ohlc", "OHLC"], ["hollow", "Hollow candles"], ["heikin", "Heikin-Ashi"], ["line", "Line"], ["area", "Area"], ["baseline", "Baseline"]] as const).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>
-          <div className={styles.menuAnchor}><button type="button" className={styles.toolbarButton} aria-label="Indicators" aria-expanded={menu === "indicators"} onClick={() => setMenu(menu === "indicators" ? null : "indicators")}><span>◒</span><span>Indicators</span></button>{menu === "indicators" ? <div className={`${styles.popover} ${styles.indicatorPopover}`} role="dialog" aria-label="Indicators menu"><strong>Indicators</strong><small>Toggle overlays and panes</small>{INDICATORS.map((item) => <button type="button" key={item.id} className={styles.checkRow} aria-pressed={enabledIndicators.includes(item.id)} onClick={() => toggleIndicator(item.id)}><span className={enabledIndicators.includes(item.id) ? styles.checkboxOn : styles.checkbox}>✓</span><span>{item.label}<small>{item.short} · {item.pane === "main" ? "overlay" : "new pane"}</small></span></button>)}</div> : null}</div>
-          <button type="button" className={`${styles.toolbarButton} ${volumeVisible ? styles.activeButton : ""}`} aria-label="Toggle volume" aria-pressed={volumeVisible} onClick={() => { setVolumeVisible((current) => !current); setNotice(`Volume pane ${volumeVisible ? "hidden" : "visible"}`); }}><span>▥</span><span>Volume</span></button>
-          <button type="button" className={styles.toolbarButton} aria-label="Chart settings" onClick={() => { setSidebarTab("details"); setSidebarOpen(true); }}><span>⚙</span><span>Settings</span></button>
-          <button type="button" className={styles.toolbarButton} aria-label="Create alert" onClick={() => { setSidebarTab("alerts"); setSidebarOpen(true); }}><span>⌁</span><span>Alert</span></button>
-          <button type="button" className={`${styles.toolbarButton} ${replayRef.current !== null ? styles.activeButton : ""}`} aria-label="Toggle market replay" onClick={toggleReplay}><span>▶</span><span>Replay</span></button>
+          {visibleToolbarTools.map((tool) => renderToolbarTool(tool))}
         </div>
 
         <div className={styles.toolbarActions}>
@@ -626,18 +1161,28 @@ export default function TerminalClient() {
           <button type="button" className={styles.iconButton} title="Save workspace" aria-label="Save workspace" onClick={saveWorkspace}>▣</button>
           <button type="button" className={styles.iconButton} title="Restore workspace" aria-label="Restore workspace" onClick={restoreWorkspace}>⟳</button>
           <button type="button" className={styles.iconButton} title="Toggle theme" aria-label="Toggle theme" onClick={() => setTheme((current) => current === "dark" ? "light" : "dark")}>{theme === "dark" ? "☼" : "☾"}</button>
+          <button type="button" className={styles.iconButton} title="Command palette" aria-label="Open command palette" onClick={() => { setCommandPaletteOpen(true); setCommandIndex(0); }}>⌘</button>
+          <button type="button" className={styles.iconButton} title="Customize toolbar" aria-label="Customize toolbar" onClick={() => setToolbarCustomizerOpen((current) => !current)}>☷</button>
+          <div className={styles.menuAnchor}><button type="button" className={styles.iconButton} title="Workspaces" aria-label="Open workspaces" aria-expanded={workspaceMenuOpen} onClick={() => setWorkspaceMenuOpen((current) => !current)}>▤</button>{workspaceMenuOpen ? <div className={`${styles.popover} ${styles.workspacePopover}`} role="dialog" aria-label="Workspace manager"><strong>Workspaces</strong><small>Local-first · {workspaceRecords.length} saved</small><button type="button" className={styles.primaryButton} onClick={createWorkspace}>＋ Create workspace</button>{workspaceRecords.map((record) => <div className={styles.workspaceRow} key={record.id}><button type="button" className={record.id === activeWorkspaceId ? styles.selectedResult : ""} onClick={() => switchWorkspace(record.id)}><span>{record.favorite ? "★ " : ""}{record.name}{record.isDefault ? " · default" : ""}</span><small>{new Date(record.updatedAt).toLocaleDateString()}</small></button><button type="button" aria-label={`${record.favorite ? "Unfavorite" : "Favorite"} ${record.name}`} onClick={() => toggleWorkspaceFavorite(record)}>★</button><button type="button" aria-label={`Rename ${record.name}`} onClick={() => renameWorkspace(record)}>✎</button><button type="button" aria-label={`Duplicate ${record.name}`} onClick={() => duplicateWorkspace(record)}>⧉</button><button type="button" aria-label={`Delete ${record.name}`} onClick={() => deleteWorkspace(record)}>×</button></div>)}<button type="button" className={styles.secondaryButton} onClick={() => { const record = workspaceRecords.find((item) => item.id === activeWorkspaceId); if (record !== undefined) persistPreferences(workspaceRecords.map((item) => ({ ...item, isDefault: item.id === record.id })), record.id); }}>Set active as default</button><button type="button" className={styles.secondaryButton} onClick={resetWorkspace}>Reset active workspace</button><div className={styles.workspaceImportExport}><button type="button" className={styles.secondaryButton} onClick={exportPreferences}>Export JSON</button><button type="button" className={styles.secondaryButton} onClick={() => workspaceImportInputRef.current?.click()}>Import JSON</button><input ref={workspaceImportInputRef} className={styles.visuallyHidden} type="file" accept="application/json,.json" aria-label="Import workspace JSON" onChange={(event) => { const file = event.target.files?.[0]; if (file !== undefined) void importPreferencesFile(file); event.currentTarget.value = ""; }} /></div></div> : null}</div>
           <button type="button" className={styles.iconButton} title="Fullscreen" aria-label="Fullscreen" onClick={toggleFullscreen}>⛶</button>
         </div>
+        {toolbarCustomizerOpen ? <div className={styles.toolbarCustomizer} role="dialog" aria-label="Customize toolbar"><strong>Customize toolbar</strong><small>Reorder optional tools, pin favorites, or switch density.</small>{toolbarOrder.map((tool, index) => <div className={styles.customizerRow} key={tool}><button type="button" aria-label={`Move ${TOOLBAR_TOOL_LABELS[tool as ToolbarToolId] ?? tool} up`} disabled={index === 0} onClick={() => setToolbarOrder((current) => { const next = [...current]; [next[index - 1], next[index]] = [next[index]!, next[index - 1]!]; return next; })}>↑</button><span>{TOOLBAR_TOOL_LABELS[tool as ToolbarToolId] ?? tool}</span><button type="button" aria-label={`Move ${TOOLBAR_TOOL_LABELS[tool as ToolbarToolId] ?? tool} down`} disabled={index === toolbarOrder.length - 1} onClick={() => setToolbarOrder((current) => { const next = [...current]; [next[index], next[index + 1]] = [next[index + 1]!, next[index]!]; return next; })}>↓</button><button type="button" className={hiddenToolbarTools.includes(tool) ? styles.hiddenToggle : styles.visibleToggle} aria-pressed={!hiddenToolbarTools.includes(tool)} onClick={() => setHiddenToolbarTools((current) => current.includes(tool) ? current.filter((item) => item !== tool) : [...current, tool])}>{hiddenToolbarTools.includes(tool) ? "Hidden" : "Shown"}</button><button type="button" className={favoriteToolbarTools.includes(tool) ? styles.favoriteActive : ""} aria-label={`${favoriteToolbarTools.includes(tool) ? "Unpin" : "Pin"} ${TOOLBAR_TOOL_LABELS[tool as ToolbarToolId] ?? tool}`} onClick={() => setFavoriteToolbarTools((current) => current.includes(tool) ? current.filter((item) => item !== tool) : [...current, tool])}>★</button></div>)}<div className={styles.densityToggle}><span>Density</span><button type="button" className={density === "compact" ? styles.selectedResult : ""} onClick={() => setDensity("compact")}>Compact</button><button type="button" className={density === "comfortable" ? styles.selectedResult : ""} onClick={() => setDensity("comfortable")}>Comfortable</button><button type="button" className={styles.secondaryButton} onClick={() => { setToolbarOrder([...DEFAULT_TOOLBAR_ORDER]); setHiddenToolbarTools([]); setFavoriteToolbarTools(["indicators", "replay"]); setDensity("comfortable"); }}>Reset defaults</button></div><div className={styles.presetButtons}><button type="button" className={styles.secondaryButton} onClick={() => saveToolbarPreset(window.prompt("Toolbar preset name", "my-toolbar") ?? "")}>Save toolbar preset</button>{Object.keys(toolbarPresets).map((name) => <button type="button" key={name} className={styles.presetButton} aria-label={`Apply toolbar preset ${name}`} onClick={() => applyToolbarPreset(name)}>{name}</button>)}</div></div> : null}
       </header>
+
+      {commandPaletteOpen ? <div className={styles.commandPaletteBackdrop} role="presentation" onMouseDown={() => setCommandPaletteOpen(false)}><div className={styles.commandPalette} role="dialog" aria-modal="true" aria-label="Command palette" onMouseDown={(event) => event.stopPropagation()}><div className={styles.commandPaletteHeading}><strong>Command palette</strong><span>Ctrl/Cmd+K · ↑↓ · Enter · Esc</span></div><label className={styles.searchField}><span>⌕</span><input autoFocus aria-label="Search commands" placeholder="Search symbols, tools, layouts, settings…" value={commandQuery} onChange={(event) => { setCommandQuery(event.target.value); setCommandIndex(0); }} /></label><div className={styles.commandResults}>{paletteCommands.length === 0 ? <div className={styles.emptyState}>No matching command.</div> : paletteCommands.slice(0, 24).map((command, index) => <button type="button" key={command.id} className={index === commandIndex ? styles.commandSelected : ""} onMouseEnter={() => setCommandIndex(index)} onClick={() => executePaletteCommand(command)}><span>{command.label}</span><small>{command.detail}</small></button>)}</div></div></div> : null}
 
       <div className={styles.workspace}>
         <aside className={styles.drawingToolbar} aria-label="Drawing toolbar">
           <div className={styles.toolRailLabel}>TOOLS</div>
-          {DRAWING_TOOLS.slice(0, drawingsExpanded ? DRAWING_TOOLS.length : 7).map((tool) => <button type="button" key={tool.id} className={`${styles.toolButton} ${activeTool === tool.id ? styles.toolActive : ""}`} data-drawing-tool={tool.id} aria-label={tool.label} aria-pressed={activeTool === tool.id} title={tool.description} onClick={() => activateDrawing(tool.id)}><span>{tool.glyph}</span></button>)}
+          {drawingToolsForRail.slice(0, drawingsExpanded ? drawingToolsForRail.length : 7).map((tool) => <button type="button" key={tool.id} className={`${styles.toolButton} ${activeTool === tool.id ? styles.toolActive : ""}`} data-drawing-tool={tool.id} aria-label={tool.label} aria-pressed={activeTool === tool.id} title={`${tool.description}${favoriteDrawingTools.includes(tool.id) ? " · Favorite" : ""}`} onClick={() => activateDrawing(tool.id)}><span>{tool.glyph}</span></button>)}
           <button type="button" className={styles.toolButton} aria-label={drawingsExpanded ? "Collapse drawing tools" : "More drawing tools"} aria-expanded={drawingsExpanded} onClick={() => setDrawingsExpanded((current) => !current)}><span>{drawingsExpanded ? "⌃" : "⋮"}</span></button>
+          <button type="button" className={styles.toolButton} aria-label="Customize drawing favorites" title="Favorite drawing tools" onClick={() => setDrawingFavoritesOpen((current) => !current)}>★</button>
+          <button type="button" className={`${styles.toolButton} ${selectedDrawingSnapshot !== null ? styles.toolActive : ""}`} aria-label="Drawing properties" title="Drawing properties" onClick={() => setDrawingPropertiesOpen((current) => !current)}>⚙</button>
           <div className={styles.toolDivider} />
           <button type="button" className={styles.toolButton} aria-label="Delete selected drawing" title="Delete selected drawing" onClick={removeSelectedDrawing}><span>⌫</span></button>
           <span className={styles.toolStatus} title={selectedDrawing === null ? "No selected drawing" : selectedDrawing}>{selectedDrawing === null ? "·" : "●"}</span>
+          {drawingFavoritesOpen ? <div className={styles.drawingFavoritesPopover} role="dialog" aria-label="Favorite drawing tools"><strong>Favorite tools</strong><small>Favorites appear first on the rail.</small>{DRAWING_TOOLS.filter((tool) => tool.id !== "cursor").map((tool) => <label key={tool.id}><input type="checkbox" checked={favoriteDrawingTools.includes(tool.id)} onChange={() => setFavoriteDrawingTools((current) => current.includes(tool.id) ? current.filter((id) => id !== tool.id) : [...current, tool.id])} />{tool.label}</label>)}</div> : null}
+          {drawingPropertiesOpen ? <div className={styles.drawingPropertiesPopover} role="dialog" aria-label="Drawing properties"><strong>Drawing properties</strong>{selectedDrawingSnapshot === null ? <div className={styles.emptyState}>Select a drawing to edit it.</div> : <><small>{selectedDrawingSnapshot.type} · {selectedDrawingSnapshot.id}</small><label className={styles.formLabel}>Color<input aria-label="Drawing color" type="color" value={selectedDrawingSnapshot.style.color ?? "#5b8cff"} onChange={(event) => applySelectedDrawingStyle({ color: event.target.value })} /></label><label className={styles.formLabel}>Line width<input aria-label="Drawing line width" type="range" min="1" max="6" step="1" value={selectedDrawingSnapshot.style.lineWidth ?? 2} onChange={(event) => applySelectedDrawingStyle({ lineWidth: Number(event.target.value) })} /></label><label className={styles.checkRow}><input type="checkbox" checked={selectedDrawingSnapshot.style.visible !== false} onChange={(event) => applySelectedDrawingStyle({ visible: event.target.checked })} /> Visible</label><label className={styles.checkRow}><input type="checkbox" checked={selectedDrawingSnapshot.style.locked === true} onChange={(event) => applySelectedDrawingStyle({ locked: event.target.checked })} /> Locked</label><div className={styles.presetButtons}>{Object.entries(drawingStylePresets).map(([name, style]) => <button type="button" key={name} className={styles.presetButton} onClick={() => applySelectedDrawingStyle(style)}>{name}</button>)}<button type="button" className={styles.presetButton} onClick={() => saveDrawingStylePreset(window.prompt("Preset name", "my-style") ?? "")}>Save style</button></div></>}</div> : null}
         </aside>
 
         <section className={styles.chartWorkspace} aria-label="OpenKline terminal chart workspace" data-terminal-chart>
@@ -647,11 +1192,12 @@ export default function TerminalClient() {
             <div className={`${styles.priceChange} ${currentChangePositive ? styles.upText : styles.downText}`}><strong>{formatPrice(displayLast, symbol)}</strong><span>{currentChangePositive ? "+" : ""}{displayChange.toFixed(2)} ({currentChangePositive ? "+" : ""}{displayPercent.toFixed(2)}%)</span></div>
           </div>
           <div className={styles.chartCanvasFrame}>{layout === "1" ? <FinancialChart autoSize theme={theme} locale="en-US" timeZone="UTC" pricePrecision={symbol === "EURUSD" ? 4 : 2} interaction={{ wheelZoom: true, pointerPan: true, crosshair: true, keyboardShortcuts: true }} onChartReady={initializeChart} onCrosshairMove={setCrosshair} style={{ height: "100%" }} /> : <TerminalMultiChart panels={panels} activePanelId={activePanelId} theme={theme} chartType={chartType} volumeVisible={volumeVisible} onActivate={activatePanel} onPanelChange={updatePanel} onActiveChart={handleActiveChart} onPanelWorkspace={savePanelWorkspace} restoredWorkspaces={restoredPanelWorkspaces} onNotice={setNotice} />}</div>
-          <div className={styles.chartFooter}><span>{chartTime}</span><span className={styles.footerHint}>{notice}</span><span>OpenKline canvas · no exchange connection</span></div>
+          <div className={styles.chartFooter}><span>{chartTime}</span><span className={styles.footerHint}>{workspaceNotice ?? notice}</span><span>OpenKline canvas · no exchange connection</span></div>
           {layout !== "1" ? <div className={styles.layoutNotice} role="status"><strong>{layout}-up synchronized layout</strong><span>Crosshair and visible-range synchronization are active. Select a panel to edit its instrument.</span><span className={styles.multiChartSyncBadge}>SYNC ON</span></div> : null}
         </section>
 
         {sidebarOpen ? <aside className={styles.rightSidebar} aria-label="Terminal sidebar">
+          <button type="button" className={styles.sidebarResizeHandle} aria-label="Resize watchlist sidebar" title="Drag to resize · double-click to reset" onPointerDown={(event) => beginResize("sidebar", event)} onDoubleClick={() => setSidebarWidth(316)} />
           <div className={styles.sidebarTabs} role="tablist" aria-label="Terminal panels">
             {(["watchlist", "details", "alerts"] as const).map((tab) => <button type="button" role="tab" key={tab} aria-selected={sidebarTab === tab} onClick={() => setSidebarTab(tab)}>{tab === "watchlist" ? "Watchlist" : tab === "details" ? "Details" : `Alerts${alerts.length > 0 ? ` · ${alerts.length}` : ""}`}</button>)}
             <button type="button" className={styles.sidebarClose} aria-label="Hide sidebar" title="Hide sidebar" onClick={() => setSidebarOpen(false)}>×</button>
@@ -660,7 +1206,7 @@ export default function TerminalClient() {
             <div className={styles.sidebarTitle}><div><h2>Watchlist</h2><p>Favorites · simulated quotes</p></div><button type="button" className={styles.smallIconButton} aria-label="Add watchlist symbol" title="Add symbol" onClick={() => { setWatchlistAddMode(true); setMenu("symbol"); }}>＋</button></div>
             <label className={styles.searchField}><span>⌕</span><input aria-label="Search watchlist" placeholder="Search watchlist" value={watchlistQuery} onChange={(event) => setWatchlistQuery(event.target.value)} /></label>
             <div className={styles.watchlistHead}><span>Symbol</span><span>Last</span><span>24h</span></div>
-            <div className={styles.watchlistRows}>{watchlistSymbols.length === 0 ? <div className={styles.emptyState}>No saved symbols match this search.</div> : watchlistSymbols.map((item) => { const itemQuote = quoteFor(item.symbol); const itemCandles = buildCandles(item.symbol, timeframe); const itemLast = item.symbol === symbol ? displayLast : itemCandles.at(-1)?.close ?? itemQuote.last; const itemPrevious = itemCandles.at(-2)?.close ?? itemLast; const itemChange = item.symbol === symbol ? displayChange : itemLast - itemPrevious; const itemPercent = itemPrevious === 0 ? itemQuote.percent : item.symbol === symbol ? displayPercent : (itemChange / itemPrevious) * 100; const positive = itemChange >= 0; return <div className={styles.watchlistRowWrap} key={item.symbol}><button type="button" className={`${styles.watchlistRow} ${item.symbol === symbol ? styles.watchlistSelected : ""}`} onClick={() => { selectSymbol(item.symbol); setNotice(`${item.symbol} selected from watchlist`); }}><span className={styles.watchSymbol}><strong>{item.symbol}</strong><small>{item.name}</small></span><span className={styles.watchLast}>{formatPrice(itemLast, item.symbol)}</span><span className={positive ? styles.upText : styles.downText}>{positive ? "+" : ""}{itemPercent.toFixed(2)}%</span></button><button type="button" className={styles.watchlistRemove} aria-label={`Remove ${item.symbol} from watchlist`} title={`Remove ${item.symbol}`} onClick={(event) => { event.stopPropagation(); setWatchlist((current) => current.filter((entry) => entry !== item.symbol)); setNotice(`${item.symbol} removed from watchlist`); }}>×</button></div>; })}</div>
+            <div className={styles.watchlistRows}>{watchlistRows.length === 0 ? <div className={styles.emptyState}>No saved symbols match this search.</div> : watchlistRows.map(({ item, itemLast, itemPercent, positive }) => <div className={styles.watchlistRowWrap} key={item.symbol}><button type="button" className={`${styles.watchlistRow} ${item.symbol === symbol ? styles.watchlistSelected : ""}`} onClick={() => { selectSymbol(item.symbol); setNotice(`${item.symbol} selected from watchlist`); }}><span className={styles.watchSymbol}><strong>{item.symbol}</strong><small>{item.name}</small></span><span className={styles.watchLast}>{formatPrice(itemLast, item.symbol)}</span><span className={positive ? styles.upText : styles.downText}>{positive ? "+" : ""}{itemPercent.toFixed(2)}%</span></button><button type="button" className={styles.watchlistRemove} aria-label={`Remove ${item.symbol} from watchlist`} title={`Remove ${item.symbol}`} onClick={(event) => { event.stopPropagation(); setWatchlist((current) => current.filter((entry) => entry !== item.symbol)); setNotice(`${item.symbol} removed from watchlist`); }}>×</button></div>)}</div>
             <p className={styles.disclaimer}>Prices and changes are deterministic sample data for the OpenKline example. They are not live exchange data.</p>
           </div> : null}
           {sidebarTab === "details" ? <div className={styles.sidebarContent}><div className={styles.sidebarTitle}><div><h2>{symbol}</h2><p>{info.name}</p></div><span className={styles.marketOpen}>DEMO</span></div><div className={styles.detailPrice}><strong>{formatPrice(displayLast, symbol)}</strong><span className={displayChange >= 0 ? styles.upText : styles.downText}>{displayChange >= 0 ? "+" : ""}{displayChange.toFixed(2)} · {displayPercent.toFixed(2)}%</span></div><dl className={styles.detailGrid}><dt>Exchange</dt><dd>{info.exchange}</dd><dt>Asset class</dt><dd>{info.category}</dd><dt>Interval</dt><dd>{timeframe}</dd><dt>Data source</dt><dd>Local deterministic fixture</dd><dt>Volume</dt><dd>{Math.round(latestCandle?.volume ?? 0).toLocaleString()}</dd><dt>Chart engine</dt><dd>OpenKline Canvas</dd></dl><div className={styles.infoCard}><strong>Terminal controls</strong><p>Use wheel zoom, pointer pan, crosshair, and the left drawing tools directly on the chart.</p></div></div> : null}
@@ -671,6 +1217,7 @@ export default function TerminalClient() {
       <section className={`${styles.bottomDock} ${dockOpen ? styles.dockOpen : ""}`} aria-label="Terminal bottom dock">
         <div className={styles.dockBar}><div className={styles.dockTabs} role="tablist" aria-label="Terminal dock tabs">{(["script", "strategy", "replay", "paper", "analytics"] as const).map((tab) => <button type="button" key={tab} role="tab" aria-selected={dockTab === tab && dockOpen} onClick={() => { setDockTab(tab); setDockOpen(true); }}>{tab === "script" ? "KlineScript" : tab === "strategy" ? "Strategy Tester" : tab === "replay" ? "Market Replay" : tab === "paper" ? "Paper Trading" : "Analytics"}</button>)}</div><div className={styles.dockActions}><span>{replayRef.current === null ? "Ready" : `Replay ${replayStatus.state}`}</span><button type="button" className={styles.dockToggle} aria-label={dockOpen ? "Collapse bottom dock" : "Expand bottom dock"} onClick={() => setDockOpen((current) => !current)}>{dockOpen ? "⌄" : "⌃"}</button></div></div>
         {dockOpen ? <div className={styles.dockContent}>
+          <button type="button" className={styles.dockResizeHandle} aria-label="Resize bottom dock" title="Drag to resize · double-click to reset" onPointerDown={(event) => beginResize("dock", event)} onDoubleClick={() => setDockHeight(300)} />
           {dockTab === "script" ? <div className={styles.dockEmbeddedPanel}><KlineScriptStudioEditor key={`${activePanelId}-${scriptRevision}`} source={script} disabled={replayRef.current !== null} activePanelId={activePanelId} appliedScripts={appliedScripts} onSourceChange={setScript} onAdd={async (source, signal) => addScript(source, signal)} onRemoveApplied={removeAppliedScript} onClose={() => setDockOpen(false)} /></div> : null}
           {dockTab === "strategy" ? <div className={styles.dockEmbeddedPanel}><StrategyTester key={`${activePanelId}-${chartEpoch}`} panelId={activePanelId} symbol={symbol} timeframe={timeframe} chart={chartReady ? chartRef.current : null} initialResult={null} onResult={(result) => { if (result !== null) setAnalytics(`Backtest complete · ${result.trades.length} trades · ${result.input.barCount} candles`); }} onNotice={setNotice} /></div> : null}
           {dockTab === "replay" ? <div className={styles.dockPanel}><div className={styles.dockPanelHeader}><div><span className={styles.panelEyebrow}>HISTORICAL SIMULATION</span><h2>Market Replay</h2><p>Replay the local {symbol} sample without exchange connectivity.</p></div><button type="button" className={styles.secondaryButton} onClick={() => { if (replayRef.current === null) toggleReplay(); else exitReplay(); }}>{replayRef.current === null ? "Start replay" : "Exit replay"}</button></div><div className={styles.replayTrack}><span>Start</span><input aria-label="Replay progress" type="range" min="0" max={Math.max(0, replayStatus.totalBars - 1)} value={replayStatus.currentIndex ?? replayStartIndex} disabled={replayRef.current === null} onChange={(event) => runReplayCommand((replay) => replay.seekToBar(Number(event.target.value)))} /><span>Latest</span></div><div className={styles.orderButtons}><button type="button" className={styles.secondaryButton} disabled={replayRef.current === null} onClick={() => runReplayCommand((replay) => replay.stepBackward())}>Step back</button><button type="button" className={styles.secondaryButton} disabled={replayRef.current === null} onClick={() => runReplayCommand((replay) => replay.stepForward())}>Step forward</button><button type="button" className={styles.secondaryButton} disabled={replayRef.current === null} onClick={() => runReplayCommand((replay) => replay.getStatus().state === "playing" ? replay.pause() : replay.play())}>{replayStatus.state === "playing" ? "Pause" : "Play"}</button><label className={styles.compactSelect}><span>Speed</span><select aria-label="Replay speed" value={replayStatus.speed} disabled={replayRef.current === null} onChange={(event) => runReplayCommand((replay) => replay.setSpeed(Number(event.target.value)))}><option value="0.5">0.5×</option><option value="1">1×</option><option value="2">2×</option><option value="4">4×</option></select></label></div><p className={styles.dockFootnote}>State: {replayStatus.state} · {replayStatus.currentIndex === null ? "not started" : `${replayStatus.currentIndex + 1}/${replayStatus.totalBars} bars`} · replay never represents executable orders.</p></div> : null}

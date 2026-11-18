@@ -133,6 +133,7 @@ function TerminalChartPanel({
   const chartRef = useRef<Chart | null>(null);
   const seriesRef = useRef<MultiSeries | null>(null);
   const unregisterRef = useRef<(() => void) | null>(null);
+  const subscriptionsRef = useRef<(() => void)[]>([]);
   const lastPanelKey = useRef(`${panel.symbol}:${panel.timeframe}`);
   const replaceData = useCallback((chart: Chart, series: MultiSeries): void => {
     const candles = buildCandles(panel.symbol, panel.timeframe);
@@ -155,6 +156,10 @@ function TerminalChartPanel({
   }, [onPanelWorkspace, panel.id, panel.symbol, panel.timeframe]);
 
   const onReady = useCallback((chart: Chart): void => {
+    for (const unsubscribe of subscriptionsRef.current) unsubscribe();
+    subscriptionsRef.current = [];
+    unregisterRef.current?.();
+    unregisterRef.current = null;
     chartRef.current = chart;
     seriesRef.current = seedSeries(chart, panel);
     if (restoredWorkspace !== undefined) {
@@ -163,13 +168,14 @@ function TerminalChartPanel({
     applyPresentation(chart, panel.id, chartType, volumeVisible);
     unregisterRef.current = synchronization.addChart(panel.id, chart);
     const publish = () => publishWorkspace(chart);
-    chart.subscribe("indicatorChange", publish);
-    chart.subscribe("dataUpdated", publish);
+    subscriptionsRef.current = [chart.subscribe("indicatorChange", publish), chart.subscribe("dataUpdated", publish)];
     publish();
     if (active) onActiveChart(chart, panel.id);
   }, [active, chartType, onActiveChart, onNotice, panel, publishWorkspace, restoredWorkspace, synchronization, volumeVisible]);
 
   useEffect(() => () => {
+    for (const unsubscribe of subscriptionsRef.current) unsubscribe();
+    subscriptionsRef.current = [];
     unregisterRef.current?.();
     unregisterRef.current = null;
     chartRef.current = null;

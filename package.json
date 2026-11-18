@@ -143,7 +143,8 @@
     "distribution:check:unlocked": "npm run build && node scripts/distribution-check.mjs",
     "api:check:unlocked": "npm run build && node scripts/api-compatibility.mjs",
     "test:build-lock": "node --test scripts/build-lock-concurrency.test.mjs",
-    "test:browser-selection": "node --test scripts/playwright-browser-selection.test.mjs"
+    "test:browser-selection": "node --test scripts/playwright-browser-selection.test.mjs",
+    "test:terminal-preferences": "npm run build && tsc -p tsconfig.test.json && node --test test-dist/tests/terminal-preferences.test.js"
   },
   "devDependencies": {
     "@axe-core/playwright": "^4.10.2",
