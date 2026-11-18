@@ -306,7 +306,7 @@ export class ChartModel {
       series,
       panes,
       times: visibleTimes,
-      candles: primary?.data.filter(isCandle) ?? [],
+      candles: primary === undefined ? [] : primary.data as Candle[],
       from,
       to,
     };
@@ -314,7 +314,7 @@ export class ChartModel {
   }
 
   public get allCandles(): Candle[] {
-    return this.primaryCandleId === null ? [] : this.collection.get(this.primaryCandleId, this.replayCutoffTime).data.filter(isCandle);
+    return this.primaryCandleId === null ? [] : this.collection.get(this.primaryCandleId, this.replayCutoffTime).data as Candle[];
   }
 
   public getLatestCandleTime(): number | undefined {
@@ -384,10 +384,6 @@ export class ChartModel {
   private invalidateVisibleData(): void {
     this.visibleDataCache = null;
   }
-}
-
-function isCandle(value: SeriesPoint): value is Candle {
-  return "open" in value && "high" in value && "low" in value && "close" in value;
 }
 
 function lowerBound(values: readonly number[], target: number): number {

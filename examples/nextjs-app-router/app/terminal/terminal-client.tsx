@@ -76,6 +76,27 @@ interface TerminalPaletteCommand {
   readonly execute: () => void;
 }
 
+type TerminalDialogAction =
+  | "create-workspace"
+  | "rename-workspace"
+  | "duplicate-workspace"
+  | "delete-workspace"
+  | "reset-workspace"
+  | "toolbar-preset"
+  | "drawing-style-preset";
+
+interface TerminalDialogState {
+  readonly action: TerminalDialogAction;
+  readonly mode: "text" | "confirm";
+  readonly title: string;
+  readonly description: string;
+  readonly label?: string;
+  readonly targetId?: string;
+  readonly defaultValue?: string;
+  readonly value: string;
+  readonly error: string | null;
+}
+
 function panelsFor(layout: "1" | "2" | "4", symbol: string, timeframe: Timeframe): TerminalPanelConfig[] {
   const defaults = [symbol, "ETH-USD", "AAPL", "EURUSD"];
   return defaults.slice(0, Number(layout)).map((panelSymbol, index) => ({
@@ -214,11 +235,38 @@ export default function TerminalClient() {
   const [drawingRevision, setDrawingRevision] = useState(0);
   const [selectedDrawingSnapshot, setSelectedDrawingSnapshot] = useState<DrawingSnapshot | null>(null);
   const [resizeMode, setResizeMode] = useState<"sidebar" | "dock" | null>(null);
+  const [terminalDialog, setTerminalDialog] = useState<TerminalDialogState | null>(null);
   const resizeStartRef = useRef<{ pointer: number; value: number } | null>(null);
   const indicatorRefsRef = useRef(new Map<string, { setParameters(parameters: Record<string, unknown>): void }>());
   const preferencesRef = useRef<TerminalPreferencesDocument | null>(null);
   const workspaceImportInputRef = useRef<HTMLInputElement>(null);
+  const terminalDialogRef = useRef<HTMLDivElement | null>(null);
+  const terminalDialogInputRef = useRef<HTMLElement | null>(null);
+  const terminalDialogRestoreFocusRef = useRef<HTMLElement | null>(null);
   const previousLayoutRef = useRef<"1" | "2" | "4">("1");
+
+  const openTerminalDialog = useCallback((dialog: Omit<TerminalDialogState, "value" | "error">): void => {
+    terminalDialogRestoreFocusRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    setTerminalDialog({ ...dialog, value: dialog.defaultValue ?? "", error: null });
+  }, []);
+
+  const closeTerminalDialog = useCallback((): void => {
+    setTerminalDialog(null);
+  }, []);
+
+  useEffect(() => {
+    if (terminalDialog !== null) {
+      const frame = window.requestAnimationFrame(() => terminalDialogInputRef.current?.focus());
+      return () => window.cancelAnimationFrame(frame);
+    }
+    const restore = terminalDialogRestoreFocusRef.current;
+    if (restore !== null) {
+      const frame = window.requestAnimationFrame(() => restore.focus());
+      terminalDialogRestoreFocusRef.current = null;
+      return () => window.cancelAnimationFrame(frame);
+    }
+    return undefined;
+  }, [terminalDialog]);
 
   const info = symbolInfo(symbol);
   const quote = quoteFor(symbol);
@@ -596,16 +644,26 @@ export default function TerminalClient() {
     }
   }, [activeWorkspaceId, applyWorkspaceEnvelope, workspaceRecords]);
 
-  const createWorkspace = useCallback((): void => {
-    const name = window.prompt("Workspace name", `Workspace ${workspaceRecords.length + 1}`)?.trim();
-    if (name === undefined || name.length === 0) return;
+  const createWorkspaceWithName = useCallback((name: string): void => {
     const envelope = buildWorkspaceEnvelope();
+    const existing = workspaceRecords.length > 0 ? workspaceRecords : [createDefaultTerminalPreferences(envelope).workspaces[0]!];
     const id = `workspace-${Date.now()}`;
     const record: TerminalWorkspaceRecord = { id, name, favorite: false, isDefault: false, updatedAt: Date.now(), state: envelope };
-    persistPreferences([...workspaceRecords, record], id);
+    persistPreferences([...existing, record], id);
     setWorkspaceMenuOpen(false);
     setNotice(`${name} created and selected`);
   }, [buildWorkspaceEnvelope, persistPreferences, workspaceRecords]);
+
+  const createWorkspace = useCallback((): void => {
+    openTerminalDialog({
+      action: "create-workspace",
+      mode: "text",
+      title: "Create workspace",
+      description: "Save the current terminal layout as a new local workspace.",
+      label: "Workspace name",
+      defaultValue: `Workspace ${workspaceRecords.length + 1}`,
+    });
+  }, [openTerminalDialog, workspaceRecords.length]);
 
   const switchWorkspace = useCallback((id: string): void => {
     const record = workspaceRecords.find((workspace) => workspace.id === id);
@@ -616,20 +674,29 @@ export default function TerminalClient() {
     setNotice(`${record.name} selected`);
   }, [applyWorkspaceEnvelope, persistPreferences, workspaceRecords]);
 
-  const renameWorkspace = useCallback((record: TerminalWorkspaceRecord): void => {
-    const name = window.prompt("Rename workspace", record.name)?.trim();
-    if (name === undefined || name.length === 0 || name === record.name) return;
+  const renameWorkspaceWithName = useCallback((record: TerminalWorkspaceRecord, name: string): void => {
+    if (name === record.name) return;
     persistPreferences(workspaceRecords.map((item) => item.id === record.id ? { ...item, name } : item), activeWorkspaceId);
     setNotice(`Workspace renamed to ${name}`);
   }, [activeWorkspaceId, persistPreferences, workspaceRecords]);
+
+  const renameWorkspace = useCallback((record: TerminalWorkspaceRecord): void => {
+    openTerminalDialog({
+      action: "rename-workspace",
+      mode: "text",
+      title: "Rename workspace",
+      description: "Choose a clear name; the saved chart state stays unchanged.",
+      label: "Workspace name",
+      targetId: record.id,
+      defaultValue: record.name,
+    });
+  }, [openTerminalDialog]);
 
   const toggleWorkspaceFavorite = useCallback((record: TerminalWorkspaceRecord): void => {
     persistPreferences(workspaceRecords.map((item) => item.id === record.id ? { ...item, favorite: !item.favorite } : item), activeWorkspaceId);
   }, [activeWorkspaceId, persistPreferences, workspaceRecords]);
 
-  const duplicateWorkspace = useCallback((record: TerminalWorkspaceRecord): void => {
-    const name = window.prompt("Duplicate workspace as", `${record.name} copy`)?.trim();
-    if (name === undefined || name.length === 0) return;
+  const duplicateWorkspaceWithName = useCallback((record: TerminalWorkspaceRecord, name: string): void => {
     const id = `workspace-${Date.now()}`;
     const copy: TerminalWorkspaceRecord = { ...record, id, name, favorite: false, isDefault: false, updatedAt: Date.now() };
     persistPreferences([...workspaceRecords, copy], id);
@@ -637,12 +704,23 @@ export default function TerminalClient() {
     setNotice(`${name} duplicated and selected`);
   }, [applyWorkspaceEnvelope, persistPreferences, workspaceRecords]);
 
-  const deleteWorkspace = useCallback((record: TerminalWorkspaceRecord): void => {
+  const duplicateWorkspace = useCallback((record: TerminalWorkspaceRecord): void => {
+    openTerminalDialog({
+      action: "duplicate-workspace",
+      mode: "text",
+      title: "Duplicate workspace",
+      description: "Create an independent local copy of this workspace.",
+      label: "New workspace name",
+      targetId: record.id,
+      defaultValue: `${record.name} copy`,
+    });
+  }, [openTerminalDialog]);
+
+  const deleteWorkspaceNow = useCallback((record: TerminalWorkspaceRecord): void => {
     if (record.isDefault || workspaceRecords.length <= 1) {
       setNotice("The default workspace cannot be deleted");
       return;
     }
-    if (!window.confirm(`Delete ${record.name}? This removes only the local saved copy.`)) return;
     const next = workspaceRecords.filter((item) => item.id !== record.id);
     const nextId = record.id === activeWorkspaceId ? next[0]!.id : activeWorkspaceId;
     persistPreferences(next, nextId);
@@ -650,8 +728,21 @@ export default function TerminalClient() {
     setNotice(`${record.name} deleted`);
   }, [activeWorkspaceId, applyWorkspaceEnvelope, persistPreferences, workspaceRecords]);
 
-  const resetWorkspace = useCallback((): void => {
-    if (!window.confirm("Reset the active workspace to the OpenKline terminal defaults? Saved copies are replaced only after confirmation.")) return;
+  const deleteWorkspace = useCallback((record: TerminalWorkspaceRecord): void => {
+    if (record.isDefault || workspaceRecords.length <= 1) {
+      setNotice("The default workspace cannot be deleted");
+      return;
+    }
+    openTerminalDialog({
+      action: "delete-workspace",
+      mode: "confirm",
+      title: "Delete workspace?",
+      description: `${record.name} will be removed from this browser only. This cannot be undone.`,
+      targetId: record.id,
+    });
+  }, [openTerminalDialog, workspaceRecords.length]);
+
+  const resetWorkspaceNow = useCallback((): void => {
     const chart = chartRef.current;
     const cleanChart = chart === null ? undefined : {
       ...chart.serializeWorkspace({ symbol: DEFAULT_SYMBOL, timeframe: DEFAULT_TIMEFRAME }),
@@ -692,6 +783,15 @@ export default function TerminalClient() {
     persistPreferences(records, activeWorkspaceId === "workspace-default" || workspaceRecords.some((record) => record.id === activeWorkspaceId) ? activeWorkspaceId : records[0]!.id);
     setNotice("Active workspace reset to terminal defaults");
   }, [activeWorkspaceId, applyWorkspaceEnvelope, persistPreferences, workspaceRecords]);
+
+  const resetWorkspace = useCallback((): void => {
+    openTerminalDialog({
+      action: "reset-workspace",
+      mode: "confirm",
+      title: "Reset active workspace?",
+      description: "The active workspace will return to terminal defaults. Saved chart drawings and layout changes will be replaced.",
+    });
+  }, [openTerminalDialog]);
 
   const exportPreferences = useCallback((): void => {
     try {
@@ -880,6 +980,65 @@ export default function TerminalClient() {
     setNotice(`${name} toolbar preset applied`);
   }, [toolbarPresets]);
 
+  const requestToolbarPreset = useCallback((): void => {
+    openTerminalDialog({
+      action: "toolbar-preset",
+      mode: "text",
+      title: "Save toolbar preset",
+      description: "Store the current order, visibility, favorites, and density locally.",
+      label: "Preset name",
+      defaultValue: "my-toolbar",
+    });
+  }, [openTerminalDialog]);
+
+  const requestDrawingStylePreset = useCallback((): void => {
+    openTerminalDialog({
+      action: "drawing-style-preset",
+      mode: "text",
+      title: "Save drawing style",
+      description: "Save the selected drawing style as a reusable local preset.",
+      label: "Preset name",
+      defaultValue: "my-style",
+    });
+  }, [openTerminalDialog]);
+
+  const submitTerminalDialog = useCallback((): void => {
+    const dialog = terminalDialog;
+    if (dialog === null) return;
+    if (dialog.mode === "confirm") {
+      if (dialog.action === "delete-workspace" && dialog.targetId !== undefined) {
+        const record = workspaceRecords.find((item) => item.id === dialog.targetId);
+        if (record !== undefined) deleteWorkspaceNow(record);
+      } else if (dialog.action === "reset-workspace") {
+        resetWorkspaceNow();
+      }
+      closeTerminalDialog();
+      return;
+    }
+    const value = dialog.value.trim();
+    if (value.length === 0) {
+      setTerminalDialog((current) => current === null ? current : { ...current, error: `${current.label ?? "Name"} is required.` });
+      return;
+    }
+    if ((dialog.action === "create-workspace" || dialog.action === "rename-workspace" || dialog.action === "duplicate-workspace") && workspaceRecords.some((record) => record.id !== dialog.targetId && record.name.toLowerCase() === value.toLowerCase())) {
+      setTerminalDialog((current) => current === null ? current : { ...current, error: "A workspace with this name already exists." });
+      return;
+    }
+    if (dialog.action === "toolbar-preset" || dialog.action === "drawing-style-preset") {
+      if (dialog.action === "toolbar-preset") saveToolbarPreset(value);
+      else saveDrawingStylePreset(value);
+    } else if (dialog.action === "create-workspace") {
+      createWorkspaceWithName(value);
+    } else if (dialog.action === "rename-workspace" && dialog.targetId !== undefined) {
+      const record = workspaceRecords.find((item) => item.id === dialog.targetId);
+      if (record !== undefined) renameWorkspaceWithName(record, value);
+    } else if (dialog.action === "duplicate-workspace" && dialog.targetId !== undefined) {
+      const record = workspaceRecords.find((item) => item.id === dialog.targetId);
+      if (record !== undefined) duplicateWorkspaceWithName(record, value);
+    }
+    closeTerminalDialog();
+  }, [closeTerminalDialog, createWorkspaceWithName, deleteWorkspaceNow, duplicateWorkspaceWithName, renameWorkspaceWithName, resetWorkspaceNow, saveDrawingStylePreset, saveToolbarPreset, terminalDialog, workspaceRecords]);
+
   const toggleReplay = useCallback((): void => {
     const chart = chartRef.current;
     if (chart === null) return;
@@ -1048,6 +1207,29 @@ export default function TerminalClient() {
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent): void => {
+      if (terminalDialog !== null) {
+        if (event.key === "Escape") {
+          event.preventDefault();
+          closeTerminalDialog();
+        } else if (event.key === "Tab") {
+          const dialog = terminalDialogRef.current;
+          const focusable = dialog === null
+            ? []
+            : [...dialog.querySelectorAll<HTMLElement>("button, input, select, textarea, [href], [tabindex]:not([tabindex='-1'])")].filter((element) => !element.hasAttribute("disabled") && element.getAttribute("aria-hidden") !== "true");
+          const first = focusable[0];
+          const last = focusable.at(-1);
+          if (first !== undefined && last !== undefined) {
+            if (event.shiftKey && (document.activeElement === first || dialog?.contains(document.activeElement) !== true)) {
+              event.preventDefault();
+              last.focus();
+            } else if (!event.shiftKey && (document.activeElement === last || dialog?.contains(document.activeElement) !== true)) {
+              event.preventDefault();
+              first.focus();
+            }
+          }
+        }
+        return;
+      }
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
         event.preventDefault();
         setCommandPaletteOpen(true);
@@ -1092,7 +1274,7 @@ export default function TerminalClient() {
       window.removeEventListener("keydown", onKeyDown);
       document.removeEventListener("pointerdown", onPointerDown);
     };
-  }, [commandIndex, commandPaletteOpen, executePaletteCommand, paletteCommands, saveWorkspace]);
+  }, [closeTerminalDialog, commandIndex, commandPaletteOpen, executePaletteCommand, paletteCommands, saveWorkspace, terminalDialog]);
 
   const toggleFullscreen = useCallback((): void => {
     const element = rootRef.current;
@@ -1166,10 +1348,12 @@ export default function TerminalClient() {
           <div className={styles.menuAnchor}><button type="button" className={styles.iconButton} title="Workspaces" aria-label="Open workspaces" aria-expanded={workspaceMenuOpen} onClick={() => setWorkspaceMenuOpen((current) => !current)}>▤</button>{workspaceMenuOpen ? <div className={`${styles.popover} ${styles.workspacePopover}`} role="dialog" aria-label="Workspace manager"><strong>Workspaces</strong><small>Local-first · {workspaceRecords.length} saved</small><button type="button" className={styles.primaryButton} onClick={createWorkspace}>＋ Create workspace</button>{workspaceRecords.map((record) => <div className={styles.workspaceRow} key={record.id}><button type="button" className={record.id === activeWorkspaceId ? styles.selectedResult : ""} onClick={() => switchWorkspace(record.id)}><span>{record.favorite ? "★ " : ""}{record.name}{record.isDefault ? " · default" : ""}</span><small>{new Date(record.updatedAt).toLocaleDateString()}</small></button><button type="button" aria-label={`${record.favorite ? "Unfavorite" : "Favorite"} ${record.name}`} onClick={() => toggleWorkspaceFavorite(record)}>★</button><button type="button" aria-label={`Rename ${record.name}`} onClick={() => renameWorkspace(record)}>✎</button><button type="button" aria-label={`Duplicate ${record.name}`} onClick={() => duplicateWorkspace(record)}>⧉</button><button type="button" aria-label={`Delete ${record.name}`} onClick={() => deleteWorkspace(record)}>×</button></div>)}<button type="button" className={styles.secondaryButton} onClick={() => { const record = workspaceRecords.find((item) => item.id === activeWorkspaceId); if (record !== undefined) persistPreferences(workspaceRecords.map((item) => ({ ...item, isDefault: item.id === record.id })), record.id); }}>Set active as default</button><button type="button" className={styles.secondaryButton} onClick={resetWorkspace}>Reset active workspace</button><div className={styles.workspaceImportExport}><button type="button" className={styles.secondaryButton} onClick={exportPreferences}>Export JSON</button><button type="button" className={styles.secondaryButton} onClick={() => workspaceImportInputRef.current?.click()}>Import JSON</button><input ref={workspaceImportInputRef} className={styles.visuallyHidden} type="file" accept="application/json,.json" aria-label="Import workspace JSON" onChange={(event) => { const file = event.target.files?.[0]; if (file !== undefined) void importPreferencesFile(file); event.currentTarget.value = ""; }} /></div></div> : null}</div>
           <button type="button" className={styles.iconButton} title="Fullscreen" aria-label="Fullscreen" onClick={toggleFullscreen}>⛶</button>
         </div>
-        {toolbarCustomizerOpen ? <div className={styles.toolbarCustomizer} role="dialog" aria-label="Customize toolbar"><strong>Customize toolbar</strong><small>Reorder optional tools, pin favorites, or switch density.</small>{toolbarOrder.map((tool, index) => <div className={styles.customizerRow} key={tool}><button type="button" aria-label={`Move ${TOOLBAR_TOOL_LABELS[tool as ToolbarToolId] ?? tool} up`} disabled={index === 0} onClick={() => setToolbarOrder((current) => { const next = [...current]; [next[index - 1], next[index]] = [next[index]!, next[index - 1]!]; return next; })}>↑</button><span>{TOOLBAR_TOOL_LABELS[tool as ToolbarToolId] ?? tool}</span><button type="button" aria-label={`Move ${TOOLBAR_TOOL_LABELS[tool as ToolbarToolId] ?? tool} down`} disabled={index === toolbarOrder.length - 1} onClick={() => setToolbarOrder((current) => { const next = [...current]; [next[index], next[index + 1]] = [next[index + 1]!, next[index]!]; return next; })}>↓</button><button type="button" className={hiddenToolbarTools.includes(tool) ? styles.hiddenToggle : styles.visibleToggle} aria-pressed={!hiddenToolbarTools.includes(tool)} onClick={() => setHiddenToolbarTools((current) => current.includes(tool) ? current.filter((item) => item !== tool) : [...current, tool])}>{hiddenToolbarTools.includes(tool) ? "Hidden" : "Shown"}</button><button type="button" className={favoriteToolbarTools.includes(tool) ? styles.favoriteActive : ""} aria-label={`${favoriteToolbarTools.includes(tool) ? "Unpin" : "Pin"} ${TOOLBAR_TOOL_LABELS[tool as ToolbarToolId] ?? tool}`} onClick={() => setFavoriteToolbarTools((current) => current.includes(tool) ? current.filter((item) => item !== tool) : [...current, tool])}>★</button></div>)}<div className={styles.densityToggle}><span>Density</span><button type="button" className={density === "compact" ? styles.selectedResult : ""} onClick={() => setDensity("compact")}>Compact</button><button type="button" className={density === "comfortable" ? styles.selectedResult : ""} onClick={() => setDensity("comfortable")}>Comfortable</button><button type="button" className={styles.secondaryButton} onClick={() => { setToolbarOrder([...DEFAULT_TOOLBAR_ORDER]); setHiddenToolbarTools([]); setFavoriteToolbarTools(["indicators", "replay"]); setDensity("comfortable"); }}>Reset defaults</button></div><div className={styles.presetButtons}><button type="button" className={styles.secondaryButton} onClick={() => saveToolbarPreset(window.prompt("Toolbar preset name", "my-toolbar") ?? "")}>Save toolbar preset</button>{Object.keys(toolbarPresets).map((name) => <button type="button" key={name} className={styles.presetButton} aria-label={`Apply toolbar preset ${name}`} onClick={() => applyToolbarPreset(name)}>{name}</button>)}</div></div> : null}
+        {toolbarCustomizerOpen ? <div className={styles.toolbarCustomizer} role="dialog" aria-label="Customize toolbar"><strong>Customize toolbar</strong><small>Reorder optional tools, pin favorites, or switch density.</small>{toolbarOrder.map((tool, index) => <div className={styles.customizerRow} key={tool}><button type="button" aria-label={`Move ${TOOLBAR_TOOL_LABELS[tool as ToolbarToolId] ?? tool} up`} disabled={index === 0} onClick={() => setToolbarOrder((current) => { const next = [...current]; [next[index - 1], next[index]] = [next[index]!, next[index - 1]!]; return next; })}>↑</button><span>{TOOLBAR_TOOL_LABELS[tool as ToolbarToolId] ?? tool}</span><button type="button" aria-label={`Move ${TOOLBAR_TOOL_LABELS[tool as ToolbarToolId] ?? tool} down`} disabled={index === toolbarOrder.length - 1} onClick={() => setToolbarOrder((current) => { const next = [...current]; [next[index], next[index + 1]] = [next[index + 1]!, next[index]!]; return next; })}>↓</button><button type="button" className={hiddenToolbarTools.includes(tool) ? styles.hiddenToggle : styles.visibleToggle} aria-pressed={!hiddenToolbarTools.includes(tool)} onClick={() => setHiddenToolbarTools((current) => current.includes(tool) ? current.filter((item) => item !== tool) : [...current, tool])}>{hiddenToolbarTools.includes(tool) ? "Hidden" : "Shown"}</button><button type="button" className={favoriteToolbarTools.includes(tool) ? styles.favoriteActive : ""} aria-label={`${favoriteToolbarTools.includes(tool) ? "Unpin" : "Pin"} ${TOOLBAR_TOOL_LABELS[tool as ToolbarToolId] ?? tool}`} onClick={() => setFavoriteToolbarTools((current) => current.includes(tool) ? current.filter((item) => item !== tool) : [...current, tool])}>★</button></div>)}<div className={styles.densityToggle}><span>Density</span><button type="button" className={density === "compact" ? styles.selectedResult : ""} onClick={() => setDensity("compact")}>Compact</button><button type="button" className={density === "comfortable" ? styles.selectedResult : ""} onClick={() => setDensity("comfortable")}>Comfortable</button><button type="button" className={styles.secondaryButton} onClick={() => { setToolbarOrder([...DEFAULT_TOOLBAR_ORDER]); setHiddenToolbarTools([]); setFavoriteToolbarTools(["indicators", "replay"]); setDensity("comfortable"); }}>Reset defaults</button></div><div className={styles.presetButtons}><button type="button" className={styles.secondaryButton} onClick={requestToolbarPreset}>Save toolbar preset</button>{Object.keys(toolbarPresets).map((name) => <button type="button" key={name} className={styles.presetButton} aria-label={`Apply toolbar preset ${name}`} onClick={() => applyToolbarPreset(name)}>{name}</button>)}</div></div> : null}
       </header>
 
       {commandPaletteOpen ? <div className={styles.commandPaletteBackdrop} role="presentation" onMouseDown={() => setCommandPaletteOpen(false)}><div className={styles.commandPalette} role="dialog" aria-modal="true" aria-label="Command palette" onMouseDown={(event) => event.stopPropagation()}><div className={styles.commandPaletteHeading}><strong>Command palette</strong><span>Ctrl/Cmd+K · ↑↓ · Enter · Esc</span></div><label className={styles.searchField}><span>⌕</span><input autoFocus aria-label="Search commands" placeholder="Search symbols, tools, layouts, settings…" value={commandQuery} onChange={(event) => { setCommandQuery(event.target.value); setCommandIndex(0); }} /></label><div className={styles.commandResults}>{paletteCommands.length === 0 ? <div className={styles.emptyState}>No matching command.</div> : paletteCommands.slice(0, 24).map((command, index) => <button type="button" key={command.id} className={index === commandIndex ? styles.commandSelected : ""} onMouseEnter={() => setCommandIndex(index)} onClick={() => executePaletteCommand(command)}><span>{command.label}</span><small>{command.detail}</small></button>)}</div></div></div> : null}
+
+      {terminalDialog ? <div className={styles.terminalDialogBackdrop} role="presentation" onMouseDown={closeTerminalDialog}><div ref={terminalDialogRef} className={styles.terminalDialog} role="dialog" aria-modal="true" aria-labelledby="terminal-dialog-title" aria-describedby="terminal-dialog-description" onMouseDown={(event) => event.stopPropagation()}><h2 id="terminal-dialog-title">{terminalDialog.title}</h2><p id="terminal-dialog-description">{terminalDialog.description}</p>{terminalDialog.mode === "text" ? <label className={styles.formLabel}>{terminalDialog.label}<input ref={(element) => { terminalDialogInputRef.current = element; }} aria-label={terminalDialog.label} aria-invalid={terminalDialog.error !== null} value={terminalDialog.value} onChange={(event) => setTerminalDialog((current) => current === null ? current : { ...current, value: event.target.value, error: null })} onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); submitTerminalDialog(); } }} /></label> : <div className={styles.confirmationNote}>This action changes saved local state.</div>}{terminalDialog.error ? <div className={styles.dialogError} role="alert">{terminalDialog.error}</div> : null}<div className={styles.dialogActions}><button type="button" className={styles.secondaryButton} onClick={closeTerminalDialog}>Cancel</button><button ref={terminalDialog.mode === "confirm" ? (element) => { terminalDialogInputRef.current = element; } : undefined} type="button" className={terminalDialog.mode === "confirm" ? styles.dangerButton : styles.primaryButton} onClick={submitTerminalDialog}>{terminalDialog.mode === "confirm" ? "Confirm" : "Save"}</button></div></div></div> : null}
 
       <div className={styles.workspace}>
         <aside className={styles.drawingToolbar} aria-label="Drawing toolbar">
@@ -1182,7 +1366,7 @@ export default function TerminalClient() {
           <button type="button" className={styles.toolButton} aria-label="Delete selected drawing" title="Delete selected drawing" onClick={removeSelectedDrawing}><span>⌫</span></button>
           <span className={styles.toolStatus} title={selectedDrawing === null ? "No selected drawing" : selectedDrawing}>{selectedDrawing === null ? "·" : "●"}</span>
           {drawingFavoritesOpen ? <div className={styles.drawingFavoritesPopover} role="dialog" aria-label="Favorite drawing tools"><strong>Favorite tools</strong><small>Favorites appear first on the rail.</small>{DRAWING_TOOLS.filter((tool) => tool.id !== "cursor").map((tool) => <label key={tool.id}><input type="checkbox" checked={favoriteDrawingTools.includes(tool.id)} onChange={() => setFavoriteDrawingTools((current) => current.includes(tool.id) ? current.filter((id) => id !== tool.id) : [...current, tool.id])} />{tool.label}</label>)}</div> : null}
-          {drawingPropertiesOpen ? <div className={styles.drawingPropertiesPopover} role="dialog" aria-label="Drawing properties"><strong>Drawing properties</strong>{selectedDrawingSnapshot === null ? <div className={styles.emptyState}>Select a drawing to edit it.</div> : <><small>{selectedDrawingSnapshot.type} · {selectedDrawingSnapshot.id}</small><label className={styles.formLabel}>Color<input aria-label="Drawing color" type="color" value={selectedDrawingSnapshot.style.color ?? "#5b8cff"} onChange={(event) => applySelectedDrawingStyle({ color: event.target.value })} /></label><label className={styles.formLabel}>Line width<input aria-label="Drawing line width" type="range" min="1" max="6" step="1" value={selectedDrawingSnapshot.style.lineWidth ?? 2} onChange={(event) => applySelectedDrawingStyle({ lineWidth: Number(event.target.value) })} /></label><label className={styles.checkRow}><input type="checkbox" checked={selectedDrawingSnapshot.style.visible !== false} onChange={(event) => applySelectedDrawingStyle({ visible: event.target.checked })} /> Visible</label><label className={styles.checkRow}><input type="checkbox" checked={selectedDrawingSnapshot.style.locked === true} onChange={(event) => applySelectedDrawingStyle({ locked: event.target.checked })} /> Locked</label><div className={styles.presetButtons}>{Object.entries(drawingStylePresets).map(([name, style]) => <button type="button" key={name} className={styles.presetButton} onClick={() => applySelectedDrawingStyle(style)}>{name}</button>)}<button type="button" className={styles.presetButton} onClick={() => saveDrawingStylePreset(window.prompt("Preset name", "my-style") ?? "")}>Save style</button></div></>}</div> : null}
+          {drawingPropertiesOpen ? <div className={styles.drawingPropertiesPopover} role="dialog" aria-label="Drawing properties"><strong>Drawing properties</strong>{selectedDrawingSnapshot === null ? <div className={styles.emptyState}>Select a drawing to edit it.</div> : <><small>{selectedDrawingSnapshot.type} · {selectedDrawingSnapshot.id}</small><label className={styles.formLabel}>Color<input aria-label="Drawing color" type="color" value={selectedDrawingSnapshot.style.color ?? "#5b8cff"} onChange={(event) => applySelectedDrawingStyle({ color: event.target.value })} /></label><label className={styles.formLabel}>Line width<input aria-label="Drawing line width" type="range" min="1" max="6" step="1" value={selectedDrawingSnapshot.style.lineWidth ?? 2} onChange={(event) => applySelectedDrawingStyle({ lineWidth: Number(event.target.value) })} /></label><label className={styles.checkRow}><input type="checkbox" checked={selectedDrawingSnapshot.style.visible !== false} onChange={(event) => applySelectedDrawingStyle({ visible: event.target.checked })} /> Visible</label><label className={styles.checkRow}><input type="checkbox" checked={selectedDrawingSnapshot.style.locked === true} onChange={(event) => applySelectedDrawingStyle({ locked: event.target.checked })} /> Locked</label><div className={styles.presetButtons}>{Object.entries(drawingStylePresets).map(([name, style]) => <button type="button" key={name} className={styles.presetButton} onClick={() => applySelectedDrawingStyle(style)}>{name}</button>)}<button type="button" className={styles.presetButton} onClick={requestDrawingStylePreset}>Save style</button></div></>}</div> : null}
         </aside>
 
         <section className={styles.chartWorkspace} aria-label="OpenKline terminal chart workspace" data-terminal-chart>

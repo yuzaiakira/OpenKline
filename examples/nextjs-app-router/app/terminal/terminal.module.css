@@ -338,6 +338,16 @@
 .commandSelected { background: var(--terminal-accent-soft) !important; }
 .commandResults button small { color: var(--terminal-muted); font-size: 9px; white-space: nowrap; }
 
+.terminalDialogBackdrop { position: fixed; inset: 0; z-index: 120; display: grid; place-items: start center; padding: 15vh 12px 24px; background: rgba(4, 7, 12, .62); backdrop-filter: blur(2px); }
+.terminalDialog { display: grid; gap: 10px; width: min(390px, calc(100vw - 24px)); padding: 16px; border: 1px solid var(--terminal-border); border-radius: 10px; background: var(--terminal-surface); box-shadow: 0 24px 70px rgba(0, 0, 0, .5); }
+.terminalDialog h2 { margin: 0; font-size: 14px; }
+.terminalDialog p { margin: 0; color: var(--terminal-muted); font-size: 10px; line-height: 1.5; }
+.terminalDialog input { margin-top: 1px; }
+.confirmationNote { padding: 9px; border: 1px solid var(--terminal-border-soft); border-radius: 5px; background: var(--terminal-bg); color: var(--terminal-muted); font-size: 10px; }
+.dialogError { padding: 7px 8px; border: 1px solid color-mix(in srgb, var(--terminal-down) 50%, transparent); border-radius: 4px; background: color-mix(in srgb, var(--terminal-down) 12%, transparent); color: var(--terminal-down); font-size: 10px; }
+.dialogActions { display: flex; justify-content: flex-end; gap: 7px; padding-top: 3px; }
+.dangerButton { padding: 7px 10px; border: 1px solid var(--terminal-down); border-radius: 4px; background: var(--terminal-down); color: #fff; font-size: 10px; font-weight: 700; }
+
 .bottomDock { min-height: 34px; border-top: 1px solid var(--terminal-border); background: var(--terminal-surface); }
 .dockBar { display: flex; align-items: center; justify-content: space-between; min-height: 33px; padding: 0 11px; }
 .dockTabs { display: flex; align-items: stretch; gap: 2px; overflow: auto hidden; scrollbar-width: none; }

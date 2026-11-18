@@ -140,23 +140,23 @@ export class CanvasRenderer {
       for (const item of series) {
         if (item.style.visible === false) continue;
         if (item.type === "candlestick") {
-          this.drawCandles(context, item.data.filter(isCandle), timeScale, scale, pane, theme, item.style);
+          this.drawCandles(context, asCandles(item.data), timeScale, scale, pane, theme, item.style);
         } else if (item.type === "ohlc") {
-          this.drawOhlc(context, item.data.filter(isCandle), timeScale, scale, pane, theme, item.style);
+          this.drawOhlc(context, asCandles(item.data), timeScale, scale, pane, theme, item.style);
         } else if (item.type === "hollow-candlestick") {
-          this.drawHollowCandles(context, item.data.filter(isCandle), timeScale, scale, pane, theme, item.style);
+          this.drawHollowCandles(context, asCandles(item.data), timeScale, scale, pane, theme, item.style);
         } else if (item.type === "heikin-ashi") {
           // Heikin-Ashi opens are derived from prior bars; keep its exact
           // presentation rather than inventing an aggregate candle formula.
-          this.drawCandles(context, item.data.filter(isCandle), timeScale, scale, pane, theme, item.style, false);
+          this.drawCandles(context, asCandles(item.data), timeScale, scale, pane, theme, item.style, false);
         } else if (item.type === "line") {
-          this.drawLine(context, item.data.filter(isPoint), timeScale, scale, pane, item.style.color ?? theme.upCandle, item.style.lineWidth ?? 2);
+          this.drawLine(context, asPoints(item.data), timeScale, scale, pane, item.style.color ?? theme.upCandle, item.style.lineWidth ?? 2);
         } else if (item.type === "area") {
-          this.drawArea(context, item.data.filter(isPoint), timeScale, scale, pane, item.style.color ?? theme.upCandle, item.style.fillColor, item.style.lineWidth ?? 2);
+          this.drawArea(context, asPoints(item.data), timeScale, scale, pane, item.style.color ?? theme.upCandle, item.style.fillColor, item.style.lineWidth ?? 2);
         } else if (item.type === "baseline") {
-          this.drawBaseline(context, item.data.filter(isPoint), timeScale, scale, pane, theme, item.style);
+          this.drawBaseline(context, asPoints(item.data), timeScale, scale, pane, theme, item.style);
         } else if (item.type === "volume" || item.type === "histogram") {
-          this.drawHistogram(context, item.data.filter(isPoint), timeScale, scale, pane, theme, item.style);
+          this.drawHistogram(context, asPoints(item.data), timeScale, scale, pane, theme, item.style);
         }
       }
       context.restore();
@@ -754,6 +754,15 @@ function isCandle(point: SeriesPoint): point is Candle {
 
 function isPoint(point: SeriesPoint): point is Exclude<SeriesPoint, Candle> {
   return !isCandle(point);
+}
+
+/** Series snapshots are type-tagged by ChartModel; avoid re-filtering large data arrays on every frame. */
+function asCandles(points: readonly SeriesPoint[]): readonly Candle[] {
+  return points as readonly Candle[];
+}
+
+function asPoints(points: readonly SeriesPoint[]): readonly Exclude<SeriesPoint, Candle>[] {
+  return points as readonly Exclude<SeriesPoint, Candle>[];
 }
 
 function nearestTime(times: readonly number[], target: number): number | null {

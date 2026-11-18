@@ -111,6 +111,7 @@
     "benchmark:order-flow:browser": "npm run build && node scripts/order-flow-browser-benchmark.mjs",
     "benchmark:realtime-cvd": "npm run build && node scripts/realtime-cvd-browser-benchmark.mjs",
     "benchmark:dense-ohlcv": "npm run build && node scripts/dense-ohlcv-browser-benchmark.mjs",
+    "benchmark:high-scale": "npm run build && node scripts/high-scale-stress-benchmark.mjs",
     "benchmark:cvd-cache": "npm run build && node scripts/cvd-cache-invalidation-benchmark.mjs",
     "benchmark:session-analytics": "npm run build && node --expose-gc scripts/session-analytics-browser-benchmark.mjs",
     "stress:ci": "node scripts/with-repo-build-lock.mjs npm run stress:ci:unlocked",

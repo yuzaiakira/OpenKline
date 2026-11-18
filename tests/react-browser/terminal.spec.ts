@@ -125,6 +125,11 @@ test.describe("OpenKline terminal", () => {
     const customizer = page.getByRole("dialog", { name: "Customize toolbar" });
     await expect(customizer).toBeVisible();
     await customizer.getByRole("button", { name: "Shown", exact: true }).nth(1).click();
+    await customizer.getByRole("button", { name: "Save toolbar preset" }).click();
+    const toolbarPresetDialog = page.getByRole("dialog", { name: "Save toolbar preset" });
+    await toolbarPresetDialog.getByLabel("Preset name").fill("Scalper toolbar");
+    await toolbarPresetDialog.getByRole("button", { name: "Save" }).click();
+    await expect(customizer.getByRole("button", { name: "Apply toolbar preset Scalper toolbar" })).toBeVisible();
     await page.getByRole("button", { name: "Customize toolbar" }).click();
     await expect(page.getByRole("button", { name: "Toggle volume" })).toHaveCount(0);
 
@@ -138,9 +143,32 @@ test.describe("OpenKline terminal", () => {
 
     const workspaceDialog = page.getByRole("dialog", { name: "Workspace manager" });
     await page.getByRole("button", { name: "Open workspaces" }).click();
-    page.once("dialog", (dialog) => void dialog.accept("Scalper desk"));
     await workspaceDialog.getByRole("button", { name: /Create workspace/ }).click();
+    const createDialog = page.getByRole("dialog", { name: "Create workspace" });
+    await expect(createDialog).toBeVisible();
+    await expect(createDialog.getByLabel("Workspace name")).toBeFocused();
+    await createDialog.getByLabel("Workspace name").fill("");
+    await createDialog.getByRole("button", { name: "Save" }).click();
+    await expect(createDialog.getByRole("alert")).toHaveText("Workspace name is required.");
+    await page.keyboard.press("Escape");
+    await expect(createDialog).toBeHidden();
+    await expect(workspaceDialog.getByRole("button", { name: /Create workspace/ })).toBeFocused();
+    await workspaceDialog.getByRole("button", { name: /Create workspace/ }).click();
+    await createDialog.getByLabel("Workspace name").fill("Scalper desk");
+    await createDialog.getByRole("button", { name: "Save" }).click();
     await expect(page.getByText("Scalper desk")).toBeVisible();
+    await page.getByRole("button", { name: "Open workspaces" }).click();
+    await workspaceDialog.getByRole("button", { name: /Rename Scalper desk/ }).click();
+    const renameDialog = page.getByRole("dialog", { name: "Rename workspace" });
+    await renameDialog.getByLabel("Workspace name").fill("Scalper desk renamed");
+    await renameDialog.getByRole("button", { name: "Save" }).click();
+    await expect(workspaceDialog.getByRole("button").filter({ hasText: "Scalper desk renamed" }).first()).toBeVisible();
+    await workspaceDialog.getByRole("button", { name: /Delete Scalper desk renamed/ }).click();
+    const deleteDialog = page.getByRole("dialog", { name: /Delete workspace/ });
+    await expect(deleteDialog).toBeVisible();
+    await deleteDialog.getByRole("button", { name: "Cancel" }).click();
+    await expect(workspaceDialog.getByRole("button").filter({ hasText: "Scalper desk renamed" }).first()).toBeVisible();
+    await page.getByRole("button", { name: "Open workspaces" }).click();
     await page.getByRole("button", { name: "Resize watchlist sidebar" }).dblclick();
     await page.getByRole("tab", { name: "Analytics" }).click();
     await page.getByRole("button", { name: "Resize bottom dock" }).dblclick();
