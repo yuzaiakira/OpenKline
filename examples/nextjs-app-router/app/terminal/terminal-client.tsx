@@ -168,6 +168,74 @@ function indicatorDefinition(indicator: string) {
   return INDICATORS.find((item) => item.id === indicator);
 }
 
+interface StressInstrument {
+  readonly symbol: string;
+  readonly name: string;
+  readonly price: number;
+  readonly percent: number;
+}
+
+function buildStressCatalog(size: number): StressInstrument[] {
+  return Array.from({ length: size }, (_, index) => ({
+    symbol: `SYN${String(index).padStart(5, "0")}`,
+    name: `Synthetic instrument ${index}`,
+    price: 100 + (index % 500) / 10,
+    percent: ((index % 37) - 18) / 10,
+  }));
+}
+
+function TerminalStressWatchlist({ records, query, onSelect }: { readonly records: readonly StressInstrument[]; readonly query: string; readonly onSelect: (symbol: string) => void }): ReactNode {
+  const [scrollTop, setScrollTop] = useState(0);
+  const [activeIndex, setActiveIndex] = useState(0);
+  const [quoteTick, setQuoteTick] = useState(0);
+  const viewportRef = useRef<HTMLDivElement | null>(null);
+  const rowHeight = 48;
+  const filtered = useMemo(() => {
+    const normalized = query.trim().toLowerCase();
+    return normalized === ""
+      ? records
+      : records.filter((record) => `${record.symbol} ${record.name}`.toLowerCase().includes(normalized));
+  }, [query, records]);
+  useEffect(() => {
+    setActiveIndex(0);
+    setScrollTop(0);
+    viewportRef.current?.scrollTo({ top: 0 });
+  }, [query, records]);
+  useEffect(() => {
+    const timer = window.setInterval(() => setQuoteTick((value) => value + 1), 1_000);
+    return () => window.clearInterval(timer);
+  }, []);
+  const start = Math.max(0, Math.floor(scrollTop / rowHeight) - 6);
+  const end = Math.min(filtered.length, start + 30);
+  const visible = filtered.slice(start, end);
+  const focusIndex = (nextIndex: number): void => {
+    const next = Math.max(0, Math.min(filtered.length - 1, nextIndex));
+    setActiveIndex(next);
+    const nextTop = next * rowHeight;
+    const viewport = viewportRef.current;
+    if (viewport !== null) viewport.scrollTo({ top: nextTop, behavior: "auto" });
+    window.requestAnimationFrame(() => viewportRef.current?.querySelector<HTMLButtonElement>(`[data-stress-index="${next}"]`)?.focus());
+  };
+  return <div ref={viewportRef} className={styles.watchlistRows} data-terminal-stress-watchlist data-stress-count={records.length} data-stress-quote-tick={quoteTick} style={{ maxHeight: "min(55vh, 560px)", overflowY: "auto" }} onScroll={(event) => setScrollTop(event.currentTarget.scrollTop)}>
+    {filtered.length === 0 ? <div className={styles.emptyState}>No synthetic symbols match this search.</div> : <div style={{ position: "relative", height: `${filtered.length * rowHeight}px` }}>
+      {visible.map((record, offset) => {
+        const index = start + offset;
+        const last = record.price + Math.sin((quoteTick + index) / 7) * 0.04;
+        const percent = record.percent + Math.sin((quoteTick + index) / 11) * 0.01;
+        const positive = percent >= 0;
+        return <div className={styles.watchlistRowWrap} key={record.symbol} style={{ position: "absolute", insetInline: 0, top: index * rowHeight, height: rowHeight }}>
+          <button type="button" data-stress-index={index} data-stress-symbol={record.symbol} aria-selected={activeIndex === index} className={`${styles.watchlistRow} ${activeIndex === index ? styles.watchlistSelected : ""}`} onClick={() => { setActiveIndex(index); onSelect(record.symbol); }} onKeyDown={(event) => { if (event.key === "ArrowDown") { event.preventDefault(); focusIndex(index + 1); } else if (event.key === "ArrowUp") { event.preventDefault(); focusIndex(index - 1); } else if (event.key === "Enter" || event.key === " ") { event.preventDefault(); onSelect(record.symbol); } }}>
+            <span className={styles.watchSymbol}><strong>{record.symbol}</strong><small>{record.name}</small></span>
+            <span className={styles.watchLast}>{last.toFixed(2)}</span>
+            <span className={positive ? styles.upText : styles.downText}>{positive ? "+" : ""}{percent.toFixed(2)}%</span>
+          </button>
+          <span aria-hidden="true" />
+        </div>;
+      })}
+    </div>}
+  </div>;
+}
+
 export default function TerminalClient() {
   const rootRef = useRef<HTMLDivElement>(null);
   const chartRef = useRef<Chart | null>(null);
@@ -236,6 +304,8 @@ export default function TerminalClient() {
   const [selectedDrawingSnapshot, setSelectedDrawingSnapshot] = useState<DrawingSnapshot | null>(null);
   const [resizeMode, setResizeMode] = useState<"sidebar" | "dock" | null>(null);
   const [terminalDialog, setTerminalDialog] = useState<TerminalDialogState | null>(null);
+  const [stressCatalogSize, setStressCatalogSize] = useState(0);
+  const [stressSelectedSymbol, setStressSelectedSymbol] = useState<string | null>(null);
   const resizeStartRef = useRef<{ pointer: number; value: number } | null>(null);
   const indicatorRefsRef = useRef(new Map<string, { setParameters(parameters: Record<string, unknown>): void }>());
   const preferencesRef = useRef<TerminalPreferencesDocument | null>(null);
@@ -255,6 +325,11 @@ export default function TerminalClient() {
   }, []);
 
   useEffect(() => {
+    const requested = Number(new URLSearchParams(window.location.search).get("stressSymbols") ?? 0);
+    if (requested === 500 || requested === 1_000 || requested === 2_000) setStressCatalogSize(requested);
+  }, []);
+
+  useEffect(() => {
     if (terminalDialog !== null) {
       const frame = window.requestAnimationFrame(() => terminalDialogInputRef.current?.focus());
       return () => window.cancelAnimationFrame(frame);
@@ -271,6 +346,8 @@ export default function TerminalClient() {
   const info = symbolInfo(symbol);
   const quote = quoteFor(symbol);
   const candles = useMemo(() => buildCandles(symbol, timeframe), [symbol, timeframe]);
+  const stressCatalog = useMemo(() => buildStressCatalog(stressCatalogSize), [stressCatalogSize]);
+  const stressMode = stressCatalogSize > 0;
   const latestCandle = candles.at(-1);
   const previousCandle = candles.at(-2);
   const displayLast = latestCandle?.close ?? quote.last;
@@ -1387,10 +1464,11 @@ export default function TerminalClient() {
             <button type="button" className={styles.sidebarClose} aria-label="Hide sidebar" title="Hide sidebar" onClick={() => setSidebarOpen(false)}>×</button>
           </div>
           {sidebarTab === "watchlist" ? <div className={styles.sidebarContent}>
-            <div className={styles.sidebarTitle}><div><h2>Watchlist</h2><p>Favorites · simulated quotes</p></div><button type="button" className={styles.smallIconButton} aria-label="Add watchlist symbol" title="Add symbol" onClick={() => { setWatchlistAddMode(true); setMenu("symbol"); }}>＋</button></div>
+            <div className={styles.sidebarTitle}><div><h2>Watchlist</h2><p>{stressMode ? `Benchmark catalog · ${stressCatalogSize.toLocaleString()} deterministic symbols` : "Favorites · simulated quotes"}</p></div><button type="button" className={styles.smallIconButton} aria-label="Add watchlist symbol" title="Add symbol" onClick={() => { setWatchlistAddMode(true); setMenu("symbol"); }}>＋</button></div>
             <label className={styles.searchField}><span>⌕</span><input aria-label="Search watchlist" placeholder="Search watchlist" value={watchlistQuery} onChange={(event) => setWatchlistQuery(event.target.value)} /></label>
             <div className={styles.watchlistHead}><span>Symbol</span><span>Last</span><span>24h</span></div>
-            <div className={styles.watchlistRows}>{watchlistRows.length === 0 ? <div className={styles.emptyState}>No saved symbols match this search.</div> : watchlistRows.map(({ item, itemLast, itemPercent, positive }) => <div className={styles.watchlistRowWrap} key={item.symbol}><button type="button" className={`${styles.watchlistRow} ${item.symbol === symbol ? styles.watchlistSelected : ""}`} onClick={() => { selectSymbol(item.symbol); setNotice(`${item.symbol} selected from watchlist`); }}><span className={styles.watchSymbol}><strong>{item.symbol}</strong><small>{item.name}</small></span><span className={styles.watchLast}>{formatPrice(itemLast, item.symbol)}</span><span className={positive ? styles.upText : styles.downText}>{positive ? "+" : ""}{itemPercent.toFixed(2)}%</span></button><button type="button" className={styles.watchlistRemove} aria-label={`Remove ${item.symbol} from watchlist`} title={`Remove ${item.symbol}`} onClick={(event) => { event.stopPropagation(); setWatchlist((current) => current.filter((entry) => entry !== item.symbol)); setNotice(`${item.symbol} removed from watchlist`); }}>×</button></div>)}</div>
+            {stressMode ? <TerminalStressWatchlist records={stressCatalog} query={watchlistQuery} onSelect={(selected) => { setStressSelectedSymbol(selected); setNotice(`${selected} selected from benchmark watchlist`); }} /> : <div className={styles.watchlistRows}>{watchlistRows.length === 0 ? <div className={styles.emptyState}>No saved symbols match this search.</div> : watchlistRows.map(({ item, itemLast, itemPercent, positive }) => <div className={styles.watchlistRowWrap} key={item.symbol}><button type="button" className={`${styles.watchlistRow} ${item.symbol === symbol ? styles.watchlistSelected : ""}`} onClick={() => { selectSymbol(item.symbol); setNotice(`${item.symbol} selected from watchlist`); }}><span className={styles.watchSymbol}><strong>{item.symbol}</strong><small>{item.name}</small></span><span className={styles.watchLast}>{formatPrice(itemLast, item.symbol)}</span><span className={positive ? styles.upText : styles.downText}>{positive ? "+" : ""}{itemPercent.toFixed(2)}%</span></button><button type="button" className={styles.watchlistRemove} aria-label={`Remove ${item.symbol} from watchlist`} title={`Remove ${item.symbol}`} onClick={(event) => { event.stopPropagation(); setWatchlist((current) => current.filter((entry) => entry !== item.symbol)); setNotice(`${item.symbol} removed from watchlist`); }}>×</button></div>)}</div>}
+            {stressSelectedSymbol !== null ? <span className={styles.visuallyHidden} aria-live="polite">Benchmark symbol {stressSelectedSymbol} selected</span> : null}
             <p className={styles.disclaimer}>Prices and changes are deterministic sample data for the OpenKline example. They are not live exchange data.</p>
           </div> : null}
           {sidebarTab === "details" ? <div className={styles.sidebarContent}><div className={styles.sidebarTitle}><div><h2>{symbol}</h2><p>{info.name}</p></div><span className={styles.marketOpen}>DEMO</span></div><div className={styles.detailPrice}><strong>{formatPrice(displayLast, symbol)}</strong><span className={displayChange >= 0 ? styles.upText : styles.downText}>{displayChange >= 0 ? "+" : ""}{displayChange.toFixed(2)} · {displayPercent.toFixed(2)}%</span></div><dl className={styles.detailGrid}><dt>Exchange</dt><dd>{info.exchange}</dd><dt>Asset class</dt><dd>{info.category}</dd><dt>Interval</dt><dd>{timeframe}</dd><dt>Data source</dt><dd>Local deterministic fixture</dd><dt>Volume</dt><dd>{Math.round(latestCandle?.volume ?? 0).toLocaleString()}</dd><dt>Chart engine</dt><dd>OpenKline Canvas</dd></dl><div className={styles.infoCard}><strong>Terminal controls</strong><p>Use wheel zoom, pointer pan, crosshair, and the left drawing tools directly on the chart.</p></div></div> : null}

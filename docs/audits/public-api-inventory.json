@@ -766,7 +766,7 @@
       "name": "CandleStore",
       "kind": "runtime",
       "module": "./core/candle-store.js",
-      "signatureHash": "0aa122bb2c6a5c2da6802ad84a385cd93d85b92587887a272f4cd8a9bcba6ca2"
+      "signatureHash": "c411f8fb7f71d00cd06b52f48560ca416eced884daaf2f59e1b93c833c708e8b"
     },
     {
       "package": "openkline",
@@ -892,7 +892,7 @@
       "name": "ChartModel",
       "kind": "runtime",
       "module": "./core/chart-model.js",
-      "signatureHash": "b92ed320d5b18e2440b7372b0a79790235c71dff6e72a1848d3fe51284caa0b1"
+      "signatureHash": "fe4fa44a68ce2bc3e09a74586a612fabc7afee6c5563a13f55c3d549b8930cff"
     },
     {
       "package": "openkline",
@@ -4714,7 +4714,7 @@
       "name": "PointStore",
       "kind": "runtime",
       "module": "./core/point-store.js",
-      "signatureHash": "86acf36a31531fca77be43982f0e1400c0160dabb311e50b6dae54c4fdd64146"
+      "signatureHash": "32e0d00bf9a03c06266ed245c81d9f5a8a27b4855f7e3af4d605294c8e3ada53"
     },
     {
       "package": "openkline",
@@ -6177,7 +6177,7 @@
       "name": "SeriesCollection",
       "kind": "runtime",
       "module": "./core/series-store.js",
-      "signatureHash": "65adb6dd581899e56d7d0e818e51b5eade00815d6bbf6515ff7b6b075d7aa21c"
+      "signatureHash": "dac3680b9b7029287e01e82ec43660cf122f6ea0a4438e4eed02d150b76a9229"
     },
     {
       "package": "openkline",
@@ -7656,7 +7656,7 @@
       "name": "CandleStore",
       "kind": "runtime",
       "module": "./core/candle-store.js",
-      "signatureHash": "0aa122bb2c6a5c2da6802ad84a385cd93d85b92587887a272f4cd8a9bcba6ca2"
+      "signatureHash": "c411f8fb7f71d00cd06b52f48560ca416eced884daaf2f59e1b93c833c708e8b"
     },
     {
       "package": "openkline",
@@ -7712,7 +7712,7 @@
       "name": "ChartModel",
       "kind": "runtime",
       "module": "./core/chart-model.js",
-      "signatureHash": "b92ed320d5b18e2440b7372b0a79790235c71dff6e72a1848d3fe51284caa0b1"
+      "signatureHash": "fe4fa44a68ce2bc3e09a74586a612fabc7afee6c5563a13f55c3d549b8930cff"
     },
     {
       "package": "openkline",
@@ -8972,7 +8972,7 @@
       "name": "PointStore",
       "kind": "runtime",
       "module": "./core/point-store.js",
-      "signatureHash": "86acf36a31531fca77be43982f0e1400c0160dabb311e50b6dae54c4fdd64146"
+      "signatureHash": "32e0d00bf9a03c06266ed245c81d9f5a8a27b4855f7e3af4d605294c8e3ada53"
     },
     {
       "package": "openkline",
@@ -9378,7 +9378,7 @@
       "name": "SeriesCollection",
       "kind": "runtime",
       "module": "./core/series-store.js",
-      "signatureHash": "65adb6dd581899e56d7d0e818e51b5eade00815d6bbf6515ff7b6b075d7aa21c"
+      "signatureHash": "dac3680b9b7029287e01e82ec43660cf122f6ea0a4438e4eed02d150b76a9229"
     },
     {
       "package": "openkline",
@@ -14785,5 +14785,5 @@
     "Signature hashes are compared for actual exported declarations; formatting-only source changes are not a compatibility failure.",
     "Additive exports are reported separately from removals and signature changes."
   ],
-  "generatedFrom": "9398c8091907335803a4b5f50a72e830fb674ddb"
+  "generatedFrom": "9841fd49a9a1ad544a54b9c5db0f45ece162e7c7"
 }

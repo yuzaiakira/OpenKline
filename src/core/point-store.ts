@@ -37,10 +37,12 @@ export function validatePoints(points: readonly TimeValuePoint[]): void {
 
 export class PointStore<T extends TimeValuePoint = TimeValuePoint> {
   private points: T[] = [];
+  private times: number[] = [];
 
   public setData(points: readonly T[]): void {
     validatePoints(points);
     this.points = points.map((point) => ({ ...point }));
+    this.times = this.points.map((point) => point.time);
   }
 
   public update(point: T): void {
@@ -48,6 +50,7 @@ export class PointStore<T extends TimeValuePoint = TimeValuePoint> {
     const latest = this.points[this.points.length - 1];
     if (latest !== undefined && point.time > latest.time) {
       this.points.push({ ...point });
+      this.times.push(point.time);
       return;
     }
     const index = this.findInsertionIndex(point.time);
@@ -57,6 +60,7 @@ export class PointStore<T extends TimeValuePoint = TimeValuePoint> {
       return;
     }
     this.points.splice(index, 0, { ...point });
+    this.times.splice(index, 0, point.time);
   }
 
   public get length(): number {
@@ -75,8 +79,18 @@ export class PointStore<T extends TimeValuePoint = TimeValuePoint> {
     return this.points.slice(this.findInsertionIndex(from), this.findInsertionIndex(to)).map((point) => ({ ...point }));
   }
 
+  /** Return a renderer-only shallow view without cloning every point object. */
+  public getRangeByTimeView(from: number, to: number): T[] {
+    return this.points.slice(this.findInsertionIndex(from), this.findInsertionIndex(to));
+  }
+
   public getTimes(): number[] {
-    return this.points.map((point) => point.time);
+    return [...this.times];
+  }
+
+  /** Internal read-only time view used to build the shared axis without a map allocation. */
+  public getTimesView(): readonly number[] {
+    return this.times;
   }
 
   private findInsertionIndex(time: number): number {

@@ -84,6 +84,17 @@ export class SeriesCollection {
     this.invalidateTimes();
   }
 
+  /** Adopt a chart-owned validated snapshot for the primary render source. */
+  public adoptData(id: string, data: SeriesData): void {
+    const series = this.require(id);
+    if (isCandleSeriesType(series.type)) {
+      (series.store as CandleStore).adoptData(data as Candle[]);
+    } else {
+      (series.store as PointStore).setData(data as readonly TimeValuePoint[]);
+    }
+    this.invalidateTimes();
+  }
+
   public update(id: string, point: SeriesPoint): void {
     const series = this.require(id);
     const cachedTimes = this.timesCache;
@@ -99,13 +110,13 @@ export class SeriesCollection {
       }
       (series.store as PointStore).update(point);
     }
-    if (cachedTimes === null || cachedSet === null) {
+    if (cachedTimes === null) {
       this.invalidateTimes();
-    } else if (cachedSet.has(point.time)) {
+    } else if ((cachedSet?.has(point.time) ?? this.hasSortedTime(cachedTimes, point.time))) {
       // Replacing an existing timestamp does not change the shared time axis.
     } else if (point.time > (cachedTimes[cachedTimes.length - 1] ?? Number.NEGATIVE_INFINITY)) {
       cachedTimes.push(point.time);
-      cachedSet.add(point.time);
+      cachedSet?.add(point.time);
     } else {
       // Historical insertion may belong anywhere in the sorted union.
       this.invalidateTimes();
@@ -146,9 +157,15 @@ export class SeriesCollection {
     if (this.timesCache !== null) {
       return [...this.timesCache];
     }
+    const entries = [...this.series.values()];
+    if (entries.length === 1) {
+      this.timesCache = [...this.getTimesView(entries[0]!)];
+      this.timesSetCache = null;
+      return [...this.timesCache];
+    }
     const times = new Set<number>();
-    for (const series of this.series.values()) {
-      for (const time of this.getTimes(series)) {
+    for (const series of entries) {
+      for (const time of this.getTimesView(series)) {
         times.add(time);
       }
     }
@@ -170,7 +187,7 @@ export class SeriesCollection {
     return times.slice(from, end);
   }
 
-  public getVisible(fromTime: number, toTime: number, cutoffTime: number | null = null): SeriesSnapshot[] {
+  public getVisible(fromTime: number, toTime: number, cutoffTime: number | null = null, cloneData = true): SeriesSnapshot[] {
     return [...this.series.values()].map((series) => ({
       id: series.id,
       type: series.type,
@@ -178,7 +195,7 @@ export class SeriesCollection {
       ...(series.title === undefined ? {} : { title: series.title }),
       style: { ...series.style },
       ...(series.band === undefined ? {} : { band: { ...series.band } }),
-      data: this.getRangeByTime(series, fromTime, toTime, cutoffTime),
+      data: this.getRangeByTime(series, fromTime, toTime, cutoffTime, cloneData),
     }));
   }
 
@@ -202,18 +219,31 @@ export class SeriesCollection {
     };
   }
 
-  private getTimes(series: StoredSeries): number[] {
+  private getTimesView(series: StoredSeries): readonly number[] {
     return series.store instanceof CandleStore
-      ? series.store.getTimes()
-      : series.store.getTimes();
+      ? series.store.getTimesView()
+      : series.store.getTimesView();
   }
 
-  private getRangeByTime(series: StoredSeries, from: number, to: number, cutoffTime: number | null = null): SeriesPoint[] {
+  private hasSortedTime(values: readonly number[], target: number): boolean {
+    let low = 0;
+    let high = values.length - 1;
+    while (low <= high) {
+      const middle = Math.floor((low + high) / 2);
+      const value = values[middle];
+      if (value === target) return true;
+      if (value === undefined || value > target) high = middle - 1;
+      else low = middle + 1;
+    }
+    return false;
+  }
+
+  private getRangeByTime(series: StoredSeries, from: number, to: number, cutoffTime: number | null = null, cloneData = true): SeriesPoint[] {
     const effectiveTo = cutoffTime === null
       ? to
       : Math.min(to, cutoffTime === Number.MAX_SAFE_INTEGER ? Number.POSITIVE_INFINITY : cutoffTime + 1);
     if (series.store instanceof CandleStore) {
-      if (series.type !== "heikin-ashi") return series.store.getRangeByTime(from, effectiveTo);
+      if (series.type !== "heikin-ashi") return cloneData ? series.store.getRangeByTime(from, effectiveTo) : series.store.getRangeByTimeView(from, effectiveTo);
       // Heikin-Ashi open values depend on the preceding derived candle. Build
       // from the currently replay-visible raw store before slicing. This keeps
       // future raw bars from influencing a replay-visible HA projection.
@@ -222,7 +252,7 @@ export class SeriesCollection {
         : series.store.getRangeByTime(Number.NEGATIVE_INFINITY, effectiveTo);
       return toHeikinAshi(raw).filter((candle) => candle.time >= from && candle.time < effectiveTo);
     }
-    return series.store.getRangeByTime(from, effectiveTo);
+    return cloneData ? series.store.getRangeByTime(from, effectiveTo) : series.store.getRangeByTimeView(from, effectiveTo);
   }
 
   private getRawSnapshotData(series: StoredSeries, cutoffTime: number | null): SeriesPoint[] {

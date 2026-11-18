@@ -112,6 +112,8 @@
     "benchmark:realtime-cvd": "npm run build && node scripts/realtime-cvd-browser-benchmark.mjs",
     "benchmark:dense-ohlcv": "npm run build && node scripts/dense-ohlcv-browser-benchmark.mjs",
     "benchmark:high-scale": "npm run build && node scripts/high-scale-stress-benchmark.mjs",
+    "benchmark:terminal-production": "npm run build && npm --prefix examples/nextjs-app-router run build && node scripts/terminal-production-stress.mjs",
+    "profile:high-scale": "npm run build && node scripts/high-scale-cpu-profile.mjs",
     "benchmark:cvd-cache": "npm run build && node scripts/cvd-cache-invalidation-benchmark.mjs",
     "benchmark:session-analytics": "npm run build && node --expose-gc scripts/session-analytics-browser-benchmark.mjs",
     "stress:ci": "node scripts/with-repo-build-lock.mjs npm run stress:ci:unlocked",

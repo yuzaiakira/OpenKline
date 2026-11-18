@@ -50,10 +50,18 @@ export function validateCandles(candles: readonly Candle[]): void {
 
 export class CandleStore {
   private candles: Candle[] = [];
+  private times: number[] = [];
 
   public setData(candles: readonly Candle[]): void {
     validateCandles(candles);
     this.candles = candles.map((candle) => ({ ...candle }));
+    this.times = this.candles.map((candle) => candle.time);
+  }
+
+  /** Adopt an already validated, chart-owned snapshot without another full clone. */
+  public adoptData(candles: Candle[]): void {
+    this.candles = candles;
+    this.times = candles.map((candle) => candle.time);
   }
 
   public update(candle: Candle): void {
@@ -61,6 +69,7 @@ export class CandleStore {
     const latest = this.candles[this.candles.length - 1];
     if (latest !== undefined && candle.time > latest.time) {
       this.candles.push({ ...candle });
+      this.times.push(candle.time);
       return;
     }
     const index = this.findInsertionIndex(candle.time);
@@ -72,6 +81,7 @@ export class CandleStore {
     }
 
     this.candles.splice(index, 0, { ...candle });
+    this.times.splice(index, 0, candle.time);
   }
 
   public get length(): number {
@@ -96,8 +106,18 @@ export class CandleStore {
     return this.candles.slice(this.findInsertionIndex(from), this.findInsertionIndex(to)).map((candle) => ({ ...candle }));
   }
 
+  /** Return a renderer-only shallow view without cloning every candle object. */
+  public getRangeByTimeView(from: number, to: number): Candle[] {
+    return this.candles.slice(this.findInsertionIndex(from), this.findInsertionIndex(to));
+  }
+
   public getTimes(): number[] {
-    return this.candles.map((candle) => candle.time);
+    return [...this.times];
+  }
+
+  /** Internal read-only time view used to build the shared axis without a map allocation. */
+  public getTimesView(): readonly number[] {
+    return this.times;
   }
 
   private findInsertionIndex(time: number): number {

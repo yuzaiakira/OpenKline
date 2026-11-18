@@ -1,5 +1,6 @@
 import { ChartModel, type VisibleChartData } from "./core/chart-model.js";
 import { isCandleSeriesType } from "./core/candle-series.js";
+import { validateCandles } from "./core/candle-store.js";
 import { normalizePriceScaleOptions, normalizePriceScaleRange, TimeScale } from "./core/scales.js";
 import { CanvasRenderer, createPanePriceScale, getPaneBounds, getPaneScaleRange } from "./renderer/canvas-renderer.js";
 import { createDefaultIndicatorRegistry } from "./indicators/index.js";
@@ -331,6 +332,7 @@ export class Chart {
   private readonly model = new ChartModel();
   /** Canonical executable chart input; adjusted views never replace this copy. */
   private rawCandles: Candle[] = [];
+  private rawCandlesSharedWithModel = false;
   private corporateActionDataset: CorporateActionDataset | null = null;
   private corporateActionMode: NonNullable<CorporateActionDisplayOptions["mode"]> = "raw";
   private corporateActionContext: NonNullable<CorporateActionDisplayOptions["context"]> = "retrospective";
@@ -1238,6 +1240,7 @@ export class Chart {
     this.cvdPaneId = null;
     this.cvdPaneOwned = false;
     this.rawCandles = [];
+    this.rawCandlesSharedWithModel = false;
     this.corporateActionDataset = null;
     this.corporateActionWorkspaceReference = null;
     this.corporateActionMode = "raw";
@@ -2786,6 +2789,7 @@ export class Chart {
     this.orderFlowWorkspaceReference = null;
     this.model.destroy();
     this.rawCandles = [];
+    this.rawCandlesSharedWithModel = false;
     this.corporateActionDataset = null;
     this.corporateActionWorkspaceReference = null;
     this.baseFrame = null;
@@ -3811,11 +3815,14 @@ export class Chart {
   }
 
   private replaceRawCandles(candles: readonly Candle[]): void {
-    this.model.setData(candles);
-    // Keep the executable source separate from the model snapshot, but do not
-    // read the model back here. `model.allCandles` is a defensive snapshot and
-    // would turn every full replacement into a second full-history clone.
-    this.rawCandles = candles.map((candle) => ({ ...candle }));
+    // Clone and validate the executable source once. The displayed model is
+    // rebuilt from this owned snapshot below; the previous implementation
+    // populated the model first and then rebuilt it again while applying the
+    // (usually absent) corporate-action view.
+    const owned = candles.map((candle) => ({ ...candle }));
+    validateCandles(owned);
+    this.rawCandles = owned;
+    this.rawCandlesSharedWithModel = true;
     this.applyCorporateActionDisplay(false);
   }
 
@@ -3825,7 +3832,7 @@ export class Chart {
       // CandleStore already performs the validated update. Update the
       // canonical source with the same timestamp semantics instead of asking
       // the model for an O(N) defensive snapshot on every realtime tick.
-      upsertRawCandleInPlace(this.rawCandles, candle);
+      if (!this.rawCandlesSharedWithModel) upsertRawCandleInPlace(this.rawCandles, candle);
       return;
     }
     if (this.corporateActionMode === "split-adjusted" && this.tryUpdateSplitAdjustedCandle(candle)) return;
@@ -3833,6 +3840,7 @@ export class Chart {
     upsertRawCandleInPlace(next, candle);
     this.model.setData(next);
     this.rawCandles = next;
+    this.rawCandlesSharedWithModel = false;
     this.applyCorporateActionDisplay(false);
   }
 
@@ -4044,8 +4052,13 @@ export class Chart {
 
   private applyCorporateActionDisplay(refresh = true): void {
     const adjustment = this.computeCorporateActionAdjustment();
-    if (adjustment?.candles !== null && adjustment?.candles !== undefined) this.model.setData(adjustment.candles);
-    else this.model.setData(this.rawCandles);
+    if (adjustment?.candles !== null && adjustment?.candles !== undefined) {
+      this.model.setData(adjustment.candles);
+      this.rawCandlesSharedWithModel = false;
+    } else {
+      this.model.setOwnedData(this.rawCandles);
+      this.rawCandlesSharedWithModel = true;
+    }
     this.chartDataRevision += 1;
     this.invalidateVolumeAnalytics();
     if (refresh) {
@@ -4725,6 +4738,7 @@ export class Chart {
         : snapshot.completedCandles.filter((candle) => candle.instrumentId === instrumentId).map(({ instrumentId: _instrumentId, ...candle }) => candle);
       this.rawCandles = candles.map((candle) => ({ ...candle }));
       this.model.setData(this.rawCandles);
+      this.rawCandlesSharedWithModel = false;
       this.chartDataRevision += 1;
       this.invalidateVolumeAnalytics();
       this.refreshIndicatorsFromInput();
@@ -4775,6 +4789,7 @@ export class Chart {
     try {
       this.rawCandles = candles.map((candle) => ({ ...candle }));
       this.model.setData(this.rawCandles);
+      this.rawCandlesSharedWithModel = false;
       this.chartDataRevision += 1;
       this.invalidateVolumeAnalytics();
       this.refreshIndicatorsFromInput();

@@ -4,7 +4,7 @@ import type { SeriesSnapshot } from "../core/series-store.js";
 import type { ChartDirection, ChartTheme, Candle, PriceScaleConfiguration, SeriesPoint } from "../types.js";
 import type { DrawingRenderItem } from "../drawings/types.js";
 import type { PluginOverlayRenderItem } from "../extensions/types.js";
-import { prepareCandleRenderPoints } from "./candle-lod.js";
+import { prepareCandleRenderPoints, type CandleRenderPoint } from "./candle-lod.js";
 
 export interface RenderSize {
   width: number;
@@ -78,6 +78,7 @@ export function getPlotBounds(width: number, height: number, hasVolume = false):
 }
 
 export class CanvasRenderer {
+  private readonly candleRenderCache = new WeakMap<readonly Candle[], { key: string; points: CandleRenderPoint[] }>();
   private overlayState: {
     data: VisibleChartData;
     size: RenderSize;
@@ -215,7 +216,7 @@ export class CanvasRenderer {
   }
 
   private drawCandles(context: CanvasRenderingContext2D, candles: readonly Candle[], timeScale: TimeScale, scale: PriceScale, pane: PaneBounds, theme: ChartTheme, style: SeriesSnapshot["style"], applyLod = true): void {
-    const renderCandles = prepareCandleRenderPoints(candles, timeScale, pane, applyLod);
+    const renderCandles = this.getCandleRenderPoints(candles, timeScale, pane, applyLod);
     const xs = renderCandles.map((item) => item.x);
     const bodyWidth = getBodyWidth(xs);
     for (const item of renderCandles) {
@@ -235,8 +236,32 @@ export class CanvasRenderer {
     }
   }
 
+  /**
+   * LOD preparation scans the complete visible source domain. Cache the
+   * display-only result while the immutable visible snapshot and transform are
+   * unchanged so repeated fit/redraw frames do not rescan million-bar data.
+   */
+  private getCandleRenderPoints(candles: readonly Candle[], timeScale: TimeScale, pane: PaneBounds, applyLod: boolean): CandleRenderPoint[] {
+    const first = candles[0];
+    const last = candles.at(-1);
+    if (first === undefined || last === undefined) return [];
+    const key = [
+      candles.length,
+      pane.left,
+      pane.right,
+      applyLod ? 1 : 0,
+      timeScale.xForTime(first.time),
+      timeScale.xForTime(last.time),
+    ].join(":");
+    const cached = this.candleRenderCache.get(candles);
+    if (cached?.key === key) return cached.points;
+    const points = prepareCandleRenderPoints(candles, timeScale, pane, applyLod);
+    this.candleRenderCache.set(candles, { key, points });
+    return points;
+  }
+
   private drawOhlc(context: CanvasRenderingContext2D, candles: readonly Candle[], timeScale: TimeScale, scale: PriceScale, pane: PaneBounds, theme: ChartTheme, style: SeriesSnapshot["style"]): void {
-    const renderCandles = prepareCandleRenderPoints(candles, timeScale, pane);
+    const renderCandles = this.getCandleRenderPoints(candles, timeScale, pane, true);
     const xs = renderCandles.map((item) => item.x);
     const bodyWidth = getBodyWidth(xs);
     const tickWidth = Math.max(1, bodyWidth / 2);
@@ -258,7 +283,7 @@ export class CanvasRenderer {
   }
 
   private drawHollowCandles(context: CanvasRenderingContext2D, candles: readonly Candle[], timeScale: TimeScale, scale: PriceScale, pane: PaneBounds, theme: ChartTheme, style: SeriesSnapshot["style"]): void {
-    const renderCandles = prepareCandleRenderPoints(candles, timeScale, pane);
+    const renderCandles = this.getCandleRenderPoints(candles, timeScale, pane, true);
     const xs = renderCandles.map((item) => item.x);
     const bodyWidth = getBodyWidth(xs);
     context.lineWidth = normalizeLineWidth(style.lineWidth ?? 1);

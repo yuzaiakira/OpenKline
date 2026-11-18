@@ -205,6 +205,7 @@ async function runChartScenario(count) {
         visual,
         crosshair: statistics(crosshairValues),
         frameIntervals: statistics(frameIntervals),
+        eventLoopMaxDelayMs: Number(Math.max(...frameIntervals.map((interval) => Math.max(0, interval - 16.667)), 0).toFixed(3)),
         mount: statistics(temporaryMounts),
         sourceLength,
         displayedLength,
@@ -214,6 +215,7 @@ async function runChartScenario(count) {
         heapAfterDestroy: performance.memory?.usedJSHeapSize ?? null,
         longTaskCount: longTasks.length,
         longTaskMaxMs: Number(Math.max(...longTasks, 0).toFixed(3)),
+        totalBlockingTimeMs: Number(longTasks.reduce((total, duration) => total + Math.max(0, duration - 50), 0).toFixed(3)),
       };
     }, { count, moduleUrl });
     return report;

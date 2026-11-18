@@ -205,6 +205,14 @@ export class ChartModel {
     this.invalidateTimeAxis();
   }
 
+  /** Adopt a validated chart-owned candle snapshot without a second full clone. */
+  public setOwnedData(candles: Candle[]): void {
+    const id = this.ensurePrimaryCandles();
+    this.collection.adoptData(id, candles);
+    this.resetToLatest();
+    this.invalidateTimeAxis();
+  }
+
   /** Legacy convenience API for the primary candlestick series. */
   public update(candle: Candle): void {
     const id = this.ensurePrimaryCandles();
@@ -236,7 +244,9 @@ export class ChartModel {
   /** Show every timestamp in the shared time axis. */
   public fitContent(): void {
     const length = this.collection.getTimePointCount(this.replayCutoffTime);
-    this.visibleCount = Math.max(1, length);
+    const nextVisibleCount = Math.max(1, length);
+    if (this.visibleCount === nextVisibleCount && this.rangeStart === 0) return;
+    this.visibleCount = nextVisibleCount;
     this.rangeStart = 0;
     this.invalidateVisibleData();
   }
@@ -294,7 +304,7 @@ export class ChartModel {
     const lastTime = visibleTimes[visibleTimes.length - 1];
     const series = firstTime === undefined || lastTime === undefined
       ? []
-      : this.collection.getVisible(firstTime, Math.min(Number.MAX_SAFE_INTEGER, lastTime + 1), this.replayCutoffTime);
+      : this.collection.getVisible(firstTime, Math.min(Number.MAX_SAFE_INTEGER, lastTime + 1), this.replayCutoffTime, false);
     const primary = this.primaryCandleId === null ? undefined : series.find((item) => item.id === this.primaryCandleId);
     const panes = this.paneLayout.getConfigs().map((pane) => ({
       id: pane.id,

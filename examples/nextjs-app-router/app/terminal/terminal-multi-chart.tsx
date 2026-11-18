@@ -46,6 +46,18 @@ interface MultiSeries {
   readonly volume: ReturnType<Chart["addVolumeSeries"]>;
 }
 
+interface PresentationData {
+  candles: ReturnType<typeof buildCandles>;
+  line: ReturnType<typeof linePoints>;
+  volume: ReturnType<typeof volumePoints>;
+}
+
+interface MultiSeriesState {
+  readonly series: MultiSeries;
+  data: PresentationData;
+  readonly loaded: Set<keyof MultiSeries>;
+}
+
 function seriesIds(panelId: string) {
   return {
     price: `${panelId}-price`,
@@ -76,7 +88,32 @@ function applyPresentation(chart: Chart, panelId: string, chartType: ChartType, 
   chart.setSeriesStyle(ids.volume, { visible: volumeVisible });
 }
 
-function seedSeries(chart: Chart, panel: TerminalPanelConfig): MultiSeries {
+function ensurePresentationData(state: MultiSeriesState, chartType: ChartType, volumeVisible: boolean): void {
+  const { series, data, loaded } = state;
+  if (!loaded.has("price")) {
+    series.price.setData(data.candles);
+    loaded.add("price");
+  }
+  const activeKey: keyof MultiSeries = chartType === "candles" ? "price" : chartType === "ohlc" ? "ohlc" : chartType === "hollow" ? "hollow" : chartType === "heikin" ? "heikin" : chartType;
+  if (!loaded.has(activeKey)) {
+    if (activeKey === "ohlc") series.ohlc.setData(data.candles);
+    else if (activeKey === "hollow") series.hollow.setData(data.candles);
+    else if (activeKey === "heikin") series.heikin.setData(data.candles);
+    else if (activeKey === "line") series.line.setData(data.line);
+    else if (activeKey === "area") series.area.setData(data.line);
+    else if (activeKey === "baseline") {
+      series.baseline.setData(data.line);
+      series.baseline.setStyle({ baseline: data.candles[0]?.close ?? 0 });
+    }
+    loaded.add(activeKey);
+  }
+  if (volumeVisible && !loaded.has("volume")) {
+    series.volume.setData(data.volume);
+    loaded.add("volume");
+  }
+}
+
+function seedSeries(chart: Chart, panel: TerminalPanelConfig, chartType: ChartType, volumeVisible: boolean): MultiSeriesState {
   const ids = seriesIds(panel.id);
   const price = chart.addCandlestickSeries({ id: ids.price, title: `${panel.symbol} candles`, style: { upColor: "#22c55e", downColor: "#ef4444" } });
   const ohlc = chart.addOhlcSeries({ id: ids.ohlc, title: "OHLC", style: { upColor: "#22c55e", downColor: "#ef4444", visible: false } });
@@ -88,19 +125,12 @@ function seedSeries(chart: Chart, panel: TerminalPanelConfig): MultiSeries {
   const volume = chart.addVolumeSeries({ id: ids.volume, title: "Volume" });
   const series = { price, ohlc, hollow, heikin, line, area, baseline, volume };
   const candles = buildCandles(panel.symbol, panel.timeframe);
-  price.setData(candles);
-  ohlc.setData(candles);
-  hollow.setData(candles);
-  heikin.setData(candles);
-  line.setData(linePoints(candles));
-  area.setData(linePoints(candles));
-  baseline.setData(linePoints(candles));
-  baseline.setStyle({ baseline: candles[0]?.close ?? 0 });
-  volume.setData(volumePoints(candles));
+  const state: MultiSeriesState = { series, data: { candles, line: linePoints(candles), volume: volumePoints(candles) }, loaded: new Set() };
+  ensurePresentationData(state, chartType, volumeVisible);
   for (const [indicatorId, parameters, pane] of [["SMA", { period: 20 }, "main"], ["RSI", { period: 14 }, "new"]] as const) {
     try { chart.addIndicator(indicatorId, { id: `${panel.id}-indicator-${indicatorId.toLowerCase()}`, pane, parameters }); } catch { /* Keep a usable chart if an optional registry changes. */ }
   }
-  return series;
+  return state;
 }
 
 function TerminalChartPanel({
@@ -131,25 +161,19 @@ function TerminalChartPanel({
   readonly onNotice: (message: string) => void;
 }) {
   const chartRef = useRef<Chart | null>(null);
-  const seriesRef = useRef<MultiSeries | null>(null);
+  const seriesRef = useRef<MultiSeriesState | null>(null);
   const unregisterRef = useRef<(() => void) | null>(null);
   const subscriptionsRef = useRef<(() => void)[]>([]);
   const lastPanelKey = useRef(`${panel.symbol}:${panel.timeframe}`);
-  const replaceData = useCallback((chart: Chart, series: MultiSeries): void => {
+  const replaceData = useCallback((chart: Chart, state: MultiSeriesState): void => {
     const candles = buildCandles(panel.symbol, panel.timeframe);
-    series.price.setData(candles);
-    series.ohlc.setData(candles);
-    series.hollow.setData(candles);
-    series.heikin.setData(candles);
-    series.line.setData(linePoints(candles));
-    series.area.setData(linePoints(candles));
-    series.baseline.setData(linePoints(candles));
-    series.baseline.setStyle({ baseline: candles[0]?.close ?? 0 });
-    series.volume.setData(volumePoints(candles));
+    state.data = { candles, line: linePoints(candles), volume: volumePoints(candles) };
+    state.loaded.clear();
+    ensurePresentationData(state, chartType, volumeVisible);
     chart.resetView();
     chart.setPriceScaleOptions({ autoScale: true });
     onNotice(`${panel.id}: ${panel.symbol} · ${panel.timeframe} loaded with 240 deterministic bars`);
-  }, [onNotice, panel.id, panel.symbol, panel.timeframe]);
+  }, [chartType, onNotice, panel.id, panel.symbol, panel.timeframe, volumeVisible]);
 
   const publishWorkspace = useCallback((chart: Chart): void => {
     onPanelWorkspace?.(panel.id, chart.serializeWorkspace({ symbol: panel.symbol, timeframe: panel.timeframe }));
@@ -161,9 +185,18 @@ function TerminalChartPanel({
     unregisterRef.current?.();
     unregisterRef.current = null;
     chartRef.current = chart;
-    seriesRef.current = seedSeries(chart, panel);
+    seriesRef.current = seedSeries(chart, panel, chartType, volumeVisible);
+    let restored = false;
     if (restoredWorkspace !== undefined) {
-      try { chart.restoreWorkspace(restoredWorkspace); } catch { onNotice(`${panel.id}: saved chart state was stale; using a fresh panel`); }
+      try {
+        chart.restoreWorkspace(restoredWorkspace);
+        restored = true;
+      } catch { onNotice(`${panel.id}: saved chart state was stale; using a fresh panel`); }
+    }
+    const state = seriesRef.current;
+    if (state !== null) {
+      if (restored) (Object.keys(state.series) as Array<keyof MultiSeries>).forEach((key) => state.loaded.add(key));
+      else ensurePresentationData(state, chartType, volumeVisible);
     }
     applyPresentation(chart, panel.id, chartType, volumeVisible);
     unregisterRef.current = synchronization.addChart(panel.id, chart);
@@ -184,15 +217,18 @@ function TerminalChartPanel({
 
   useEffect(() => {
     const chart = chartRef.current;
-    const series = seriesRef.current;
+    const state = seriesRef.current;
     const nextKey = `${panel.symbol}:${panel.timeframe}`;
-    if (chart === null || series === null || lastPanelKey.current === nextKey) return;
+    if (chart === null || state === null || lastPanelKey.current === nextKey) return;
     lastPanelKey.current = nextKey;
-    replaceData(chart, series);
+    replaceData(chart, state);
   }, [panel.symbol, panel.timeframe, replaceData]);
 
   useEffect(() => {
-    if (chartRef.current !== null) applyPresentation(chartRef.current, panel.id, chartType, volumeVisible);
+    if (chartRef.current !== null && seriesRef.current !== null) {
+      ensurePresentationData(seriesRef.current, chartType, volumeVisible);
+      applyPresentation(chartRef.current, panel.id, chartType, volumeVisible);
+    }
   }, [chartType, panel.id, volumeVisible]);
 
   return <article className={`${styles.multiChartPanel} ${active ? styles.multiChartPanelActive : ""}`} data-panel-id={panel.id} onPointerDown={() => { onActivate(); if (chartRef.current !== null) onActiveChart(chartRef.current, panel.id); }}>
