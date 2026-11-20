@@ -3,6 +3,7 @@ import test from "node:test";
 import { CandleStore, CandleValidationError } from "../src/core/candle-store.js";
 import { ChartModel } from "../src/core/chart-model.js";
 import { formatTimeTick, PriceScale, TimeScale } from "../src/core/scales.js";
+import { getPaneScaleRange } from "../src/renderer/canvas-renderer.js";
 import type { Candle } from "../src/types.js";
 
 const candles: Candle[] = [
@@ -88,6 +89,62 @@ test("PriceScale preserves raw values across display modes and reports invalid d
   const missingReference = new PriceScale(10, 20, pixels, { mode: "percentage" });
   assert.equal(missingReference.mode, "linear");
   assert.equal(missingReference.diagnostic?.code, "REFERENCE_REQUIRES_POSITIVE_VALUE");
+});
+
+test("PriceScale keeps manual domains exact, supports inversion, and never emits non-finite coordinates", () => {
+  const manual = new PriceScale(100, 200, { start: 0, end: 200 }, {
+    mode: "linear",
+    autoScale: false,
+    range: { min: 100, max: 200 },
+    marginTop: 0.25,
+    marginBottom: 0.25,
+  });
+  assert.equal(manual.yForPrice(200), 0);
+  assert.equal(manual.yForPrice(100), 200);
+  assert.deepEqual(manual.getRawRange(), { min: 100, max: 200 });
+
+  const inverted = new PriceScale(100, 200, { start: 0, end: 200 }, { mode: "linear", marginTop: 0, marginBottom: 0, invert: true });
+  assert.equal(inverted.yForPrice(100), 0);
+  assert.equal(inverted.yForPrice(200), 200);
+  assert.ok(Number.isFinite(inverted.priceForY(100)));
+
+  const logarithmic = new PriceScale(Number.MIN_VALUE, 1e12, { start: 0, end: 200 }, { mode: "logarithmic", marginTop: 0, marginBottom: 0 });
+  assert.ok(Number.isFinite(logarithmic.yForPrice(0)));
+  assert.ok(Number.isFinite(logarithmic.yForPrice(-1)));
+  assert.ok(Number.isFinite(logarithmic.priceForY(100)));
+  assert.ok(logarithmic.getTicks(2, 8).every((tick) => Number.isFinite(tick.price) && Number.isFinite(tick.value)));
+});
+
+test("primary price autoscaling excludes volume and can retain hidden candle data", () => {
+  const candle = {
+    id: "primary",
+    type: "candlestick" as const,
+    paneId: "main",
+    style: { visible: false },
+    data: [{ time: 1, open: 100, high: 110, low: 95, close: 105, volume: 1_000_000 }],
+  };
+  const volume = {
+    id: "volume",
+    type: "volume" as const,
+    paneId: "main",
+    style: { visible: true },
+    data: [{ time: 1, value: 1_000_000 }],
+  };
+  const range = getPaneScaleRange([candle, volume], { mode: "linear", autoScale: true, marginTop: 0.08, marginBottom: 0.08, axisVisible: true, scalePriceChartOnly: true });
+  assert.deepEqual(range, { min: 95, max: 110 });
+
+  const percentageRange = getPaneScaleRange([
+    { ...candle, style: { visible: true } },
+    {
+      id: "comparison",
+      type: "line" as const,
+      paneId: "main",
+      style: { visible: true },
+      scaleReferencePrice: 200,
+      data: [{ time: 1, value: 200 }],
+    },
+  ], { mode: "percentage", autoScale: true, referencePrice: 100, marginTop: 0.08, marginBottom: 0.08, axisVisible: true });
+  assert.deepEqual(percentageRange, { min: 95, max: 110 });
 });
 
 test("TimeScale produces adaptive UTC ticks with timezone-aware labels", () => {

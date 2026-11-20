@@ -19,6 +19,7 @@ export interface SeriesSnapshot {
   title?: string;
   style: SeriesStyle;
   band?: SeriesBand;
+  scaleReferencePrice?: number;
   data: SeriesPoint[];
 }
 
@@ -29,6 +30,7 @@ interface StoredSeries {
   title?: string;
   style: SeriesStyle;
   band?: SeriesBand;
+  scaleReferencePrice?: number;
   store: CandleStore | PointStore;
 }
 
@@ -50,6 +52,7 @@ export class SeriesCollection {
       ...(options.title === undefined ? {} : { title: options.title }),
       style: { ...options.style },
       ...(options.band === undefined ? {} : { band: { ...options.band } }),
+      ...(options.scaleReferencePrice === undefined ? {} : { scaleReferencePrice: validateScaleReferencePrice(options.scaleReferencePrice) }),
       store: isCandleSeriesType(type) ? new CandleStore() : new PointStore(),
     });
     this.invalidateTimes();
@@ -128,6 +131,15 @@ export class SeriesCollection {
     series.style = { ...series.style, ...style };
   }
 
+  public setScaleReferencePrice(id: string, referencePrice: number | undefined): void {
+    const series = this.require(id);
+    if (referencePrice === undefined) {
+      delete series.scaleReferencePrice;
+      return;
+    }
+    series.scaleReferencePrice = validateScaleReferencePrice(referencePrice);
+  }
+
   public setPane(id: string, paneId: string): void {
     const series = this.require(id);
     series.paneId = paneId;
@@ -195,6 +207,7 @@ export class SeriesCollection {
       ...(series.title === undefined ? {} : { title: series.title }),
       style: { ...series.style },
       ...(series.band === undefined ? {} : { band: { ...series.band } }),
+      ...(series.scaleReferencePrice === undefined ? {} : { scaleReferencePrice: series.scaleReferencePrice }),
       data: this.getRangeByTime(series, fromTime, toTime, cutoffTime, cloneData),
     }));
   }
@@ -215,6 +228,7 @@ export class SeriesCollection {
       ...(series.title === undefined ? {} : { title: series.title }),
       style: { ...series.style },
       ...(series.band === undefined ? {} : { band: { ...series.band } }),
+      ...(series.scaleReferencePrice === undefined ? {} : { scaleReferencePrice: series.scaleReferencePrice }),
       data: this.getRawSnapshotData(series, cutoffTime),
     };
   }
@@ -266,6 +280,11 @@ export class SeriesCollection {
     this.timesCache = null;
     this.timesSetCache = null;
   }
+}
+
+function validateScaleReferencePrice(referencePrice: number): number {
+  if (!Number.isFinite(referencePrice) || referencePrice <= 0) throw new Error("Series scaleReferencePrice must be a positive finite number");
+  return referencePrice;
 }
 
 function isCandle(value: SeriesPoint): value is Candle {

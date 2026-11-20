@@ -1,18 +1,69 @@
 export type DrawingToolType =
+  | "arrow"
+  | "dot"
   | "horizontal-line"
+  | "horizontal-ray"
   | "vertical-line"
+  | "cross-line"
+  | "info-line"
+  | "trend-angle"
   | "trend-line"
   | "ray"
   | "extended-line"
   | "parallel-channel"
+  | "regression-channel"
+  | "flat-top-channel"
+  | "flat-bottom-channel"
+  | "pitchfork"
+  | "schiff-pitchfork"
+  | "modified-schiff-pitchfork"
   | "rectangle"
+  | "rotated-rectangle"
+  | "ellipse"
+  | "circle"
+  | "triangle"
+  | "polyline"
+  | "path"
+  | "brush"
+  | "freehand"
+  | "arc"
+  | "curve"
   | "fibonacci-retracement"
   | "fibonacci-extension"
+  | "fibonacci-channel"
+  | "fibonacci-time-zones"
+  | "fibonacci-time-zone"
+  | "fibonacci-circles"
+  | "fibonacci-arcs"
+  | "fibonacci-fan"
+  | "fibonacci-wedge"
+  | "gann-fan"
+  | "gann-box"
+  | "abcd"
+  | "xabcd"
+  | "head-and-shoulders"
+  | "triangle-pattern"
+  | "elliott-wave-impulse"
+  | "elliott-wave-correction"
+  | "cyclic-lines"
   | "price-range"
   | "date-range"
+  | "date-price-range"
+  | "ruler"
   | "long-position"
   | "short-position"
-  | "text";
+  | "risk-reward"
+  | "forecast-projection"
+  | "anchored-vwap"
+  | "text"
+  | "anchored-text"
+  | "note"
+  | "callout"
+  | "price-label"
+  | "arrow-marker"
+  | "flag-marker"
+  | "vertical-annotation-label"
+  | "horizontal-annotation-label";
 
 export interface DrawingPoint {
   readonly time: number;
@@ -26,6 +77,8 @@ export interface DrawingStyle {
   readonly lineWidth?: number;
   readonly visible?: boolean;
   readonly locked?: boolean;
+  readonly levels?: readonly number[];
+  readonly showLabels?: boolean;
 }
 
 export interface DrawingOptions {
@@ -41,6 +94,7 @@ export interface DrawingStartOptions {
   readonly text?: string;
   readonly zIndex?: number;
   readonly snap?: DrawingSnapMode;
+  readonly keepActive?: boolean;
 }
 
 export type DrawingSnapMode = "none" | "visible-ohlc";
@@ -71,6 +125,9 @@ export interface DrawingBounds {
 export type DrawingGeometry =
   | { readonly kind: "line"; readonly from: { x: number; y: number }; readonly to: { x: number; y: number }; readonly label?: string }
   | { readonly kind: "rectangle"; readonly left: number; readonly top: number; readonly width: number; readonly height: number }
+  | { readonly kind: "polyline"; readonly points: readonly { x: number; y: number }[]; readonly closed?: boolean }
+  | { readonly kind: "ellipse"; readonly cx: number; readonly cy: number; readonly rx: number; readonly ry: number }
+  | { readonly kind: "arc"; readonly cx: number; readonly cy: number; readonly radius: number; readonly startAngle: number; readonly endAngle: number }
   | { readonly kind: "text"; readonly x: number; readonly y: number; readonly text: string };
 
 export interface DrawingRenderItem {

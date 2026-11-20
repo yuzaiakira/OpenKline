@@ -80,6 +80,8 @@ Phase 6 local implementation and open acceptance gates are recorded in
 [docs/reports/phase-6-final-verification.md](docs/reports/phase-6-final-verification.md).
 See [docs/api/chart.md](docs/api/chart.md) and
 [docs/api/datafeed.md](docs/api/datafeed.md) for the public APIs.
+Price-scale, axis-viewport, and expanded drawing contracts are documented in
+[docs/chart-engine-price-scale-and-drawings.md](docs/chart-engine-price-scale-and-drawings.md).
 
 ## Quick start
 

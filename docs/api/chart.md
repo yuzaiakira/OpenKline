@@ -25,6 +25,8 @@ const momentum = chart.addBaselineSeries({ id: "momentum", style: { baseline: 0 
 momentum.setData(candles.map(({ time, close }) => ({ time, value: close - 100 })));
 const trend = chart.addLineSeries({ id: "trend", style: { color: "#f59e0b" } });
 trend.setData(candles.map(({ time, close }) => ({ time, value: close })));
+const comparison = chart.addLineSeries({ id: "comparison", scaleReferencePrice: 100 });
+comparison.setData(otherCandles.map(({ time, close }) => ({ time, value: close })));
 const volume = chart.addVolumeSeries({ id: "volume" });
 volume.setData(candles.map(({ time, volume = 0 }) => ({ time, value: volume })));
 const rsi = chart.addIndicator("RSI", { period: 14, pane: "new" });
@@ -111,7 +113,9 @@ chart.destroy();
 - `getSeriesIds()` lists live series. `getSeriesInfo()` returns defensive
   object-management metadata (type, pane, title, style, and data length), and
   `setSeriesStyle(id, style)` updates one appearance without resetting data or
-  the viewport. `removeSeries(id)` disposes one series.
+  the viewport. `setSeriesScaleReferencePrice(id, referencePrice)` assigns a
+  per-series raw baseline for percentage/indexed primary-scale rendering (used
+  by comparison series); `removeSeries(id)` disposes one series.
 - `pan(deltaBars)` and `zoom(scale, anchorRatio)` navigate the shared viewport.
   `fitContent()` shows the complete shared time range; `resetView()` restores
   default density and follows the newest data. Ordinary resizing preserves the
@@ -134,7 +138,17 @@ chart.destroy();
   freezes a raw-price range; `resetPriceScale()` restores visible-data
   autoscaling. `getPriceScaleOptions()` returns configuration and
   `getPriceScaleState()` additionally reports the effective mode and a
-  deterministic invalid-domain fallback diagnostic.
+  deterministic invalid-domain fallback diagnostic. `panPriceScale(deltaPixels)`
+  and `zoomPriceScale(scale, anchorRatio)` manipulate the manual transformed
+  price domain without mutating OHLC data. `fitPriceScale()` is an alias for
+  autoscale. `invert` reverses the vertical mapping and
+  `scalePriceChartOnly` excludes non-price overlays from the primary range.
+  `priceScaleChange` reports configuration and effective state changes.
+- Price and time axis gestures are enabled by default through
+  `interaction.axisResize`: plot dragging pans time and price, price-gutter
+  dragging changes vertical scale, and the time gutter changes bar spacing.
+  Pointer capture, cancellation, double-click reset, wheel zoom, and two-finger
+  pinch zoom are handled by the shared viewport controller.
 - `setDatafeed(datafeed, query)` loads historical bars and subscribes to future
   bars when the provider exposes `subscribeBars`.
 - `stopDatafeed()` removes the active subscription and invalidates stale loads.
@@ -191,9 +205,9 @@ chart.destroy();
   methods throw after destruction.
 
 `ChartEvents` includes `chartReady`, `chartDestroy`, `dataUpdated`,
-`viewportChange`, `indicatorChange`, `drawingSelection`, `toolActivation`,
-`themeChange`, `crosshairMove`, `datafeedError`, `replayChange`, and
-`replayError`.
+`viewportChange`, `priceScaleChange`, `indicatorChange`, `drawingSelection`,
+`toolActivation`, `themeChange`, `crosshairMove`, `datafeedError`,
+`replayChange`, and `replayError`.
 
 ## Data contract
 
@@ -321,10 +335,11 @@ objects are runtime-only. Pass `tradingCalendarResolver(id, version)` to
 configuration is validated and safely skipped.
 
 Drawing anchors use UTC millisecond timestamps and prices in the main pane.
-Built-in tools are horizontal/vertical lines, trend lines, rectangles,
-Fibonacci retracements, and text. Drawing styles support color, fill, line
-width, visibility, and locking. See `docs/api/drawings.md` for the complete
-contract and `docs/guides/custom-drawing-tools.md` for extensions.
+The registry includes line/channel, Fibonacci/Gann, pattern, measurement,
+forecast, position, geometric shape, marker, and annotation tools. Drawing
+styles support color, fill, line width, visibility, locking, configurable
+levels, and generated-label visibility. See `docs/api/drawings.md` for the
+complete contract and `docs/guides/custom-drawing-tools.md` for extensions.
 
 ## Compatibility notes
 

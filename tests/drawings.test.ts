@@ -56,6 +56,26 @@ test("professional drawing tools reuse geometry, hit testing, and validation con
   assert.throws(() => engine.create("parallel-channel", { points: [{ time: 10, price: 20 }, { time: 10, price: 20 }, { time: 10, price: 30 }] }), DrawingValidationError);
 });
 
+test("expanded drawing registry exposes functional geometry for each built-in catalog entry", () => {
+  const engine = new DrawingEngine();
+  const textTypes = new Set(["text", "anchored-text", "note", "callout"]);
+  const positionTypes = new Set(["long-position", "risk-reward"]);
+  const shortTypes = new Set(["short-position"]);
+  for (const tool of builtInDrawingTools) {
+    const points = positionTypes.has(tool.type)
+      ? [{ time: 10, price: 100 }, { time: 20, price: 90 }, { time: 40, price: 120 }]
+      : shortTypes.has(tool.type)
+        ? [{ time: 10, price: 100 }, { time: 20, price: 110 }, { time: 40, price: 80 }]
+        : Array.from({ length: tool.minPoints }, (_, index) => ({ time: 10 + index * 10, price: 100 + (index % 2 === 0 ? index * 2 : -index * 2) }));
+    const drawing = engine.create(tool.type, { points, ...(textTypes.has(tool.type) ? { text: "annotation" } : {}) });
+    const item = engine.getRenderItems(converter, bounds).find((candidate) => candidate.snapshot.id === drawing.id);
+    assert.ok(item, `${tool.type} should render`);
+    assert.ok(item.geometries.length > 0, `${tool.type} should expose geometry`);
+    assert.ok(engine.getTool(tool.type).hitTest(drawing.getSnapshot(), 50, 50, converter, bounds, 6) >= -1);
+  }
+  assert.ok(builtInDrawingTools.length >= 60, "the registry should cover the broad drawing catalog");
+});
+
 test("drawings support locked editing, undo/redo, and versioned round trips", () => {
   const engine = new DrawingEngine();
   const line = engine.create("horizontal-line", { points: [{ time: 10, price: 50 }] });

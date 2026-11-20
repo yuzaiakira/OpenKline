@@ -148,6 +148,11 @@ export class ChartModel {
     this.invalidateVisibleData();
   }
 
+  public setSeriesScaleReferencePrice(id: string, referencePrice: number | undefined): void {
+    this.collection.setScaleReferencePrice(id, referencePrice);
+    this.invalidateVisibleData();
+  }
+
   public getSeries(id: string): SeriesSnapshot {
     return this.collection.get(id, this.replayCutoffTime);
   }

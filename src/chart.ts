@@ -411,6 +411,22 @@ export class Chart {
   private baseFrameHeight = 0;
   private dragging = false;
   private lastPointerX = 0;
+  private pointerInteraction: {
+    readonly kind: "pan" | "price-scale" | "time-scale";
+    readonly pointerId: number;
+    readonly startX: number;
+    readonly startY: number;
+    readonly startScaleRange?: { readonly min: number; readonly max: number };
+    readonly anchorRatio?: number;
+    readonly startViewport?: { readonly rangeStart: number; readonly visibleCount: number };
+  } | null = null;
+  private readonly touchPointers = new Map<number, { readonly x: number; readonly y: number }>();
+  private pinchGesture: {
+    readonly startDistance: number;
+    readonly startScaleRange?: { readonly min: number; readonly max: number };
+    readonly startViewport?: { readonly rangeStart: number; readonly visibleCount: number };
+    readonly anchorRatio: number;
+  } | null = null;
   private selectedDrawingId: string | null = null;
   private pendingDrawing: { type: string; options: DrawingStartOptions; points: DrawingPoint[] } | null = null;
   private pendingAnchoredVwapId: string | null = null;
@@ -1053,6 +1069,7 @@ export class Chart {
         ...(item.title === undefined ? {} : { title: item.title }),
         style: { ...item.style },
         ...(item.band === undefined ? {} : { band: { ...item.band } }),
+        ...(item.scaleReferencePrice === undefined ? {} : { scaleReferencePrice: item.scaleReferencePrice }),
         data: this.model.isPrimaryCandleSeries(item.id)
           ? this.getData().map((candle) => ({ ...candle }))
           : item.data.map((point) => ({ ...point })),
@@ -1282,6 +1299,7 @@ export class Chart {
         ...(item.title === undefined ? {} : { title: item.title }),
         style: { ...item.style },
         ...(item.band === undefined ? {} : { band: { ...item.band } }),
+        ...(item.scaleReferencePrice === undefined ? {} : { scaleReferencePrice: item.scaleReferencePrice }),
       });
       this.model.setSeriesData(item.id, item.data as SeriesData);
       if (this.model.isPrimaryCandleSeries(item.id)) this.rawCandles = item.data.map((point) => ({ ...(point as Candle) }));
@@ -1963,7 +1981,7 @@ export class Chart {
     return this.selectedDrawingId;
   }
 
-  /** Start an interactive drawing; the next one or two clicks create its anchors. */
+  /** Start an interactive drawing; fixed-point tools finish on the last anchor and multi-point tools finish with Enter or a double click. */
   public startDrawing(type: string, options: DrawingStartOptions = {}): void {
     this.assertAlive();
     this.assertReplayStructureMutationAllowed();
@@ -1977,11 +1995,8 @@ export class Chart {
     }
   }
 
-  /**
-   * Cancel a pending interactive drawing.
-   * Invoked only through the internal drawing-cancellation registry; not part of the public API.
-   */
-  private cancelDrawing(): void {
+  /** Cancel a pending interactive drawing without changing existing drawings. */
+  public cancelDrawing(): void {
     this.assertAlive();
     const pending = this.pendingDrawing;
     if (pending === null) return;
@@ -2053,6 +2068,7 @@ export class Chart {
       paneId: series.paneId,
       ...(series.title === undefined ? {} : { title: series.title }),
       style: { ...series.style },
+      ...(series.scaleReferencePrice === undefined ? {} : { scaleReferencePrice: series.scaleReferencePrice }),
       dataLength: series.data.length,
     }));
   }
@@ -2061,6 +2077,13 @@ export class Chart {
   public setSeriesStyle(id: string, style: SeriesOptions["style"]): void {
     this.assertAlive();
     this.model.setSeriesStyle(id, style ?? {});
+    this.render();
+  }
+
+  /** Set or clear the raw-price baseline used by percentage/indexed primary-scale rendering. */
+  public setSeriesScaleReferencePrice(id: string, referencePrice?: number): void {
+    this.assertAlive();
+    this.model.setSeriesScaleReferencePrice(id, referencePrice);
     this.render();
   }
 
@@ -2474,6 +2497,7 @@ export class Chart {
     this.assertAlive();
     this.updatePriceScaleOptions(options);
     this.render();
+    this.emitPriceScaleChange();
   }
 
   /** Freeze the primary price range in raw financial-price coordinates. */
@@ -2485,6 +2509,7 @@ export class Chart {
       range: normalizePriceScaleRange(range),
     };
     this.render();
+    this.emitPriceScaleChange();
   }
 
   /** Restore visible-data autoscaling while retaining the selected display mode. */
@@ -2493,6 +2518,50 @@ export class Chart {
     const { range: _range, ...configuration } = this.priceScale;
     this.priceScale = { ...configuration, autoScale: true };
     this.render();
+    this.emitPriceScaleChange();
+  }
+
+  /** Restore the primary price pane to visible-data autoscaling. */
+  public fitPriceScale(): void {
+    this.resetPriceScale();
+  }
+
+  /** Pan the primary price viewport by logical plot pixels and retain the manual range. */
+  public panPriceScale(deltaPixels: number): void {
+    this.assertAlive();
+    if (!Number.isFinite(deltaPixels)) return;
+    const context = this.getPrimaryScaleContext();
+    if (context === null) return;
+    const range = context.scale.getScaleRange();
+    const span = range.max - range.min;
+    const height = Math.max(1, context.bounds.bottom - context.bounds.top);
+    const shift = -(deltaPixels / height) * span;
+    this.setPriceScaleFromScaleRange(range.min + shift, range.max + shift, context.scale);
+  }
+
+  /** Zoom the primary price viewport around a normalized vertical anchor. */
+  public zoomPriceScale(scale: number, anchorRatio = 0.5): void {
+    this.assertAlive();
+    if (!Number.isFinite(scale) || scale <= 0) return;
+    const context = this.getPrimaryScaleContext();
+    if (context === null) return;
+    const range = context.scale.getScaleRange();
+    const safeAnchor = Math.min(1, Math.max(0, anchorRatio));
+    const anchor = range.min + safeAnchor * (range.max - range.min);
+    const nextSpan = Math.max(Number.EPSILON, (range.max - range.min) * scale);
+    const nextMin = anchor - safeAnchor * nextSpan;
+    const nextMax = anchor + (1 - safeAnchor) * nextSpan;
+    this.setPriceScaleFromScaleRange(nextMin, nextMax, context.scale);
+  }
+
+  /** Alias with concise naming for integrations that expose a shared viewport controller. */
+  public panPrice(deltaPixels: number): void {
+    this.panPriceScale(deltaPixels);
+  }
+
+  /** Alias with concise naming for integrations that expose a shared viewport controller. */
+  public zoomPrice(scale: number, anchorRatio = 0.5): void {
+    this.zoomPriceScale(scale, anchorRatio);
   }
 
   /** Return a defensive snapshot of the selected price-scale configuration. */
@@ -2816,7 +2885,10 @@ export class Chart {
     this.canvas.removeEventListener("touchend", this.handleTouchEnd);
     this.canvas.removeEventListener("touchcancel", this.handleTouchEnd);
     this.canvas.removeEventListener("wheel", this.handleWheel);
+    this.canvas.removeEventListener("dblclick", this.handleDoubleClick);
     this.canvas.removeEventListener("keydown", this.handleKeyDown);
+    this.touchPointers.clear();
+    this.pinchGesture = null;
     // Release GPU/backing-store pixels and renderer frame caches before detach.
     this.renderer.dispose();
     this.canvas.width = 0;
@@ -2873,6 +2945,52 @@ export class Chart {
       this.suppressNextPointerDown = false;
       return;
     }
+    if (event.button !== 0) return;
+    if (event.pointerType === "touch") {
+      this.touchPointers.set(event.pointerId, position);
+      if (this.touchPointers.size >= 2) {
+        const primary = this.getPrimaryScaleContext();
+        const distance = touchDistance(this.touchPointers);
+        if (primary !== null && distance !== null) {
+          const points = [...this.touchPointers.values()];
+          const centerY = points.reduce((sum, point) => sum + point.y, 0) / points.length;
+          this.pinchGesture = {
+            startDistance: Math.max(1, distance),
+            startScaleRange: primary.scale.getScaleRange(),
+            startViewport: this.model.getViewportState(),
+            anchorRatio: (primary.bounds.bottom - centerY) / Math.max(1, primary.bounds.bottom - primary.bounds.top),
+          };
+          this.pointerInteraction = null;
+          this.dragging = false;
+          this.canvas.setPointerCapture(event.pointerId);
+          event.preventDefault();
+          return;
+        }
+      }
+    }
+    const primary = this.getPrimaryScaleContext();
+    const axis = primary === null ? null : this.axisInteraction(position, primary.bounds);
+    if (primary !== null && axis !== null && this.interaction.axisResize) {
+      const scaleRange = primary.scale.getScaleRange();
+      const startViewport = this.model.getViewportState();
+      this.pointerInteraction = {
+        kind: axis,
+        pointerId: event.pointerId,
+        startX: position.x,
+        startY: position.y,
+        startScaleRange: scaleRange,
+        ...(axis === "price-scale" ? {
+          anchorRatio: (primary.bounds.bottom - position.y) / Math.max(1, primary.bounds.bottom - primary.bounds.top),
+        } : {}),
+        ...(axis === "time-scale" ? { startViewport } : {}),
+      };
+      this.dragging = false;
+      this.activeDrawing = null;
+      this.canvas.style.cursor = axis === "price-scale" ? "ns-resize" : "ew-resize";
+      this.canvas.setPointerCapture(event.pointerId);
+      event.preventDefault();
+      return;
+    }
     if (this.handlePendingAnchoredVwapAnchor(position)) return;
     if (this.handlePendingDrawingPoint(position)) return;
 
@@ -2901,6 +3019,16 @@ export class Chart {
     this.selectedDrawingId = null;
     this.emit("drawingSelection", { id: null });
     this.activeDrawing = null;
+    const panScaleRange = primary?.scale.getScaleRange();
+    this.pointerInteraction = this.interaction.pointerPan
+      ? {
+        kind: "pan",
+        pointerId: event.pointerId,
+        startX: position.x,
+        startY: position.y,
+        ...(panScaleRange === undefined ? {} : { startScaleRange: panScaleRange }),
+      }
+      : null;
     this.dragging = this.interaction.pointerPan;
     this.lastPointerX = position.x;
     this.canvas.setPointerCapture(event.pointerId);
@@ -2944,25 +3072,63 @@ export class Chart {
     }, this.pendingDrawing.options.snap);
     this.pendingDrawing.points.push(point);
     const tool = this.drawingEngine.getTool(this.pendingDrawing.type);
-    if (this.pendingDrawing.points.length >= tool.minPoints) {
-      const { type, options, points } = this.pendingDrawing;
-      const drawing = this.drawingEngine.create(type, {
-        points,
-        ...(options.style === undefined ? {} : { style: { ...options.style } }),
-        ...(options.text === undefined ? {} : { text: options.text }),
-        ...(options.zIndex === undefined ? {} : { zIndex: options.zIndex }),
-      });
-      this.selectedDrawingId = drawing.id;
-      this.emit("drawingSelection", { id: drawing.id });
-      this.emit("toolActivation", { type, active: false });
+    if (this.pendingDrawing.points.length >= tool.minPoints && tool.maxPoints === tool.minPoints) this.completePendingDrawing();
+    else if (this.pendingDrawing.points.length >= tool.maxPoints) this.completePendingDrawing();
+    this.render();
+    return true;
+  }
+
+  private completePendingDrawing(): boolean {
+    const pending = this.pendingDrawing;
+    if (pending === null) return false;
+    const tool = this.drawingEngine.getTool(pending.type);
+    if (pending.points.length < tool.minPoints) return false;
+    const drawing = this.drawingEngine.create(pending.type, {
+      points: pending.points,
+      ...(pending.options.style === undefined ? {} : { style: { ...pending.options.style } }),
+      ...(pending.options.text === undefined ? {} : { text: pending.options.text }),
+      ...(pending.options.zIndex === undefined ? {} : { zIndex: pending.options.zIndex }),
+    });
+    this.selectedDrawingId = drawing.id;
+    this.emit("drawingSelection", { id: drawing.id });
+    if (pending.options.keepActive === true) {
+      this.pendingDrawing = { type: pending.type, options: { ...pending.options }, points: [] };
+    } else {
+      this.emit("toolActivation", { type: pending.type, active: false });
       this.pendingDrawing = null;
     }
-    this.render();
     return true;
   }
 
   private readonly handlePointerMove = (event: PointerEvent): void => {
     const position = this.pointerPosition(event);
+    if (event.pointerType === "touch") this.touchPointers.set(event.pointerId, position);
+    if (this.pinchGesture !== null) {
+      const distance = touchDistance(this.touchPointers);
+      const primary = this.getPrimaryScaleContext();
+      if (distance !== null && primary !== null) {
+        const gesture = this.pinchGesture;
+        const spanFactor = gesture.startDistance / Math.max(1, distance);
+        if (gesture.startScaleRange !== undefined) {
+          const anchor = gesture.startScaleRange.min + gesture.anchorRatio * (gesture.startScaleRange.max - gesture.startScaleRange.min);
+          const nextSpan = Math.max(Number.EPSILON, (gesture.startScaleRange.max - gesture.startScaleRange.min) * spanFactor);
+          this.setPriceScaleFromScaleRange(anchor - gesture.anchorRatio * nextSpan, anchor + (1 - gesture.anchorRatio) * nextSpan, primary.scale, false);
+        }
+        if (gesture.startViewport !== undefined) {
+          const nextCount = Math.max(1, Math.min(this.model.getVisibleData().times.length, Math.round(gesture.startViewport.visibleCount * spanFactor)));
+          const nextStart = Math.max(0, gesture.startViewport.rangeStart + Math.round((gesture.startViewport.visibleCount - nextCount) * 0.5));
+          this.model.setViewportState({ rangeStart: nextStart, visibleCount: nextCount });
+          this.emitViewportChange();
+        }
+        this.scheduleViewportRender();
+      }
+      return;
+    }
+    if (this.pointerInteraction === null && this.activeDrawing === null) {
+      const primary = this.getPrimaryScaleContext();
+      const axis = primary === null ? null : this.axisInteraction(position, primary.bounds);
+      this.canvas.style.cursor = axis === "price-scale" ? "ns-resize" : axis === "time-scale" ? "ew-resize" : "crosshair";
+    }
     if (this.activeDrawing !== null) {
       const drawingContext = this.getDrawingContext();
       if (drawingContext !== null) {
@@ -2983,12 +3149,44 @@ export class Chart {
       return;
     }
 
-    const viewportChanged = this.dragging;
-    if (this.dragging) {
+    const interaction = this.pointerInteraction;
+    const viewportChanged = interaction !== null;
+    if (interaction?.kind === "pan") {
       const delta = position.x - this.lastPointerX;
-      this.model.pan(-delta / Math.max(this.model.barSpacing, 1));
+      if (Math.abs(delta) > 0) this.model.pan(-delta / Math.max(this.model.barSpacing, 1));
+      const verticalDelta = position.y - interaction.startY;
+      if (Math.abs(verticalDelta) > 0) {
+        const context = this.getPrimaryScaleContext();
+        const startRange = interaction.startScaleRange;
+        if (context !== null && startRange !== undefined) {
+          const height = Math.max(1, context.bounds.bottom - context.bounds.top);
+          const shift = -(verticalDelta / height) * (startRange.max - startRange.min);
+          this.setPriceScaleFromScaleRange(startRange.min + shift, startRange.max + shift, context.scale, false);
+        }
+      }
       this.emitViewportChange();
       this.lastPointerX = position.x;
+    } else if (interaction?.kind === "price-scale") {
+      const context = this.getPrimaryScaleContext();
+      const startRange = interaction.startScaleRange;
+      if (context !== null && startRange !== undefined) {
+        const height = Math.max(1, context.bounds.bottom - context.bounds.top);
+        const ratio = interaction.anchorRatio ?? 0.5;
+        const factor = Math.exp((position.y - interaction.startY) / Math.max(80, height));
+        const anchor = startRange.min + ratio * (startRange.max - startRange.min);
+        const nextSpan = Math.max(Number.EPSILON, (startRange.max - startRange.min) * factor);
+        this.setPriceScaleFromScaleRange(anchor - ratio * nextSpan, anchor + (1 - ratio) * nextSpan, context.scale, false);
+      }
+    } else if (interaction?.kind === "time-scale") {
+      const start = interaction.startViewport;
+      if (start !== undefined) {
+        const factor = Math.exp(-(position.x - interaction.startX) / 240);
+        const nextCount = Math.max(1, Math.min(this.model.getVisibleData().times.length, Math.round(start.visibleCount * factor)));
+        const anchorIndex = start.rangeStart + Math.round((start.visibleCount - 1) * 0.5);
+        const nextStart = Math.max(0, anchorIndex - Math.round((nextCount - 1) * 0.5));
+        this.model.setViewportState({ rangeStart: nextStart, visibleCount: nextCount });
+        this.emitViewportChange();
+      }
     }
 
     if (this.interaction.crosshair) {
@@ -3000,15 +3198,19 @@ export class Chart {
   };
 
   private readonly handlePointerUp = (event: PointerEvent): void => {
+    if (event.pointerType === "touch") this.touchPointers.delete(event.pointerId);
     this.dragging = false;
     this.activeDrawing = null;
+    this.pointerInteraction = null;
+    if (this.touchPointers.size < 2) this.pinchGesture = null;
+    this.canvas.style.cursor = "crosshair";
     if (this.canvas.hasPointerCapture(event.pointerId)) {
       this.canvas.releasePointerCapture(event.pointerId);
     }
   };
 
   private readonly handlePointerLeave = (): void => {
-    if (!this.dragging) {
+    if (this.pointerInteraction === null && !this.dragging) {
       this.crosshair = null;
       if (this.interaction.crosshair) this.emitCrosshair(null, null);
       this.renderCrosshairFrame();
@@ -3020,6 +3222,14 @@ export class Chart {
     event.preventDefault();
     const factor = event.deltaY < 0 ? 0.8 : 1.25;
     const primary = this.getPrimaryScaleContext();
+    if (primary !== null) {
+      const position = this.clientPosition(event.clientX, event.clientY);
+      if (this.axisInteraction(position, primary.bounds) === "price-scale") {
+        const ratio = (primary.bounds.bottom - position.y) / Math.max(1, primary.bounds.bottom - primary.bounds.top);
+        this.zoomPriceScale(factor, ratio);
+        return;
+      }
+    }
     const plotLeft = primary?.bounds.left ?? 0;
     const plotWidth = primary === null || primary === undefined ? this.width : primary.bounds.right - primary.bounds.left;
     const visualAnchor = (event.offsetX - plotLeft) / Math.max(plotWidth, 1);
@@ -3029,7 +3239,47 @@ export class Chart {
     this.scheduleViewportRender();
   };
 
+  private readonly handleDoubleClick = (event: MouseEvent): void => {
+    const position = this.clientPosition(event.clientX, event.clientY);
+    if (this.pendingDrawing !== null && this.handlePendingDrawingPoint(position)) {
+      this.completePendingDrawing();
+      event.preventDefault();
+      return;
+    }
+    const primary = this.getPrimaryScaleContext();
+    if (primary === null) return;
+    const axis = this.axisInteraction(position, primary.bounds);
+    if (axis === "price-scale") {
+      event.preventDefault();
+      this.resetPriceScale();
+    } else if (axis === "time-scale") {
+      event.preventDefault();
+      this.resetView();
+    }
+  };
+
   private readonly handleKeyDown = (event: KeyboardEvent): void => {
+    if (event.key === "Escape") {
+      if (this.pendingDrawing !== null) {
+        this.cancelDrawing();
+        event.preventDefault();
+        return;
+      }
+      if (this.pointerInteraction !== null) {
+        this.pointerInteraction = null;
+        this.dragging = false;
+        this.canvas.style.cursor = "crosshair";
+        event.preventDefault();
+        return;
+      }
+    }
+    if (event.key === "Enter" && this.pendingDrawing !== null) {
+      if (this.completePendingDrawing()) {
+        event.preventDefault();
+        this.render();
+      }
+      return;
+    }
     if (!this.interaction.keyboardShortcuts) return;
     const shortcut = keyboardShortcut(event);
     if (shortcut === null) return;
@@ -3047,6 +3297,7 @@ export class Chart {
     this.canvas.addEventListener("touchend", this.handleTouchEnd);
     this.canvas.addEventListener("touchcancel", this.handleTouchEnd);
     this.canvas.addEventListener("wheel", this.handleWheel, { passive: false });
+    this.canvas.addEventListener("dblclick", this.handleDoubleClick);
     this.canvas.addEventListener("keydown", this.handleKeyDown);
   }
 
@@ -3103,6 +3354,10 @@ export class Chart {
   private emitViewportChange(): void {
     const { from, to } = this.model.getVisibleData();
     this.emit("viewportChange", { from, to });
+  }
+
+  private emitPriceScaleChange(): void {
+    this.emit("priceScaleChange", { options: this.getPriceScaleOptions(), state: this.getPriceScaleState() });
   }
 
   private emit<Name extends ChartEventName>(name: Name, event: ChartEvents[Name]): void {
@@ -3735,6 +3990,7 @@ export class Chart {
         paneId: series.paneId,
         ...(series.title === undefined ? {} : { title: series.title }),
         style: { ...series.style },
+      ...(series.scaleReferencePrice === undefined ? {} : { scaleReferencePrice: series.scaleReferencePrice }),
         data: series.data.map((point) => ({ ...point })),
       })),
       panes: paneBounds.map(({ id, left, right, top, bottom }) => ({ id, left, right, top, bottom })),
@@ -3767,6 +4023,8 @@ export class Chart {
       marginTop: this.priceScale.marginTop,
       marginBottom: this.priceScale.marginBottom,
       axisVisible: this.priceScale.axisVisible,
+      ...(this.priceScale.invert === undefined ? {} : { invert: this.priceScale.invert }),
+      ...(this.priceScale.scalePriceChartOnly === undefined ? {} : { scalePriceChartOnly: this.priceScale.scalePriceChartOnly }),
       ...options,
     };
     const normalized = normalizePriceScaleOptions(base);
@@ -3781,12 +4039,35 @@ export class Chart {
     };
   }
 
+  private setPriceScaleFromScaleRange(min: number, max: number, scale: import("./core/scales.js").PriceScale, renderNow = true): void {
+    let nextMin = min;
+    let nextMax = max;
+    const rawMin = scale.priceForScaleValue(Math.min(nextMin, nextMax));
+    const rawMax = scale.priceForScaleValue(Math.max(nextMin, nextMax));
+    if (!Number.isFinite(rawMin) || !Number.isFinite(rawMax)) return;
+    this.priceScale = {
+      ...this.priceScale,
+      autoScale: false,
+      range: normalizePriceScaleRange({ min: Math.min(rawMin, rawMax), max: Math.max(rawMin, rawMax) }),
+    };
+    if (renderNow) this.render();
+    this.emitPriceScaleChange();
+  }
+
+  private axisInteraction(position: { readonly x: number; readonly y: number }, bounds: { readonly left: number; readonly right: number; readonly top: number; readonly bottom: number }): "price-scale" | "time-scale" | null {
+    const inPriceGutter = (position.x >= 0 && position.x < bounds.left) || (position.x > bounds.right && position.x <= this.width);
+    if (inPriceGutter && position.y >= bounds.top && position.y <= bounds.bottom) return "price-scale";
+    const lastPane = getPaneBounds(this.width, this.height, this.model.getVisibleData().panes).at(-1);
+    if (lastPane !== undefined && position.y >= lastPane.bottom && position.x >= bounds.left && position.x <= bounds.right) return "time-scale";
+    return null;
+  }
+
   private getCurrentPrimaryRange(): PriceScaleRange | undefined {
     const data = this.model.getVisibleData();
     const main = data.panes.find((pane) => pane.id === "main") ?? data.panes[0];
     return main === undefined || main.series.length === 0
       ? undefined
-      : getPaneScaleRange(main.series);
+      : getPaneScaleRange(main.series, this.getResolvedPriceScaleConfiguration());
   }
 
   private getResolvedPriceScaleConfiguration(): PriceScaleConfiguration {
@@ -4135,6 +4416,9 @@ export class Chart {
         this.assertAlive();
         this.model.setSeriesStyle(id, style);
         this.render();
+      },
+      setScaleReferencePrice: (referencePrice) => {
+        this.setSeriesScaleReferencePrice(id, referencePrice);
       },
       remove: () => {
         this.removeSeries(id);
@@ -4996,6 +5280,7 @@ function resolveInteraction(options: ChartInteractionOptions | undefined): Requi
     pointerPan: options?.pointerPan ?? true,
     crosshair: options?.crosshair ?? true,
     keyboardShortcuts: options?.keyboardShortcuts ?? true,
+    axisResize: options?.axisResize ?? true,
   };
 }
 
@@ -5354,4 +5639,11 @@ function bindWorkerAbort<T>(signal: AbortSignal | undefined, task: KlineScriptWo
   if (signal.aborted) onAbort();
   else signal.addEventListener("abort", onAbort, { once: true });
   return () => signal.removeEventListener("abort", onAbort);
+}
+
+function touchDistance(pointers: ReadonlyMap<number, { readonly x: number; readonly y: number }>): number | null {
+  const values = [...pointers.values()];
+  const first = values[0];
+  const second = values[1];
+  return first === undefined || second === undefined ? null : Math.hypot(second.x - first.x, second.y - first.y);
 }

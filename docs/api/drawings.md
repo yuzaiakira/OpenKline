@@ -49,12 +49,34 @@ while replay is active. The protected API baseline is intentionally unchanged.
 
 ## Built-in types and options
 
-The built-in types are `horizontal-line`, `vertical-line`, `trend-line`,
-`ray`, `extended-line`, `parallel-channel`, `rectangle`,
-`fibonacci-retracement`, `fibonacci-extension`, `price-range`, `date-range`,
-`long-position`, `short-position`, and `text`. A drawing point is
-`{ time: number, price: number }`. Text drawings also require a non-empty
-`text` option.
+The built-in registry covers the following groups:
+
+- lines and channels: `trend-line`, `ray`, `extended-line`,
+  `horizontal-line`, `horizontal-ray`, `vertical-line`, `cross-line`, `arrow`,
+  `info-line`, `trend-angle`, `parallel-channel`, `regression-channel`,
+  `flat-top-channel`, `flat-bottom-channel`, `pitchfork`,
+  `schiff-pitchfork`, and `modified-schiff-pitchfork`;
+- Fibonacci/Gann: `fibonacci-retracement`, `fibonacci-extension`,
+  `fibonacci-channel`, `fibonacci-time-zones`, `fibonacci-time-zone`,
+  `fibonacci-circles`, `fibonacci-arcs`, `fibonacci-fan`, `fibonacci-wedge`,
+  `gann-fan`, and `gann-box`;
+- patterns and projections: `abcd`, `xabcd`, `head-and-shoulders`,
+  `triangle-pattern`, `elliott-wave-impulse`, `elliott-wave-correction`,
+  `cyclic-lines`, and `forecast-projection`;
+- measurement and positions: `price-range`, `date-range`,
+  `date-price-range`, `ruler`, `long-position`, `short-position`,
+  `risk-reward`, and `anchored-vwap`;
+- shapes and annotations: `rectangle`, `rotated-rectangle`, `ellipse`,
+  `circle`, `triangle`, `polyline`, `path`, `brush`, `freehand`, `arc`,
+  `curve`, `text`, `anchored-text`, `note`, `callout`, `price-label`, `dot`,
+  `arrow-marker`, `flag-marker`, `vertical-annotation-label`, and
+  `horizontal-annotation-label`.
+
+A drawing point is `{ time: number, price: number }`. Text-bearing tools such
+as `text`, `anchored-text`, `note`, and `callout` require a non-empty `text`
+option. Variable-point paths accept up to their registered maximum and finish
+interactively with Enter or a double click. `DrawingStartOptions.keepActive`
+restarts a tool after each completed object.
 
 The ray extends from its first anchor through its second anchor to the visible
 pane edge. An extended line clips the infinite line in both directions. A
@@ -71,9 +93,10 @@ price labels, and a calculated R:R ratio. Position sizing and broker orders are
 outside this drawing contract; these objects are analysis annotations only.
 
 `DrawingStyle` supports `color`, `fillColor`, `textColor`, `lineWidth`,
-`visible`, and `locked`. Hidden objects are not rendered or hit-tested. Locked
-objects can still be selected and serialized, but pointer movement and point
-updates are ignored. Higher `zIndex` objects are rendered and hit-tested later.
+`visible`, `locked`, `levels`, and `showLabels`. Hidden objects are not
+rendered or hit-tested. Locked objects can still be selected and serialized,
+but pointer movement and point updates are ignored. Higher `zIndex` objects
+are rendered and hit-tested later.
 
 `DrawingApi` exposes `getSnapshot`, `setPoints`, `setStyle`, `setVisible`,
 `setLocked`, `setText`, `setZIndex`, and `remove`. Pointer selection near an

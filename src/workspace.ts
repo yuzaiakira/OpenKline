@@ -41,6 +41,7 @@ export interface WorkspaceSeries {
   readonly title?: string;
   readonly style: SeriesStyle;
   readonly band?: { readonly group: string; readonly role: "upper" | "lower" };
+  readonly scaleReferencePrice?: number;
   readonly data: readonly SeriesPoint[];
 }
 
@@ -710,6 +711,7 @@ function parseSeries(value: unknown): WorkspaceSeries[] {
     const data = item.data.map((point) => parseSeriesPoint(point, item.type));
     validateOrderedTimes(data, item.id);
     if (item.title !== undefined && typeof item.title !== "string") throw new WorkspaceValidationError(`Invalid series title: ${item.id}`);
+    if (item.scaleReferencePrice !== undefined && (!isFiniteNumber(item.scaleReferencePrice) || item.scaleReferencePrice <= 0)) throw new WorkspaceValidationError(`Invalid series scale reference: ${item.id}`);
     const style = parseSeriesStyle(item.style);
     const band = item.band === undefined ? undefined : parseBand(item.band);
     ids.add(item.id);
@@ -720,6 +722,7 @@ function parseSeries(value: unknown): WorkspaceSeries[] {
       ...(item.title === undefined ? {} : { title: item.title }),
       style,
       ...(band === undefined ? {} : { band }),
+      ...(item.scaleReferencePrice === undefined ? {} : { scaleReferencePrice: item.scaleReferencePrice }),
       data,
     };
   });
@@ -886,6 +889,8 @@ function isPriceScaleConfiguration(value: unknown): value is PriceScaleConfigura
     || !isFiniteNumber(value.marginTop) || value.marginTop < 0 || value.marginTop >= 1
     || !isFiniteNumber(value.marginBottom) || value.marginBottom < 0 || value.marginBottom >= 1
     || typeof value.axisVisible !== "boolean"
+    || (value.invert !== undefined && typeof value.invert !== "boolean")
+    || (value.scalePriceChartOnly !== undefined && typeof value.scalePriceChartOnly !== "boolean")
     || (value.referencePrice !== undefined && (!isFiniteNumber(value.referencePrice) || value.referencePrice <= 0))) {
     return false;
   }
@@ -898,7 +903,15 @@ function isSeriesType(value: unknown): value is SeriesType {
 }
 
 function isDrawingStyle(value: unknown): value is DrawingStyle {
-  return isPlainObject(value) && (value.color === undefined || typeof value.color === "string") && (value.fillColor === undefined || typeof value.fillColor === "string") && (value.textColor === undefined || typeof value.textColor === "string") && (value.lineWidth === undefined || isFiniteNumber(value.lineWidth)) && (value.visible === undefined || typeof value.visible === "boolean") && (value.locked === undefined || typeof value.locked === "boolean");
+  return isPlainObject(value)
+    && (value.color === undefined || typeof value.color === "string")
+    && (value.fillColor === undefined || typeof value.fillColor === "string")
+    && (value.textColor === undefined || typeof value.textColor === "string")
+    && (value.lineWidth === undefined || isFiniteNumber(value.lineWidth))
+    && (value.visible === undefined || typeof value.visible === "boolean")
+    && (value.locked === undefined || typeof value.locked === "boolean")
+    && (value.levels === undefined || (Array.isArray(value.levels) && value.levels.every(isFiniteNumber)))
+    && (value.showLabels === undefined || typeof value.showLabels === "boolean");
 }
 
 function isPlainObject(value: unknown): value is Record<string, any> {

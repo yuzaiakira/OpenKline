@@ -60,6 +60,8 @@ export interface SeriesOptions {
   pane?: string;
   style?: SeriesStyle;
   band?: SeriesBand;
+  /** Optional raw-price baseline used by percentage/indexed primary-scale rendering. */
+  scaleReferencePrice?: number;
 }
 
 export interface PaneOptions {
@@ -138,6 +140,10 @@ export interface PriceScaleOptions {
   marginBottom?: number;
   /** Render numeric labels for the primary price axis. */
   axisVisible?: boolean;
+  /** Draw higher raw prices toward the bottom of the pane. */
+  invert?: boolean;
+  /** Autoscale from the primary candle/OHLC series only. */
+  scalePriceChartOnly?: boolean;
 }
 
 export interface PriceScaleConfiguration {
@@ -147,6 +153,8 @@ export interface PriceScaleConfiguration {
   readonly marginTop: number;
   readonly marginBottom: number;
   readonly axisVisible: boolean;
+  readonly invert?: boolean;
+  readonly scalePriceChartOnly?: boolean;
   /** Present only while autoscale is disabled. Values remain raw prices. */
   readonly range?: PriceScaleRange;
 }
@@ -184,6 +192,8 @@ export interface ChartInteractionOptions {
   crosshair?: boolean;
   /** Allow plugin command shortcuts while the chart canvas is focused; enabled by default. */
   keyboardShortcuts?: boolean;
+  /** Enable direct price/time-axis resizing; enabled by default. */
+  axisResize?: boolean;
 }
 
 export interface SymbolInfo {
@@ -241,6 +251,7 @@ export interface ChartEvents {
   chartDestroy: { timestamp: number };
   dataUpdated: { kind: "set" | "update"; time: number | null; appendOnly: boolean };
   viewportChange: { from: number; to: number };
+  priceScaleChange: { options: PriceScaleConfiguration; state: PriceScaleState };
   indicatorChange: { action: "add" | "remove" | "update"; id: string; indicatorId: string };
   drawingSelection: { id: string | null };
   toolActivation: { type: string; active: boolean };
@@ -268,6 +279,7 @@ export interface SeriesApi<T extends SeriesPoint> {
   update(point: T): void;
   getData(): T[];
   setStyle(style: SeriesStyle): void;
+  setScaleReferencePrice(referencePrice?: number): void;
   remove(): void;
 }
 
@@ -278,6 +290,7 @@ export interface ChartSeriesInfo {
   readonly paneId: string;
   readonly title?: string;
   readonly style: SeriesStyle;
+  readonly scaleReferencePrice?: number;
   readonly dataLength: number;
 }
 

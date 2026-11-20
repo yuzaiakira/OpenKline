@@ -20,6 +20,14 @@ export interface TimeAxisTick {
   readonly label: string;
 }
 
+export interface PriceAxisTick {
+  /** Raw price represented by this tick. */
+  readonly price: number;
+  /** Display value after the active price-scale transformation. */
+  readonly value: number;
+  readonly label: string;
+}
+
 export interface TimeAxisTickOptions {
   readonly locale: string;
   readonly timeZone: string;
@@ -244,6 +252,7 @@ export class PriceScale {
   private readonly configuration: PriceScaleConfiguration;
   private readonly activeTransform: PriceScaleMode;
   private readonly scaleDiagnostic: PriceScaleDiagnostic | undefined;
+  private readonly inverted: boolean;
 
   /**
    * Maps raw financial prices to pixels. Percentage and indexed modes change
@@ -267,10 +276,23 @@ export class PriceScale {
     const resolved = resolveTransform(min, max, this.configuration);
     this.activeTransform = resolved.mode;
     this.scaleDiagnostic = resolved.diagnostic;
+    this.inverted = this.configuration.invert === true;
     const transformedMin = transformPrice(min, resolved.mode, this.configuration.referencePrice);
     const transformedMax = transformPrice(max, resolved.mode, this.configuration.referencePrice);
     const sourceRange = transformedMax - transformedMin;
-    if (sourceRange === 0) {
+    const manualRange = this.configuration.autoScale === false && range !== undefined;
+    if (manualRange) {
+      const lower = Math.min(transformedMin, transformedMax);
+      const upper = Math.max(transformedMin, transformedMax);
+      if (upper === lower) {
+        const padding = Math.max(Math.abs(lower) * 0.01, resolved.mode === "logarithmic" ? 0.01 : 1);
+        this.transformedPriceMin = lower - padding;
+        this.transformedPriceMax = upper + padding;
+      } else {
+        this.transformedPriceMin = lower;
+        this.transformedPriceMax = upper;
+      }
+    } else if (sourceRange === 0) {
       // Preserve the historic single-value behavior: padding gives the scale a
       // finite extent even when a dataset contains only one price.
       const padding = Math.max(
@@ -292,15 +314,78 @@ export class PriceScale {
   }
 
   public yForPrice(price: number): number {
-    const transformed = transformPrice(price, this.activeTransform, this.configuration.referencePrice);
+    return this.yForScaleValue(transformPrice(price, this.activeTransform, this.configuration.referencePrice));
+  }
+
+  /** Map an already transformed value into the vertical pixel domain. */
+  public yForScaleValue(value: number): number {
+    const transformed = Number.isFinite(value) ? value : this.transformedPriceMin;
     const ratio = (transformed - this.transformedPriceMin) / (this.transformedPriceMax - this.transformedPriceMin);
-    return this.pixelBottom - ratio * (this.pixelBottom - this.pixelTop);
+    const visualRatio = this.inverted ? 1 - ratio : ratio;
+    return this.pixelBottom - visualRatio * (this.pixelBottom - this.pixelTop);
   }
 
   public priceForY(y: number): number {
-    const ratio = (this.pixelBottom - y) / (this.pixelBottom - this.pixelTop);
+    const visualRatio = (this.pixelBottom - y) / (this.pixelBottom - this.pixelTop);
+    const ratio = this.inverted ? 1 - visualRatio : visualRatio;
     const transformed = this.transformedPriceMin + ratio * (this.transformedPriceMax - this.transformedPriceMin);
     return inverseTransform(transformed, this.activeTransform, this.configuration.referencePrice);
+  }
+
+  /** Convert a raw price into the active scale domain. */
+  public scaleValueForPrice(price: number): number {
+    return transformPrice(price, this.activeTransform, this.configuration.referencePrice);
+  }
+
+  /** Convert a value in the active scale domain back into a raw price. */
+  public priceForScaleValue(value: number): number {
+    return inverseTransform(value, this.activeTransform, this.configuration.referencePrice);
+  }
+
+  /** Return the finite transformed viewport domain used for pixel mapping. */
+  public getScaleRange(): { readonly min: number; readonly max: number } {
+    return { min: this.transformedPriceMin, max: this.transformedPriceMax };
+  }
+
+  /** Return the raw-price viewport domain used for this scale. */
+  public getRawRange(): PriceScaleRange {
+    return { min: this.rawPriceMin, max: this.rawPriceMax };
+  }
+
+  /** Generate stable, human-readable ticks for the active display mode. */
+  public getTicks(precision = 2, maximumTickCount = 8): PriceAxisTick[] {
+    const safePrecision = Math.max(0, Math.min(100, Math.floor(precision)));
+    const count = Math.max(2, Math.min(20, Math.floor(maximumTickCount)));
+    const values: number[] = [];
+    if (this.activeTransform === "logarithmic") {
+      const minimum = Math.max(Number.MIN_VALUE, this.priceForScaleValue(this.transformedPriceMin));
+      const maximum = Math.max(minimum, this.priceForScaleValue(this.transformedPriceMax));
+      const firstExponent = Math.floor(Math.log10(minimum));
+      const lastExponent = Math.ceil(Math.log10(maximum));
+      for (let exponent = firstExponent; exponent <= lastExponent && values.length < 256; exponent += 1) {
+        const base = 10 ** exponent;
+        for (const multiplier of [1, 2, 5]) {
+          const price = base * multiplier;
+          if (price >= minimum && price <= maximum && Number.isFinite(price)) values.push(price);
+        }
+      }
+      if (values.length === 0) values.push(minimum, maximum);
+    } else {
+      const span = Math.max(Math.abs(this.transformedPriceMax - this.transformedPriceMin), Number.EPSILON);
+      const step = niceStep(span / Math.max(1, count - 1));
+      const first = Math.ceil(this.transformedPriceMin / step) * step;
+      for (let value = first, guard = 0; value <= this.transformedPriceMax + step * 0.001 && guard < 256; value += step, guard += 1) {
+        if (Number.isFinite(value)) values.push(value);
+      }
+      if (values.length === 0) values.push(this.transformedPriceMin, this.transformedPriceMax);
+    }
+    const selected = values.length <= count ? values : sampleTicks(values, count);
+    return selected
+      .map((value) => {
+        const price = this.priceForScaleValue(value);
+        return { price, value, label: this.formatPrice(price, safePrecision) };
+      })
+      .filter((tick) => Number.isFinite(tick.price) && Number.isFinite(tick.value));
   }
 
   /** Format the price in the user-selected display mode without losing raw precision. */
@@ -375,6 +460,8 @@ export function normalizePriceScaleOptions(options: PriceScaleOptions | PriceSca
     marginTop,
     marginBottom,
     axisVisible: options.axisVisible ?? true,
+    ...(options.invert === undefined ? {} : { invert: options.invert }),
+    ...(options.scalePriceChartOnly === undefined ? {} : { scalePriceChartOnly: options.scalePriceChartOnly }),
   };
 }
 
@@ -411,17 +498,36 @@ function resolveTransform(min: number, max: number, configuration: PriceScaleCon
 }
 
 function transformPrice(price: number, mode: PriceScaleMode, referencePrice: number | undefined): number {
-  if (mode === "logarithmic") return Math.log(price);
-  if (mode === "percentage") return ((price / (referencePrice ?? 1)) - 1) * 100;
-  if (mode === "indexed") return price / (referencePrice ?? 1) * 100;
-  return price;
+  const finitePrice = Number.isFinite(price) ? price : 0;
+  if (mode === "logarithmic") return Math.log(Math.max(Number.MIN_VALUE, finitePrice > 0 ? finitePrice : Number.MIN_VALUE));
+  if (mode === "percentage") return ((finitePrice / (referencePrice ?? 1)) - 1) * 100;
+  if (mode === "indexed") return finitePrice / (referencePrice ?? 1) * 100;
+  return finitePrice;
 }
 
 function inverseTransform(value: number, mode: PriceScaleMode, referencePrice: number | undefined): number {
-  if (mode === "logarithmic") return Math.exp(value);
-  if (mode === "percentage") return (value / 100 + 1) * (referencePrice ?? 1);
-  if (mode === "indexed") return value / 100 * (referencePrice ?? 1);
-  return value;
+  const finiteValue = Number.isFinite(value) ? value : 0;
+  if (mode === "logarithmic") return Math.max(Number.MIN_VALUE, Math.exp(finiteValue));
+  if (mode === "percentage") return (finiteValue / 100 + 1) * (referencePrice ?? 1);
+  if (mode === "indexed") return finiteValue / 100 * (referencePrice ?? 1);
+  return finiteValue;
+}
+
+function niceStep(target: number): number {
+  if (!Number.isFinite(target) || target <= 0) return 1;
+  const exponent = Math.floor(Math.log10(target));
+  const fraction = target / 10 ** exponent;
+  const niceFraction = fraction <= 1 ? 1 : fraction <= 2 ? 2 : fraction <= 5 ? 5 : 10;
+  return niceFraction * 10 ** exponent;
+}
+
+function sampleTicks(values: readonly number[], count: number): number[] {
+  if (values.length <= count) return [...values];
+  const result: number[] = [];
+  for (let index = 0; index < count; index += 1) {
+    result.push(values[Math.round(index * (values.length - 1) / (count - 1))]!);
+  }
+  return [...new Set(result)];
 }
 
 function isMargin(value: number): boolean {

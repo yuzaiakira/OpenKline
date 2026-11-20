@@ -145,7 +145,10 @@ export class DrawingEngine {
     this.assertAlive();
     const current = this.require(id);
     if (current.style.locked === true) return;
-    this.mutate(() => this.drawings.set(id, { ...current, points: current.points.map((point) => ({ time: Math.max(0, Math.round(point.time + deltaTime)), price: point.price + deltaPrice })) }));
+    if (!Number.isFinite(deltaTime) || !Number.isFinite(deltaPrice)) throw new DrawingValidationError("Drawing movement requires finite deltas");
+    const next = { ...current, points: current.points.map((point) => ({ time: Math.max(0, Math.round(point.time + deltaTime)), price: point.price + deltaPrice })) };
+    this.requireTool(current.type).validate(next);
+    this.mutate(() => this.drawings.set(id, next));
   }
 
   public movePoint(id: string, pointIndex: number, point: { time: number; price: number }): void {
@@ -296,5 +299,7 @@ function isStyle(value: unknown): value is DrawingStyle {
     && (style.textColor === undefined || typeof style.textColor === "string")
     && (style.lineWidth === undefined || (typeof style.lineWidth === "number" && Number.isFinite(style.lineWidth)))
     && (style.visible === undefined || typeof style.visible === "boolean")
-    && (style.locked === undefined || typeof style.locked === "boolean");
+    && (style.locked === undefined || typeof style.locked === "boolean")
+    && (style.levels === undefined || (Array.isArray(style.levels) && style.levels.every((level) => typeof level === "number" && Number.isFinite(level))))
+    && (style.showLabels === undefined || typeof style.showLabels === "boolean");
 }
