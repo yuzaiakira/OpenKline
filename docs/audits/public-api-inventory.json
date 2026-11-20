@@ -56,6 +56,13 @@
     },
     {
       "package": "openkline",
+      "name": "abcdTool",
+      "kind": "runtime",
+      "module": "./drawings/index.js",
+      "signatureHash": "08ce92a8f3c327966bfc9f030b8e45ac5d8f0b8301998a12b2fb8cf6258b0c1f"
+    },
+    {
+      "package": "openkline",
       "name": "AccountSnapshot",
       "kind": "type",
       "module": "./backtesting/index.js",
@@ -273,6 +280,13 @@
     },
     {
       "package": "openkline",
+      "name": "anchoredTextTool",
+      "kind": "runtime",
+      "module": "./drawings/index.js",
+      "signatureHash": "50eb49a4a243ac2365f55476a453b2061eb947a9aecebf17967e5a7eeee1a3a5"
+    },
+    {
+      "package": "openkline",
       "name": "AnchoredVwapApi",
       "kind": "type",
       "module": "./volume-analytics.js",
@@ -298,6 +312,13 @@
       "kind": "runtime",
       "module": "./indicators/index.js",
       "signatureHash": "43254e9c416b7758d53327d7d8508770c8435850fb2ee0a238eb4ec69cc41e34"
+    },
+    {
+      "package": "openkline",
+      "name": "anchoredVwapDrawingTool",
+      "kind": "runtime",
+      "module": "./drawings/index.js",
+      "signatureHash": "2ed76753f471e9e93e1ad3865a6fe82ecd61002c347cb0a7c557faba80a46952"
     },
     {
       "package": "openkline",
@@ -336,10 +357,31 @@
     },
     {
       "package": "openkline",
+      "name": "arcTool",
+      "kind": "runtime",
+      "module": "./drawings/index.js",
+      "signatureHash": "231e02de4cd5bed17be8b7e880f4bab1cafe0734e96f11dc0983f2206396076c"
+    },
+    {
+      "package": "openkline",
       "name": "AreaPoint",
       "kind": "type",
       "module": "./types.js",
       "signatureHash": "9dd2c3cb1aa969ede59d51d9c57568c521881a586f9a6de8896170f72865b5fd"
+    },
+    {
+      "package": "openkline",
+      "name": "arrowMarkerTool",
+      "kind": "runtime",
+      "module": "./drawings/index.js",
+      "signatureHash": "7776d0b0ff8031d68925b304b12bfa07e1075118efcbcdf526d6e9a1581f7535"
+    },
+    {
+      "package": "openkline",
+      "name": "arrowTool",
+      "kind": "runtime",
+      "module": "./drawings/index.js",
+      "signatureHash": "a0490061abb66c294f2cdb939dd021ab13dad9cd9fa01e7fd4402ca1bf3c4cc2"
     },
     {
       "package": "openkline",
@@ -644,6 +686,13 @@
     },
     {
       "package": "openkline",
+      "name": "brushTool",
+      "kind": "runtime",
+      "module": "./drawings/index.js",
+      "signatureHash": "67717d92628e9bddce236f50a53126affbcf7502109e3a27d54527340926ee4b"
+    },
+    {
+      "package": "openkline",
       "name": "builtInDrawingTools",
       "kind": "runtime",
       "module": "./drawings/index.js",
@@ -749,6 +798,13 @@
     },
     {
       "package": "openkline",
+      "name": "calloutTool",
+      "kind": "runtime",
+      "module": "./drawings/index.js",
+      "signatureHash": "0c42922f19d98aa927c625655a0ace24431e5d7dd4c44972a3d9ec814315ff90"
+    },
+    {
+      "package": "openkline",
       "name": "Candle",
       "kind": "type",
       "module": "./types.js",
@@ -829,7 +885,7 @@
       "name": "Chart",
       "kind": "runtime",
       "module": "./chart.js",
-      "signatureHash": "f09f1111c19a9eaf7dc63b2e307c64316ebb7080942af33f5a45905e8aadf5df"
+      "signatureHash": "138eadc0ed3eadf659cf02d9f846e850256f9ad33076c71821c732d3e87a7db9"
     },
     {
       "package": "openkline",
@@ -864,7 +920,7 @@
       "name": "ChartEvents",
       "kind": "type",
       "module": "./types.js",
-      "signatureHash": "7d0fbdd68a487e73bc14f97e0471ddfc981a3f14b4ede7ac688d36eb9314c716"
+      "signatureHash": "b3fd0c4bc6a3f1687973f382ca5c5187aecd5b8abd459d782217febc8abd1787"
     },
     {
       "package": "openkline",
@@ -878,7 +934,7 @@
       "name": "ChartInteractionOptions",
       "kind": "type",
       "module": "./types.js",
-      "signatureHash": "de5065743499cf9d0efcc609c82a03edda99772062221e25f3002b0b5b3214ff"
+      "signatureHash": "c9bfee6356e7fbbec430b0c142945331509bc3f1553c44544a7f790638000919"
     },
     {
       "package": "openkline",
@@ -892,7 +948,7 @@
       "name": "ChartModel",
       "kind": "runtime",
       "module": "./core/chart-model.js",
-      "signatureHash": "fe4fa44a68ce2bc3e09a74586a612fabc7afee6c5563a13f55c3d549b8930cff"
+      "signatureHash": "905e1fbf62610eb1bcc050fbea842c5f985e75d13639091b86b9846fc78a202a"
     },
     {
       "package": "openkline",
@@ -906,7 +962,7 @@
       "name": "ChartSeriesInfo",
       "kind": "type",
       "module": "./types.js",
-      "signatureHash": "cb710357de19fd6594d2b14af10b728d10a68245873e542d36c28af8a9bca87f"
+      "signatureHash": "e94fce7b466bf1716ea81d791e963008054ba25c22491f1de8c2096b38244be9"
     },
     {
       "package": "openkline",
@@ -963,6 +1019,13 @@
       "kind": "type",
       "module": "./types.js",
       "signatureHash": "8ab30cf737045d37c70543ae0c0f75fa32427f501afa84a120c1efa19b4099cd"
+    },
+    {
+      "package": "openkline",
+      "name": "circleTool",
+      "kind": "runtime",
+      "module": "./drawings/index.js",
+      "signatureHash": "07b8dd285ad277c9d08df397f476389b470f9e060f3ccca8a3d76fe5ce25e20d"
     },
     {
       "package": "openkline",
@@ -1589,10 +1652,24 @@
     },
     {
       "package": "openkline",
+      "name": "crossLineTool",
+      "kind": "runtime",
+      "module": "./drawings/index.js",
+      "signatureHash": "84b91012ce6f90e8904c9810a82fd54a737d704b9da9a0bc8e82d4f7691b89ab"
+    },
+    {
+      "package": "openkline",
       "name": "CumulativeVolumeDeltaCalculator",
       "kind": "runtime",
       "module": "./order-flow.js",
       "signatureHash": "c459b26aaf9db1d80d5a7dbbcef9e14e0db7b8d90a2527c320d135755a2f981b"
+    },
+    {
+      "package": "openkline",
+      "name": "curveTool",
+      "kind": "runtime",
+      "module": "./drawings/index.js",
+      "signatureHash": "58eee6e77d3deaeba5c62bc4173c3b8dbbbde8864055c70cdff93eafc6883332"
     },
     {
       "package": "openkline",
@@ -1624,6 +1701,13 @@
     },
     {
       "package": "openkline",
+      "name": "cyclicLinesTool",
+      "kind": "runtime",
+      "module": "./drawings/index.js",
+      "signatureHash": "fd46025822a899c1b6fd08beb9808f75da35a21ebf320602c10faaaa80cb726a"
+    },
+    {
+      "package": "openkline",
       "name": "Datafeed",
       "kind": "type",
       "module": "./types.js",
@@ -1642,6 +1726,13 @@
       "kind": "type",
       "module": "./types.js",
       "signatureHash": "be6c72e6510c851e665a13031cbb02f8f4a2d44ac4a4a1ec47cf21786d449e7a"
+    },
+    {
+      "package": "openkline",
+      "name": "datePriceRangeTool",
+      "kind": "runtime",
+      "module": "./drawings/index.js",
+      "signatureHash": "5f9331d89923640532862bf492c6bef62572ff608a6d51abaa62d1a627696b1a"
     },
     {
       "package": "openkline",
@@ -1747,6 +1838,13 @@
       "kind": "runtime",
       "module": "./indicators/index.js",
       "signatureHash": "b4f92ce49b47786d5d7d40c10a9c178f565d83811b91177c577d26ca529a0a07"
+    },
+    {
+      "package": "openkline",
+      "name": "dotTool",
+      "kind": "runtime",
+      "module": "./drawings/index.js",
+      "signatureHash": "97aa3ece958002ea072cc44070ecde64e3e97b28a59d8753b398da1eabae2fe3"
     },
     {
       "package": "openkline",
@@ -1876,6 +1974,27 @@
     },
     {
       "package": "openkline",
+      "name": "elliottWaveCorrectionTool",
+      "kind": "runtime",
+      "module": "./drawings/index.js",
+      "signatureHash": "2e4d6c8bef812c22ffd77efa97955233d7615303d855a0b4b4dc3e14fc14277f"
+    },
+    {
+      "package": "openkline",
+      "name": "elliottWaveImpulseTool",
+      "kind": "runtime",
+      "module": "./drawings/index.js",
+      "signatureHash": "f51667f8f031be438ffb900f9cc3b9ebd1b79c4f7139f531634ee48b97a8b10c"
+    },
+    {
+      "package": "openkline",
+      "name": "ellipseTool",
+      "kind": "runtime",
+      "module": "./drawings/index.js",
+      "signatureHash": "39bb1cc8aae66e75ed6c3b2ea6e39b15fea9b6be5ef77ed2532afea96f8d4f3a"
+    },
+    {
+      "package": "openkline",
       "name": "emaCrossoverDefinition",
       "kind": "runtime",
       "module": "./strategies/index.js",
@@ -1953,6 +2072,27 @@
     },
     {
       "package": "openkline",
+      "name": "fibonacciArcsTool",
+      "kind": "runtime",
+      "module": "./drawings/index.js",
+      "signatureHash": "d0e456ac32893ee0dba20284e4ab0f929593d2daf2ee1a2b11c8d096cfc018fc"
+    },
+    {
+      "package": "openkline",
+      "name": "fibonacciChannelTool",
+      "kind": "runtime",
+      "module": "./drawings/index.js",
+      "signatureHash": "223602eafff8e1eb39653d8ce5552d33bc26dbb4c50dbc349e90cbdbc353eec5"
+    },
+    {
+      "package": "openkline",
+      "name": "fibonacciCirclesTool",
+      "kind": "runtime",
+      "module": "./drawings/index.js",
+      "signatureHash": "8b73e7198a59349529d925f53a069f3bc98c805b238c675f1fb2bf490afbdf83"
+    },
+    {
+      "package": "openkline",
       "name": "fibonacciExtensionTool",
       "kind": "runtime",
       "module": "./drawings/index.js",
@@ -1960,10 +2100,38 @@
     },
     {
       "package": "openkline",
+      "name": "fibonacciFanTool",
+      "kind": "runtime",
+      "module": "./drawings/index.js",
+      "signatureHash": "679ef4ffe82e3d4fe458543908945c51ff8791a2b1ac22719974a57778c52e33"
+    },
+    {
+      "package": "openkline",
       "name": "fibonacciRetracementTool",
       "kind": "runtime",
       "module": "./drawings/index.js",
       "signatureHash": "175c5a86e3f22b36c2ee9d458fe67dfda9aba6ae0382efb5bed52db7943795f0"
+    },
+    {
+      "package": "openkline",
+      "name": "fibonacciTimeZonesTool",
+      "kind": "runtime",
+      "module": "./drawings/index.js",
+      "signatureHash": "b910e3f46e1a37acce90abaee44ade5c1bcaa6e7003dac4fd385d37c42986536"
+    },
+    {
+      "package": "openkline",
+      "name": "fibonacciTimeZoneTool",
+      "kind": "runtime",
+      "module": "./drawings/index.js",
+      "signatureHash": "3fa6698cd0fb53ac28fc4adce71ecb68ff107fc634b129477f92a677fcc8be9c"
+    },
+    {
+      "package": "openkline",
+      "name": "fibonacciWedgeTool",
+      "kind": "runtime",
+      "module": "./drawings/index.js",
+      "signatureHash": "cb1373f77b1c08ed4cd379eb9812cbaaf950120696171440ff893fe7ee774436"
     },
     {
       "package": "openkline",
@@ -1999,6 +2167,27 @@
       "kind": "type",
       "module": "./multi-timeframe.js",
       "signatureHash": "326ac823f04c6a3a50a5562d237225aae4459f54618808a7281dca13d0b773e1"
+    },
+    {
+      "package": "openkline",
+      "name": "flagMarkerTool",
+      "kind": "runtime",
+      "module": "./drawings/index.js",
+      "signatureHash": "564ec158208628233e4c8492aca30000097e535ae4abfc0ac8b616fc6f817ec1"
+    },
+    {
+      "package": "openkline",
+      "name": "flatBottomChannelTool",
+      "kind": "runtime",
+      "module": "./drawings/index.js",
+      "signatureHash": "97f5253eb267d9585a762ed2cb47b84dc5244ae893fc82a7b58a0fcd28e52be8"
+    },
+    {
+      "package": "openkline",
+      "name": "flatTopChannelTool",
+      "kind": "runtime",
+      "module": "./drawings/index.js",
+      "signatureHash": "f13f2fe0ceccd1da2687a4426b92475115fa7f6247e7301a14304c9ed923352e"
     },
     {
       "package": "openkline",
@@ -2044,10 +2233,38 @@
     },
     {
       "package": "openkline",
+      "name": "forecastProjectionTool",
+      "kind": "runtime",
+      "module": "./drawings/index.js",
+      "signatureHash": "19c261397b5a17c32e9c22b7cbbac45bd5b8bec1dc7cbdd1f3d67d73e94d478f"
+    },
+    {
+      "package": "openkline",
       "name": "formatTimeTick",
       "kind": "runtime",
       "module": "./core/scales.js",
       "signatureHash": "e45ce9e61c879a6fb2bb8253aeae0f23da0ae7bdfa731440a0fcfbbd804259a6"
+    },
+    {
+      "package": "openkline",
+      "name": "freehandTool",
+      "kind": "runtime",
+      "module": "./drawings/index.js",
+      "signatureHash": "f7e8a9c78efdd3fa6db7f18f8d194a187633d3ff3fa6ef872c0ef7f142a25214"
+    },
+    {
+      "package": "openkline",
+      "name": "gannBoxTool",
+      "kind": "runtime",
+      "module": "./drawings/index.js",
+      "signatureHash": "497574c4c4deec36c6cb250d4929e6d81747c80bacab11b823dec93efa7ac995"
+    },
+    {
+      "package": "openkline",
+      "name": "gannFanTool",
+      "kind": "runtime",
+      "module": "./drawings/index.js",
+      "signatureHash": "daf30d63d88daff7efc3f67b40517147e36247aa888c94fe38b3eb0d0ebb67ee"
     },
     {
       "package": "openkline",
@@ -2086,10 +2303,31 @@
     },
     {
       "package": "openkline",
+      "name": "headAndShouldersTool",
+      "kind": "runtime",
+      "module": "./drawings/index.js",
+      "signatureHash": "1d63026fe8a371888f053d551cb54e0e317ea2fff78507cd22a02c69fae1cd40"
+    },
+    {
+      "package": "openkline",
+      "name": "horizontalAnnotationLabelTool",
+      "kind": "runtime",
+      "module": "./drawings/index.js",
+      "signatureHash": "13c44777bb67b72b11b58bec5695bd3e87a5c31148c92ba41ffa0ff01f3826f2"
+    },
+    {
+      "package": "openkline",
       "name": "horizontalLineTool",
       "kind": "runtime",
       "module": "./drawings/index.js",
       "signatureHash": "19e4094c4caf2fcb7b9a51b0c3673c174d42b3f7203fc59855962fcfca702c75"
+    },
+    {
+      "package": "openkline",
+      "name": "horizontalRayTool",
+      "kind": "runtime",
+      "module": "./drawings/index.js",
+      "signatureHash": "28709d5ea71e3069f958a66870734f4c5a9efc710a92c8e7619c079aec56f5cd"
     },
     {
       "package": "openkline",
@@ -2223,6 +2461,13 @@
       "kind": "type",
       "module": "./indicators/index.js",
       "signatureHash": "e3f293ff782bda7779b7520e59e1ebee7450356f7a7c554d25ea8a69d27e19ca"
+    },
+    {
+      "package": "openkline",
+      "name": "infoLineTool",
+      "kind": "runtime",
+      "module": "./drawings/index.js",
+      "signatureHash": "47947d9b6d2fbb3258e35dea70842d6b62362f9cdbcf5b5b6829558f965da669"
     },
     {
       "package": "openkline",
@@ -3234,6 +3479,13 @@
     },
     {
       "package": "openkline",
+      "name": "modifiedSchiffPitchforkTool",
+      "kind": "runtime",
+      "module": "./drawings/index.js",
+      "signatureHash": "d3f873890b3f40af9842185dc5755d72516b9022bb1f13ceb854e9a781c1daff"
+    },
+    {
+      "package": "openkline",
       "name": "MultiTimeframeAggregationMetadata",
       "kind": "type",
       "module": "./multi-timeframe.js",
@@ -3406,6 +3658,13 @@
       "kind": "runtime",
       "module": "./datafeed-rest.js",
       "signatureHash": "4ff5c1c2829ff0bf0540db139ff0b5950ebc2f85b1aa49e9ef4ffc0f9a4828ec"
+    },
+    {
+      "package": "openkline",
+      "name": "noteTool",
+      "kind": "runtime",
+      "module": "./drawings/index.js",
+      "signatureHash": "dcee2683626fcbb391ffebc6e7c7b49da2b128bed55a0dba9d6ff69a1013e637"
     },
     {
       "package": "openkline",
@@ -4522,6 +4781,13 @@
     },
     {
       "package": "openkline",
+      "name": "pathTool",
+      "kind": "runtime",
+      "module": "./drawings/index.js",
+      "signatureHash": "a5dc6f09c7935fab1794648c2895cb2a57661f2dd2001247a5d877e8f8f91d11"
+    },
+    {
+      "package": "openkline",
       "name": "PerformanceMetrics",
       "kind": "type",
       "module": "./backtesting/index.js",
@@ -4533,6 +4799,13 @@
       "kind": "type",
       "module": "./indicators/index.js",
       "signatureHash": "f2330b3d31f7d89a4a4d194ee6f7f2c0db140219cf5ff1e193c65b0bacb52dae"
+    },
+    {
+      "package": "openkline",
+      "name": "pitchforkTool",
+      "kind": "runtime",
+      "module": "./drawings/index.js",
+      "signatureHash": "a6dac504fa77f7e4a574f143644319190edd8ec0ffe1a359f9dc4f0a9875976d"
     },
     {
       "package": "openkline",
@@ -4722,6 +4995,13 @@
       "kind": "runtime",
       "module": "./core/point-store.js",
       "signatureHash": "3a317cf77d7fd965226b6b5780ba5cfec2f77c81164ecc940a5aabd148da2914"
+    },
+    {
+      "package": "openkline",
+      "name": "polylineTool",
+      "kind": "runtime",
+      "module": "./drawings/index.js",
+      "signatureHash": "33b465d89cc3b97c435ce06ac03c30dcb4e30bd3092a631a2ec867b368e6b78d"
     },
     {
       "package": "openkline",
@@ -5166,6 +5446,20 @@
     },
     {
       "package": "openkline",
+      "name": "PriceAxisTick",
+      "kind": "type",
+      "module": "./core/scales.js",
+      "signatureHash": "d01dc8f7be2babda0c88fb969c260d5c3736393433cb9dc0410af7fee25056d7"
+    },
+    {
+      "package": "openkline",
+      "name": "priceLabelTool",
+      "kind": "runtime",
+      "module": "./drawings/index.js",
+      "signatureHash": "3ffc6c41d751cf36ad2cb18bc20c821f47448bae15de4ba44f3456bc22532824"
+    },
+    {
+      "package": "openkline",
       "name": "priceRangeTool",
       "kind": "runtime",
       "module": "./drawings/index.js",
@@ -5176,14 +5470,14 @@
       "name": "PriceScale",
       "kind": "runtime",
       "module": "./core/scales.js",
-      "signatureHash": "38dfd5aa20eff0b55b85b4f8ae2fd63e5e688cd5bed0396bab592827ebfcdd68"
+      "signatureHash": "3339b8f6271ee4f961f4e3bcc3cb8d2577a369630aa673c64a0a651d2f1c1f40"
     },
     {
       "package": "openkline",
       "name": "PriceScaleConfiguration",
       "kind": "type",
       "module": "./types.js",
-      "signatureHash": "0e50a59f7fe33d143ba84d94c479623a06b7473ab1667959227505aae78ce72f"
+      "signatureHash": "b5ff97bd952ee9d5393fd0045d00e0fa566bfa6e87ab30e6d75dfdc2e4f8060c"
     },
     {
       "package": "openkline",
@@ -5204,7 +5498,7 @@
       "name": "PriceScaleOptions",
       "kind": "type",
       "module": "./types.js",
-      "signatureHash": "19e5dc432654b18be6bd85da0b1f4c49a834348c475c5fafc0bc21feb86944f8"
+      "signatureHash": "de17cffb850cc104ec0b70afbb78e306de8f57fffb972e6a810aca783072614e"
     },
     {
       "package": "openkline",
@@ -5268,6 +5562,13 @@
       "kind": "runtime",
       "module": "./drawings/index.js",
       "signatureHash": "d89d60c305cd30f8c5ece9b8cdbb73512e7344023b2ffed365ecab6a2ee262c7"
+    },
+    {
+      "package": "openkline",
+      "name": "regressionChannelTool",
+      "kind": "runtime",
+      "module": "./drawings/index.js",
+      "signatureHash": "ecd3dc6750adedae419d21b7c482cb23c726b88831f70c73f76bac1b4a7f4d64"
     },
     {
       "package": "openkline",
@@ -5474,6 +5775,20 @@
     },
     {
       "package": "openkline",
+      "name": "riskRewardTool",
+      "kind": "runtime",
+      "module": "./drawings/index.js",
+      "signatureHash": "80cd8882dfa7bda51a819c765888b18b7337ea87c2404ee279cb4def471a8232"
+    },
+    {
+      "package": "openkline",
+      "name": "rotatedRectangleTool",
+      "kind": "runtime",
+      "module": "./drawings/index.js",
+      "signatureHash": "61cd1bcb3e003f8d0866270f6f99e9e261cdb688a47c733cfc012dec109383ed"
+    },
+    {
+      "package": "openkline",
       "name": "rsiDefinition",
       "kind": "runtime",
       "module": "./indicators/index.js",
@@ -5492,6 +5807,13 @@
       "kind": "type",
       "module": "./strategies/index.js",
       "signatureHash": "016575eee1b657a4f9615dcc202076cce0532af6f72117ff717234d90874ea69"
+    },
+    {
+      "package": "openkline",
+      "name": "rulerTool",
+      "kind": "runtime",
+      "module": "./drawings/index.js",
+      "signatureHash": "ed716428e33c72da66739c3f3523383eb7411e4587f5ae37d8c894d187521168"
     },
     {
       "package": "openkline",
@@ -5520,6 +5842,13 @@
       "kind": "runtime",
       "module": "./screener/index.js",
       "signatureHash": "c494bbbbcd6f0cd3ca89cc4eb2d5efa9c3c43e5bdfd4a254c0bc0fbcffa067b9"
+    },
+    {
+      "package": "openkline",
+      "name": "schiffPitchforkTool",
+      "kind": "runtime",
+      "module": "./drawings/index.js",
+      "signatureHash": "2775a51076053dcc9ad80fcb5ed428d7c9943254446fdbc3032c286c6405d027"
     },
     {
       "package": "openkline",
@@ -6163,7 +6492,7 @@
       "name": "SeriesApi",
       "kind": "type",
       "module": "./types.js",
-      "signatureHash": "09cebeba206ef11430a7c7b83fc334ffbbba280ae50671f9adc2695ea34c0b4f"
+      "signatureHash": "f50f49341b2be59267dc9eb5ecc699ab0706e67f4c30d1ccfa54677d7c25b02e"
     },
     {
       "package": "openkline",
@@ -6177,14 +6506,14 @@
       "name": "SeriesCollection",
       "kind": "runtime",
       "module": "./core/series-store.js",
-      "signatureHash": "dac3680b9b7029287e01e82ec43660cf122f6ea0a4438e4eed02d150b76a9229"
+      "signatureHash": "f81cdcf3ab03eee92490115b2f5ffb363663be79fbb4ca6da2866ea77d4882ac"
     },
     {
       "package": "openkline",
       "name": "SeriesOptions",
       "kind": "type",
       "module": "./types.js",
-      "signatureHash": "998b85a6faffab157666ade6c3c0c03e4f2de75dc6d2a0514386176f169d6ffa"
+      "signatureHash": "b338abd7710acbb2f53738627b5643918ed256018bfbafc59c79e5f03655c960"
     },
     {
       "package": "openkline",
@@ -6881,10 +7210,31 @@
     },
     {
       "package": "openkline",
+      "name": "trendAngleTool",
+      "kind": "runtime",
+      "module": "./drawings/index.js",
+      "signatureHash": "70e9507de220aa6b49a48aca5ab44c721f3295ea5af66c06bb7c1b6b657c45a6"
+    },
+    {
+      "package": "openkline",
       "name": "trendLineTool",
       "kind": "runtime",
       "module": "./drawings/index.js",
       "signatureHash": "eb2c61f9fc114f1dcc2b289e3d493fb18f6ed0e4d072a6782503b1c96aad5dd8"
+    },
+    {
+      "package": "openkline",
+      "name": "trianglePatternTool",
+      "kind": "runtime",
+      "module": "./drawings/index.js",
+      "signatureHash": "f98640b522c8509023ab7c438c245695b716a24a4bf9b357874511eda6748ae0"
+    },
+    {
+      "package": "openkline",
+      "name": "triangleTool",
+      "kind": "runtime",
+      "module": "./drawings/index.js",
+      "signatureHash": "6be34bee2063639b44930e2f3a0fe1c5ce4b8941f0706667025a8b068748269e"
     },
     {
       "package": "openkline",
@@ -6948,6 +7298,13 @@
       "kind": "type",
       "module": "./optimization/index.js",
       "signatureHash": "ef836e8d2c8b9d052d544483eab686c394f450d96c6a66a8995900a6a9540e4a"
+    },
+    {
+      "package": "openkline",
+      "name": "verticalAnnotationLabelTool",
+      "kind": "runtime",
+      "module": "./drawings/index.js",
+      "signatureHash": "ca3be6c15febe62ae0552ff7a726f7321a3675b653ae89513687c218c616a3f4"
     },
     {
       "package": "openkline",
@@ -7339,7 +7696,7 @@
       "name": "WorkspaceSeries",
       "kind": "type",
       "module": "./workspace.js",
-      "signatureHash": "2110afc7a9ec9da14cd363ac3a96298c1f847cc34b3ce8f48d7ad308193c6ba7"
+      "signatureHash": "3a4c2c66bd6d978faffdd6a5126a9839043b30a6b9b4024fc4346c2b93506165"
     },
     {
       "package": "openkline",
@@ -7389,6 +7746,13 @@
       "kind": "type",
       "module": "./workspace.js",
       "signatureHash": "b66f0426b6cad86bbf880a63f9a7e11133e4eb7fee19d24d082299c87ff1c30e"
+    },
+    {
+      "package": "openkline",
+      "name": "xabcdTool",
+      "kind": "runtime",
+      "module": "./drawings/index.js",
+      "signatureHash": "fc4c80c2dba0aadcf72219808646ae6419f2610338c1ce0715dc09db2c626ee1"
     }
   ],
   "runtimeExports": [
@@ -7405,6 +7769,13 @@
       "kind": "runtime",
       "module": ".",
       "signatureHash": "85fea54873297972d15db4e673cf4ffa3986364ca2980076d82a5d8777d37f98"
+    },
+    {
+      "package": "openkline",
+      "name": "abcdTool",
+      "kind": "runtime",
+      "module": "./drawings/index.js",
+      "signatureHash": "08ce92a8f3c327966bfc9f030b8e45ac5d8f0b8301998a12b2fb8cf6258b0c1f"
     },
     {
       "package": "openkline",
@@ -7478,6 +7849,13 @@
     },
     {
       "package": "openkline",
+      "name": "anchoredTextTool",
+      "kind": "runtime",
+      "module": "./drawings/index.js",
+      "signatureHash": "50eb49a4a243ac2365f55476a453b2061eb947a9aecebf17967e5a7eeee1a3a5"
+    },
+    {
+      "package": "openkline",
       "name": "AnchoredVwapCalculator",
       "kind": "runtime",
       "module": "./volume-analytics.js",
@@ -7489,6 +7867,34 @@
       "kind": "runtime",
       "module": "./indicators/index.js",
       "signatureHash": "43254e9c416b7758d53327d7d8508770c8435850fb2ee0a238eb4ec69cc41e34"
+    },
+    {
+      "package": "openkline",
+      "name": "anchoredVwapDrawingTool",
+      "kind": "runtime",
+      "module": "./drawings/index.js",
+      "signatureHash": "2ed76753f471e9e93e1ad3865a6fe82ecd61002c347cb0a7c557faba80a46952"
+    },
+    {
+      "package": "openkline",
+      "name": "arcTool",
+      "kind": "runtime",
+      "module": "./drawings/index.js",
+      "signatureHash": "231e02de4cd5bed17be8b7e880f4bab1cafe0734e96f11dc0983f2206396076c"
+    },
+    {
+      "package": "openkline",
+      "name": "arrowMarkerTool",
+      "kind": "runtime",
+      "module": "./drawings/index.js",
+      "signatureHash": "7776d0b0ff8031d68925b304b12bfa07e1075118efcbcdf526d6e9a1581f7535"
+    },
+    {
+      "package": "openkline",
+      "name": "arrowTool",
+      "kind": "runtime",
+      "module": "./drawings/index.js",
+      "signatureHash": "a0490061abb66c294f2cdb939dd021ab13dad9cd9fa01e7fd4402ca1bf3c4cc2"
     },
     {
       "package": "openkline",
@@ -7545,6 +7951,13 @@
       "kind": "runtime",
       "module": "./indicators/index.js",
       "signatureHash": "301493ee6b3238aca54bad6c1ffef3a8a2a923ec2ad30a3e150b6ba859cba949"
+    },
+    {
+      "package": "openkline",
+      "name": "brushTool",
+      "kind": "runtime",
+      "module": "./drawings/index.js",
+      "signatureHash": "67717d92628e9bddce236f50a53126affbcf7502109e3a27d54527340926ee4b"
     },
     {
       "package": "openkline",
@@ -7653,6 +8066,13 @@
     },
     {
       "package": "openkline",
+      "name": "calloutTool",
+      "kind": "runtime",
+      "module": "./drawings/index.js",
+      "signatureHash": "0c42922f19d98aa927c625655a0ace24431e5d7dd4c44972a3d9ec814315ff90"
+    },
+    {
+      "package": "openkline",
       "name": "CandleStore",
       "kind": "runtime",
       "module": "./core/candle-store.js",
@@ -7698,7 +8118,7 @@
       "name": "Chart",
       "kind": "runtime",
       "module": "./chart.js",
-      "signatureHash": "f09f1111c19a9eaf7dc63b2e307c64316ebb7080942af33f5a45905e8aadf5df"
+      "signatureHash": "138eadc0ed3eadf659cf02d9f846e850256f9ad33076c71821c732d3e87a7db9"
     },
     {
       "package": "openkline",
@@ -7712,7 +8132,7 @@
       "name": "ChartModel",
       "kind": "runtime",
       "module": "./core/chart-model.js",
-      "signatureHash": "fe4fa44a68ce2bc3e09a74586a612fabc7afee6c5563a13f55c3d549b8930cff"
+      "signatureHash": "905e1fbf62610eb1bcc050fbea842c5f985e75d13639091b86b9846fc78a202a"
     },
     {
       "package": "openkline",
@@ -7720,6 +8140,13 @@
       "kind": "runtime",
       "module": "./synchronization.js",
       "signatureHash": "ddc0f703d0623bab91059c9bc33c748d833782fafe7fd3dd8428c1b2d83c6dcd"
+    },
+    {
+      "package": "openkline",
+      "name": "circleTool",
+      "kind": "runtime",
+      "module": "./drawings/index.js",
+      "signatureHash": "07b8dd285ad277c9d08df397f476389b470f9e060f3ccca8a3d76fe5ce25e20d"
     },
     {
       "package": "openkline",
@@ -7954,10 +8381,38 @@
     },
     {
       "package": "openkline",
+      "name": "crossLineTool",
+      "kind": "runtime",
+      "module": "./drawings/index.js",
+      "signatureHash": "84b91012ce6f90e8904c9810a82fd54a737d704b9da9a0bc8e82d4f7691b89ab"
+    },
+    {
+      "package": "openkline",
       "name": "CumulativeVolumeDeltaCalculator",
       "kind": "runtime",
       "module": "./order-flow.js",
       "signatureHash": "c459b26aaf9db1d80d5a7dbbcef9e14e0db7b8d90a2527c320d135755a2f981b"
+    },
+    {
+      "package": "openkline",
+      "name": "curveTool",
+      "kind": "runtime",
+      "module": "./drawings/index.js",
+      "signatureHash": "58eee6e77d3deaeba5c62bc4173c3b8dbbbde8864055c70cdff93eafc6883332"
+    },
+    {
+      "package": "openkline",
+      "name": "cyclicLinesTool",
+      "kind": "runtime",
+      "module": "./drawings/index.js",
+      "signatureHash": "fd46025822a899c1b6fd08beb9808f75da35a21ebf320602c10faaaa80cb726a"
+    },
+    {
+      "package": "openkline",
+      "name": "datePriceRangeTool",
+      "kind": "runtime",
+      "module": "./drawings/index.js",
+      "signatureHash": "5f9331d89923640532862bf492c6bef62572ff608a6d51abaa62d1a627696b1a"
     },
     {
       "package": "openkline",
@@ -8038,6 +8493,13 @@
     },
     {
       "package": "openkline",
+      "name": "dotTool",
+      "kind": "runtime",
+      "module": "./drawings/index.js",
+      "signatureHash": "97aa3ece958002ea072cc44070ecde64e3e97b28a59d8753b398da1eabae2fe3"
+    },
+    {
+      "package": "openkline",
       "name": "DrawingEngine",
       "kind": "runtime",
       "module": "./drawings/index.js",
@@ -8056,6 +8518,27 @@
       "kind": "runtime",
       "module": "./drawings/index.js",
       "signatureHash": "958270006b06e4776400e4c73dfc8aececc02c58d83d630b8ace9aa3731e67a1"
+    },
+    {
+      "package": "openkline",
+      "name": "elliottWaveCorrectionTool",
+      "kind": "runtime",
+      "module": "./drawings/index.js",
+      "signatureHash": "2e4d6c8bef812c22ffd77efa97955233d7615303d855a0b4b4dc3e14fc14277f"
+    },
+    {
+      "package": "openkline",
+      "name": "elliottWaveImpulseTool",
+      "kind": "runtime",
+      "module": "./drawings/index.js",
+      "signatureHash": "f51667f8f031be438ffb900f9cc3b9ebd1b79c4f7139f531634ee48b97a8b10c"
+    },
+    {
+      "package": "openkline",
+      "name": "ellipseTool",
+      "kind": "runtime",
+      "module": "./drawings/index.js",
+      "signatureHash": "39bb1cc8aae66e75ed6c3b2ea6e39b15fea9b6be5ef77ed2532afea96f8d4f3a"
     },
     {
       "package": "openkline",
@@ -8094,6 +8577,27 @@
     },
     {
       "package": "openkline",
+      "name": "fibonacciArcsTool",
+      "kind": "runtime",
+      "module": "./drawings/index.js",
+      "signatureHash": "d0e456ac32893ee0dba20284e4ab0f929593d2daf2ee1a2b11c8d096cfc018fc"
+    },
+    {
+      "package": "openkline",
+      "name": "fibonacciChannelTool",
+      "kind": "runtime",
+      "module": "./drawings/index.js",
+      "signatureHash": "223602eafff8e1eb39653d8ce5552d33bc26dbb4c50dbc349e90cbdbc353eec5"
+    },
+    {
+      "package": "openkline",
+      "name": "fibonacciCirclesTool",
+      "kind": "runtime",
+      "module": "./drawings/index.js",
+      "signatureHash": "8b73e7198a59349529d925f53a069f3bc98c805b238c675f1fb2bf490afbdf83"
+    },
+    {
+      "package": "openkline",
       "name": "fibonacciExtensionTool",
       "kind": "runtime",
       "module": "./drawings/index.js",
@@ -8101,10 +8605,38 @@
     },
     {
       "package": "openkline",
+      "name": "fibonacciFanTool",
+      "kind": "runtime",
+      "module": "./drawings/index.js",
+      "signatureHash": "679ef4ffe82e3d4fe458543908945c51ff8791a2b1ac22719974a57778c52e33"
+    },
+    {
+      "package": "openkline",
       "name": "fibonacciRetracementTool",
       "kind": "runtime",
       "module": "./drawings/index.js",
       "signatureHash": "175c5a86e3f22b36c2ee9d458fe67dfda9aba6ae0382efb5bed52db7943795f0"
+    },
+    {
+      "package": "openkline",
+      "name": "fibonacciTimeZonesTool",
+      "kind": "runtime",
+      "module": "./drawings/index.js",
+      "signatureHash": "b910e3f46e1a37acce90abaee44ade5c1bcaa6e7003dac4fd385d37c42986536"
+    },
+    {
+      "package": "openkline",
+      "name": "fibonacciTimeZoneTool",
+      "kind": "runtime",
+      "module": "./drawings/index.js",
+      "signatureHash": "3fa6698cd0fb53ac28fc4adce71ecb68ff107fc634b129477f92a677fcc8be9c"
+    },
+    {
+      "package": "openkline",
+      "name": "fibonacciWedgeTool",
+      "kind": "runtime",
+      "module": "./drawings/index.js",
+      "signatureHash": "cb1373f77b1c08ed4cd379eb9812cbaaf950120696171440ff893fe7ee774436"
     },
     {
       "package": "openkline",
@@ -8122,6 +8654,27 @@
     },
     {
       "package": "openkline",
+      "name": "flagMarkerTool",
+      "kind": "runtime",
+      "module": "./drawings/index.js",
+      "signatureHash": "564ec158208628233e4c8492aca30000097e535ae4abfc0ac8b616fc6f817ec1"
+    },
+    {
+      "package": "openkline",
+      "name": "flatBottomChannelTool",
+      "kind": "runtime",
+      "module": "./drawings/index.js",
+      "signatureHash": "97f5253eb267d9585a762ed2cb47b84dc5244ae893fc82a7b58a0fcd28e52be8"
+    },
+    {
+      "package": "openkline",
+      "name": "flatTopChannelTool",
+      "kind": "runtime",
+      "module": "./drawings/index.js",
+      "signatureHash": "f13f2fe0ceccd1da2687a4426b92475115fa7f6247e7301a14304c9ed923352e"
+    },
+    {
+      "package": "openkline",
       "name": "FootprintCalculator",
       "kind": "runtime",
       "module": "./order-flow.js",
@@ -8129,10 +8682,38 @@
     },
     {
       "package": "openkline",
+      "name": "forecastProjectionTool",
+      "kind": "runtime",
+      "module": "./drawings/index.js",
+      "signatureHash": "19c261397b5a17c32e9c22b7cbbac45bd5b8bec1dc7cbdd1f3d67d73e94d478f"
+    },
+    {
+      "package": "openkline",
       "name": "formatTimeTick",
       "kind": "runtime",
       "module": "./core/scales.js",
       "signatureHash": "e45ce9e61c879a6fb2bb8253aeae0f23da0ae7bdfa731440a0fcfbbd804259a6"
+    },
+    {
+      "package": "openkline",
+      "name": "freehandTool",
+      "kind": "runtime",
+      "module": "./drawings/index.js",
+      "signatureHash": "f7e8a9c78efdd3fa6db7f18f8d194a187633d3ff3fa6ef872c0ef7f142a25214"
+    },
+    {
+      "package": "openkline",
+      "name": "gannBoxTool",
+      "kind": "runtime",
+      "module": "./drawings/index.js",
+      "signatureHash": "497574c4c4deec36c6cb250d4929e6d81747c80bacab11b823dec93efa7ac995"
+    },
+    {
+      "package": "openkline",
+      "name": "gannFanTool",
+      "kind": "runtime",
+      "module": "./drawings/index.js",
+      "signatureHash": "daf30d63d88daff7efc3f67b40517147e36247aa888c94fe38b3eb0d0ebb67ee"
     },
     {
       "package": "openkline",
@@ -8164,10 +8745,31 @@
     },
     {
       "package": "openkline",
+      "name": "headAndShouldersTool",
+      "kind": "runtime",
+      "module": "./drawings/index.js",
+      "signatureHash": "1d63026fe8a371888f053d551cb54e0e317ea2fff78507cd22a02c69fae1cd40"
+    },
+    {
+      "package": "openkline",
+      "name": "horizontalAnnotationLabelTool",
+      "kind": "runtime",
+      "module": "./drawings/index.js",
+      "signatureHash": "13c44777bb67b72b11b58bec5695bd3e87a5c31148c92ba41ffa0ff01f3826f2"
+    },
+    {
+      "package": "openkline",
       "name": "horizontalLineTool",
       "kind": "runtime",
       "module": "./drawings/index.js",
       "signatureHash": "19e4094c4caf2fcb7b9a51b0c3673c174d42b3f7203fc59855962fcfca702c75"
+    },
+    {
+      "package": "openkline",
+      "name": "horizontalRayTool",
+      "kind": "runtime",
+      "module": "./drawings/index.js",
+      "signatureHash": "28709d5ea71e3069f958a66870734f4c5a9efc710a92c8e7619c079aec56f5cd"
     },
     {
       "package": "openkline",
@@ -8189,6 +8791,13 @@
       "kind": "runtime",
       "module": "./indicators/index.js",
       "signatureHash": "8b51ad881bf8bebdb72f4618a12328b94a56b0101d64db1dc69dd81def798c13"
+    },
+    {
+      "package": "openkline",
+      "name": "infoLineTool",
+      "kind": "runtime",
+      "module": "./drawings/index.js",
+      "signatureHash": "47947d9b6d2fbb3258e35dea70842d6b62362f9cdbcf5b5b6829558f965da669"
     },
     {
       "package": "openkline",
@@ -8493,6 +9102,13 @@
     },
     {
       "package": "openkline",
+      "name": "modifiedSchiffPitchforkTool",
+      "kind": "runtime",
+      "module": "./drawings/index.js",
+      "signatureHash": "d3f873890b3f40af9842185dc5755d72516b9022bb1f13ceb854e9a781c1daff"
+    },
+    {
+      "package": "openkline",
       "name": "normalizeCorporateActionDataset",
       "kind": "runtime",
       "module": "./corporate-actions.js",
@@ -8532,6 +9148,13 @@
       "kind": "runtime",
       "module": "./datafeed-rest.js",
       "signatureHash": "4ff5c1c2829ff0bf0540db139ff0b5950ebc2f85b1aa49e9ef4ffc0f9a4828ec"
+    },
+    {
+      "package": "openkline",
+      "name": "noteTool",
+      "kind": "runtime",
+      "module": "./drawings/index.js",
+      "signatureHash": "dcee2683626fcbb391ffebc6e7c7b49da2b128bed55a0dba9d6ff69a1013e637"
     },
     {
       "package": "openkline",
@@ -8941,6 +9564,20 @@
     },
     {
       "package": "openkline",
+      "name": "pathTool",
+      "kind": "runtime",
+      "module": "./drawings/index.js",
+      "signatureHash": "a5dc6f09c7935fab1794648c2895cb2a57661f2dd2001247a5d877e8f8f91d11"
+    },
+    {
+      "package": "openkline",
+      "name": "pitchforkTool",
+      "kind": "runtime",
+      "module": "./drawings/index.js",
+      "signatureHash": "a6dac504fa77f7e4a574f143644319190edd8ec0ffe1a359f9dc4f0a9875976d"
+    },
+    {
+      "package": "openkline",
       "name": "PluginCompatibilityError",
       "kind": "runtime",
       "module": "./extensions/index.js",
@@ -8980,6 +9617,13 @@
       "kind": "runtime",
       "module": "./core/point-store.js",
       "signatureHash": "3a317cf77d7fd965226b6b5780ba5cfec2f77c81164ecc940a5aabd148da2914"
+    },
+    {
+      "package": "openkline",
+      "name": "polylineTool",
+      "kind": "runtime",
+      "module": "./drawings/index.js",
+      "signatureHash": "33b465d89cc3b97c435ce06ac03c30dcb4e30bd3092a631a2ec867b368e6b78d"
     },
     {
       "package": "openkline",
@@ -9032,6 +9676,13 @@
     },
     {
       "package": "openkline",
+      "name": "priceLabelTool",
+      "kind": "runtime",
+      "module": "./drawings/index.js",
+      "signatureHash": "3ffc6c41d751cf36ad2cb18bc20c821f47448bae15de4ba44f3456bc22532824"
+    },
+    {
+      "package": "openkline",
       "name": "priceRangeTool",
       "kind": "runtime",
       "module": "./drawings/index.js",
@@ -9042,7 +9693,7 @@
       "name": "PriceScale",
       "kind": "runtime",
       "module": "./core/scales.js",
-      "signatureHash": "38dfd5aa20eff0b55b85b4f8ae2fd63e5e688cd5bed0396bab592827ebfcdd68"
+      "signatureHash": "3339b8f6271ee4f961f4e3bcc3cb8d2577a369630aa673c64a0a651d2f1c1f40"
     },
     {
       "package": "openkline",
@@ -9071,6 +9722,13 @@
       "kind": "runtime",
       "module": "./drawings/index.js",
       "signatureHash": "d89d60c305cd30f8c5ece9b8cdbb73512e7344023b2ffed365ecab6a2ee262c7"
+    },
+    {
+      "package": "openkline",
+      "name": "regressionChannelTool",
+      "kind": "runtime",
+      "module": "./drawings/index.js",
+      "signatureHash": "ecd3dc6750adedae419d21b7c482cb23c726b88831f70c73f76bac1b4a7f4d64"
     },
     {
       "package": "openkline",
@@ -9158,6 +9816,20 @@
     },
     {
       "package": "openkline",
+      "name": "riskRewardTool",
+      "kind": "runtime",
+      "module": "./drawings/index.js",
+      "signatureHash": "80cd8882dfa7bda51a819c765888b18b7337ea87c2404ee279cb4def471a8232"
+    },
+    {
+      "package": "openkline",
+      "name": "rotatedRectangleTool",
+      "kind": "runtime",
+      "module": "./drawings/index.js",
+      "signatureHash": "61cd1bcb3e003f8d0866270f6f99e9e261cdb688a47c733cfc012dec109383ed"
+    },
+    {
+      "package": "openkline",
       "name": "rsiDefinition",
       "kind": "runtime",
       "module": "./indicators/index.js",
@@ -9169,6 +9841,13 @@
       "kind": "runtime",
       "module": "./strategies/index.js",
       "signatureHash": "d8c162eba0e642a3e31e32de26fa8bd69c714a3883dee83e47795aedd8ae5b13"
+    },
+    {
+      "package": "openkline",
+      "name": "rulerTool",
+      "kind": "runtime",
+      "module": "./drawings/index.js",
+      "signatureHash": "ed716428e33c72da66739c3f3523383eb7411e4587f5ae37d8c894d187521168"
     },
     {
       "package": "openkline",
@@ -9197,6 +9876,13 @@
       "kind": "runtime",
       "module": "./screener/index.js",
       "signatureHash": "c494bbbbcd6f0cd3ca89cc4eb2d5efa9c3c43e5bdfd4a254c0bc0fbcffa067b9"
+    },
+    {
+      "package": "openkline",
+      "name": "schiffPitchforkTool",
+      "kind": "runtime",
+      "module": "./drawings/index.js",
+      "signatureHash": "2775a51076053dcc9ad80fcb5ed428d7c9943254446fdbc3032c286c6405d027"
     },
     {
       "package": "openkline",
@@ -9378,7 +10064,7 @@
       "name": "SeriesCollection",
       "kind": "runtime",
       "module": "./core/series-store.js",
-      "signatureHash": "dac3680b9b7029287e01e82ec43660cf122f6ea0a4438e4eed02d150b76a9229"
+      "signatureHash": "f81cdcf3ab03eee92490115b2f5ffb363663be79fbb4ca6da2866ea77d4882ac"
     },
     {
       "package": "openkline",
@@ -9515,10 +10201,31 @@
     },
     {
       "package": "openkline",
+      "name": "trendAngleTool",
+      "kind": "runtime",
+      "module": "./drawings/index.js",
+      "signatureHash": "70e9507de220aa6b49a48aca5ab44c721f3295ea5af66c06bb7c1b6b657c45a6"
+    },
+    {
+      "package": "openkline",
       "name": "trendLineTool",
       "kind": "runtime",
       "module": "./drawings/index.js",
       "signatureHash": "eb2c61f9fc114f1dcc2b289e3d493fb18f6ed0e4d072a6782503b1c96aad5dd8"
+    },
+    {
+      "package": "openkline",
+      "name": "trianglePatternTool",
+      "kind": "runtime",
+      "module": "./drawings/index.js",
+      "signatureHash": "f98640b522c8509023ab7c438c245695b716a24a4bf9b357874511eda6748ae0"
+    },
+    {
+      "package": "openkline",
+      "name": "triangleTool",
+      "kind": "runtime",
+      "module": "./drawings/index.js",
+      "signatureHash": "6be34bee2063639b44930e2f3a0fe1c5ce4b8941f0706667025a8b068748269e"
     },
     {
       "package": "openkline",
@@ -9561,6 +10268,13 @@
       "kind": "runtime",
       "module": "./multi-timeframe.js",
       "signatureHash": "3a0d6ff8a33e5455353298fa6a81da78c2fdb23cc538f11d977db296b40409ba"
+    },
+    {
+      "package": "openkline",
+      "name": "verticalAnnotationLabelTool",
+      "kind": "runtime",
+      "module": "./drawings/index.js",
+      "signatureHash": "ca3be6c15febe62ae0552ff7a726f7321a3675b653ae89513687c218c616a3f4"
     },
     {
       "package": "openkline",
@@ -9624,6 +10338,13 @@
       "kind": "runtime",
       "module": "./workspace.js",
       "signatureHash": "4912cbb48dd8107836d8d16e05ca2ad9b512588e5fff428b628f1275fd6f0e16"
+    },
+    {
+      "package": "openkline",
+      "name": "xabcdTool",
+      "kind": "runtime",
+      "module": "./drawings/index.js",
+      "signatureHash": "fc4c80c2dba0aadcf72219808646ae6419f2610338c1ce0715dc09db2c626ee1"
     }
   ],
   "typeExports": [
@@ -10171,7 +10892,7 @@
       "name": "ChartEvents",
       "kind": "type",
       "module": "./types.js",
-      "signatureHash": "7d0fbdd68a487e73bc14f97e0471ddfc981a3f14b4ede7ac688d36eb9314c716"
+      "signatureHash": "b3fd0c4bc6a3f1687973f382ca5c5187aecd5b8abd459d782217febc8abd1787"
     },
     {
       "package": "openkline",
@@ -10185,7 +10906,7 @@
       "name": "ChartInteractionOptions",
       "kind": "type",
       "module": "./types.js",
-      "signatureHash": "de5065743499cf9d0efcc609c82a03edda99772062221e25f3002b0b5b3214ff"
+      "signatureHash": "c9bfee6356e7fbbec430b0c142945331509bc3f1553c44544a7f790638000919"
     },
     {
       "package": "openkline",
@@ -10206,7 +10927,7 @@
       "name": "ChartSeriesInfo",
       "kind": "type",
       "module": "./types.js",
-      "signatureHash": "cb710357de19fd6594d2b14af10b728d10a68245873e542d36c28af8a9bca87f"
+      "signatureHash": "e94fce7b466bf1716ea81d791e963008054ba25c22491f1de8c2096b38244be9"
     },
     {
       "package": "openkline",
@@ -13150,10 +13871,17 @@
     },
     {
       "package": "openkline",
+      "name": "PriceAxisTick",
+      "kind": "type",
+      "module": "./core/scales.js",
+      "signatureHash": "d01dc8f7be2babda0c88fb969c260d5c3736393433cb9dc0410af7fee25056d7"
+    },
+    {
+      "package": "openkline",
       "name": "PriceScaleConfiguration",
       "kind": "type",
       "module": "./types.js",
-      "signatureHash": "0e50a59f7fe33d143ba84d94c479623a06b7473ab1667959227505aae78ce72f"
+      "signatureHash": "b5ff97bd952ee9d5393fd0045d00e0fa566bfa6e87ab30e6d75dfdc2e4f8060c"
     },
     {
       "package": "openkline",
@@ -13174,7 +13902,7 @@
       "name": "PriceScaleOptions",
       "kind": "type",
       "module": "./types.js",
-      "signatureHash": "19e5dc432654b18be6bd85da0b1f4c49a834348c475c5fafc0bc21feb86944f8"
+      "signatureHash": "de17cffb850cc104ec0b70afbb78e306de8f57fffb972e6a810aca783072614e"
     },
     {
       "package": "openkline",
@@ -13804,7 +14532,7 @@
       "name": "SeriesApi",
       "kind": "type",
       "module": "./types.js",
-      "signatureHash": "09cebeba206ef11430a7c7b83fc334ffbbba280ae50671f9adc2695ea34c0b4f"
+      "signatureHash": "f50f49341b2be59267dc9eb5ecc699ab0706e67f4c30d1ccfa54677d7c25b02e"
     },
     {
       "package": "openkline",
@@ -13818,7 +14546,7 @@
       "name": "SeriesOptions",
       "kind": "type",
       "module": "./types.js",
-      "signatureHash": "998b85a6faffab157666ade6c3c0c03e4f2de75dc6d2a0514386176f169d6ffa"
+      "signatureHash": "b338abd7710acbb2f53738627b5643918ed256018bfbafc59c79e5f03655c960"
     },
     {
       "package": "openkline",
@@ -14735,7 +15463,7 @@
       "name": "WorkspaceSeries",
       "kind": "type",
       "module": "./workspace.js",
-      "signatureHash": "2110afc7a9ec9da14cd363ac3a96298c1f847cc34b3ce8f48d7ad308193c6ba7"
+      "signatureHash": "3a4c2c66bd6d978faffdd6a5126a9839043b30a6b9b4024fc4346c2b93506165"
     },
     {
       "package": "openkline",
@@ -14785,5 +15513,5 @@
     "Signature hashes are compared for actual exported declarations; formatting-only source changes are not a compatibility failure.",
     "Additive exports are reported separately from removals and signature changes."
   ],
-  "generatedFrom": "9841fd49a9a1ad544a54b9c5db0f45ece162e7c7"
+  "generatedFrom": "4c0f8a2ef3364655c9a69f78e8b8ba6e5eced792"
 }
