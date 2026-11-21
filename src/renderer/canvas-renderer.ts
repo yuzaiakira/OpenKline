@@ -119,13 +119,13 @@ export class CanvasRenderer {
     context.clearRect(0, 0, width, height);
     context.fillStyle = theme.background;
     context.fillRect(0, 0, width, height);
-    if (data.times.length === 0 || width <= 0 || height <= 0) {
+    if (data.viewportStartTime === null || data.viewportEndTime === null || width <= 0 || height <= 0) {
       this.overlayState = null;
       return;
     }
 
     const panes = getPaneBounds(width, height, data.panes);
-    const timeScale = new TimeScale(data.times, { start: panes[0]?.left ?? 68, end: panes[0]?.right ?? width - 12 }, options.direction);
+    const timeScale = new TimeScale([data.viewportStartTime, data.viewportEndTime], { start: panes[0]?.left ?? 68, end: panes[0]?.right ?? width - 12 }, options.direction);
     const scales = new Map<string, PriceScale>();
     for (const pane of panes) {
       const paneData = data.panes.find((candidate) => candidate.id === pane.id);
@@ -180,7 +180,7 @@ export class CanvasRenderer {
       this.drawPluginOverlays(context, overlays, mainPane, lastPane, theme);
     }
     const lastPane = panes[panes.length - 1];
-    if (lastPane !== undefined) this.drawTimeLabels(context, data.times, timeScale, lastPane.bottom, theme, options);
+    if (lastPane !== undefined) this.drawTimeLabels(context, timeScale, lastPane.bottom, theme, options);
     this.overlayState = { data, size, theme, options, panes, timeScale, scales };
     if (crosshair !== null) this.renderCrosshair(crosshair);
   }
@@ -611,8 +611,7 @@ export class CanvasRenderer {
     context.restore();
   }
 
-  private drawTimeLabels(context: CanvasRenderingContext2D, times: readonly number[], timeScale: TimeScale, y: number, theme: ChartTheme, options: RenderOptions): void {
-    if (times.length === 0) return;
+  private drawTimeLabels(context: CanvasRenderingContext2D, timeScale: TimeScale, y: number, theme: ChartTheme, options: RenderOptions): void {
     context.fillStyle = theme.text;
     context.font = "12px system-ui, sans-serif";
     context.textAlign = "center";

@@ -243,6 +243,35 @@ test("ChartModel keeps a live right edge anchored and exposes fit/reset navigati
   assert.deepEqual(model.getViewportState(), { rangeStart: 7, visibleCount: 4 });
 });
 
+test("ChartModel permits unrestricted blank time space and preserves manual navigation", () => {
+  const model = new ChartModel();
+  model.resize(24);
+  model.setData(Array.from({ length: 10 }, (_, index) => ({
+    time: index + 1,
+    open: 10,
+    high: 12,
+    low: 8,
+    close: 11,
+  })));
+
+  model.pan(100);
+  const future = model.getVisibleData();
+  assert.deepEqual(future.times, [], "future blank space must not fabricate candles");
+  assert.ok((future.viewportStartTime ?? 0) > 10);
+  const futureViewport = model.getViewportState();
+  model.update({ time: 11, open: 11, high: 13, low: 9, close: 12 });
+  assert.deepEqual(model.getViewportState(), futureViewport, "manual blank navigation must survive streaming updates");
+
+  model.pan(-200);
+  const historical = model.getVisibleData();
+  assert.deepEqual(historical.times, [], "historical blank space must not fabricate candles");
+  assert.ok((historical.viewportEndTime ?? 0) < 1);
+
+  model.setVisibleTimeRange(20, 25);
+  assert.deepEqual(model.getVisibleData().times, []);
+  assert.ok((model.getVisibleData().viewportStartTime ?? 0) >= 20);
+});
+
 test("mobile-height multi-pane layouts keep the primary drawing pane above volume/RSI", async () => {
   const { getPaneBounds } = await import("../src/renderer/canvas-renderer.js");
   const panes = [

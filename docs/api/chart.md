@@ -121,6 +121,20 @@ chart.destroy();
   default density and follows the newest data. Ordinary resizing preserves the
   current visible-bar count and position where possible, while a view already
   at the right edge remains right-edge anchored as new data arrives.
+- `pan(deltaBars)` and `zoom(scale, anchorRatio)` navigate the shared viewport
+  without clamping to the loaded data; blank historical/future space is a real
+  viewport state. `getViewportState()` reports the horizontal index, bar
+  spacing, and active price-scale state, while `getVisibleTimeRange()` reports
+  extrapolated UTC boundaries for blank space.
+- `setHorizontalZoom`, `setVerticalZoom`, `zoomIn`, `zoomOut`,
+  `zoomAroundTime`, and `zoomAroundPrice` expose the same transforms used by
+  pointer gestures. `resetZoom()` restores default time density and automatic
+  price scaling without recreating the chart or touching drawings/indicators.
+- `fitContent()` shows all currently loaded bars and fits the price pane;
+  `resetView()` restores default density and follows the newest data. Ordinary
+  resizing preserves the current visible-bar count and position where possible,
+  while a view explicitly following the right edge remains anchored as new data
+  arrives. Manual pan/zoom disables that follow behavior until reset.
 - `resize(width, height)` updates CSS-pixel dimensions and the device-pixel
   backing store.
 - The Canvas2D surface is keyboard focusable and exposes `role="img"` with a
@@ -149,6 +163,12 @@ chart.destroy();
   dragging changes vertical scale, and the time gutter changes bar spacing.
   Pointer capture, cancellation, double-click reset, wheel zoom, and two-finger
   pinch zoom are handled by the shared viewport controller.
+- Dragging the main price gutter scales candle height around the pointer;
+  dragging the bottom time gutter changes bar spacing. Plot gestures can move
+  both axes together, and wheel/trackpad gestures zoom around their pointer.
+  These transforms never rewrite raw OHLC, indicator values, or drawing
+  anchors. Touch pointer pan and two-finger pinch use the same path when
+  supported by the browser.
 - `setDatafeed(datafeed, query)` loads historical bars and subscribes to future
   bars when the provider exposes `subscribeBars`.
 - `stopDatafeed()` removes the active subscription and invalidates stale loads.

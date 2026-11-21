@@ -14,6 +14,9 @@ export interface VisibleChartData {
   series: SeriesSnapshot[];
   panes: VisiblePaneData[];
   times: number[];
+  /** Time-domain boundaries for the current viewport, including blank space. */
+  viewportStartTime: number | null;
+  viewportEndTime: number | null;
   candles: Candle[];
   from: number;
   to: number;
@@ -25,6 +28,8 @@ export class ChartModel {
   private viewportWidth = 800;
   private visibleCount = 100;
   private rangeStart = 0;
+  /** Whether a live data update is allowed to advance the right edge. */
+  private followLatest = true;
   private primaryCandleId: string | null = null;
   private replayCutoffTime: number | null = null;
   private timeAxisCache: number[] | null = null;
@@ -36,7 +41,6 @@ export class ChartModel {
     if (isCandleSeriesType(type) && this.primaryCandleId === null) {
       this.primaryCandleId = id;
     }
-    this.rangeStart = this.clampStart(this.rangeStart);
     this.invalidateTimeAxis();
     return id;
   }
@@ -94,6 +98,7 @@ export class ChartModel {
     this.primaryCandleId = null;
     this.rangeStart = 0;
     this.visibleCount = 1;
+    this.followLatest = true;
     this.replayCutoffTime = null;
     this.invalidateTimeAxis();
   }
@@ -116,8 +121,6 @@ export class ChartModel {
       throw new Error("Replay cutoff must be null or a non-negative integer timestamp");
     }
     this.replayCutoffTime = time;
-    this.visibleCount = Math.min(Math.max(1, this.visibleCount), Math.max(1, this.collection.getTimePointCount(time)));
-    this.rangeStart = this.clampStart(this.rangeStart);
     this.invalidateVisibleData();
   }
 
@@ -127,7 +130,7 @@ export class ChartModel {
 
   public setSeriesData(id: string, data: SeriesData): void {
     const hadTimePoints = this.collection.getTimePointCount(this.replayCutoffTime) > 0;
-    const wasAtLatest = this.isAtLatest();
+    const wasAtLatest = this.followLatest && this.isAtLatest();
     this.collection.setData(id, data);
     if (!hadTimePoints) this.resetToLatest();
     else this.preserveViewportAfterDataChange(wasAtLatest);
@@ -136,7 +139,7 @@ export class ChartModel {
 
   public updateSeries(id: string, point: SeriesPoint): void {
     const hadTimePoints = this.collection.getTimePointCount(this.replayCutoffTime) > 0;
-    const wasAtLatest = this.isAtLatest();
+    const wasAtLatest = this.followLatest && this.isAtLatest();
     this.collection.update(id, point);
     if (!hadTimePoints) this.resetToLatest();
     else this.preserveViewportAfterDataChange(wasAtLatest);
@@ -173,6 +176,11 @@ export class ChartModel {
     return { rangeStart: this.rangeStart, visibleCount: this.visibleCount };
   }
 
+  /** Internal lifecycle diagnostic used when rebuilding a derived display. */
+  public isFollowingLatest(): boolean {
+    return this.followLatest;
+  }
+
   /** Set the viewport from UTC time boundaries without assuming equal bar spacing. */
   public setVisibleTimeRange(fromTime: number, toTime: number): void {
     if (!Number.isFinite(fromTime) || !Number.isFinite(toTime) || fromTime > toTime) {
@@ -182,23 +190,31 @@ export class ChartModel {
     if (times.length === 0) {
       this.visibleCount = 1;
       this.rangeStart = 0;
+      this.followLatest = false;
       this.invalidateVisibleData();
       return;
     }
-    const from = lowerBound(times, fromTime);
-    const to = Math.max(from + 1, upperBound(times, toTime));
-    this.rangeStart = this.clampStart(from);
-    this.visibleCount = Math.min(Math.max(1, to - from), times.length);
-    this.rangeStart = this.clampStart(this.rangeStart);
+    const firstTime = times[0]!;
+    const lastTime = times[times.length - 1]!;
+    const from = fromTime < firstTime || fromTime > lastTime
+      ? Math.floor(this.indexForTime(fromTime, times))
+      : lowerBound(times, fromTime);
+    const to = toTime > lastTime
+      ? Math.ceil(this.indexForTime(toTime, times)) + 1
+      : Math.max(from + 1, upperBound(times, toTime));
+    this.rangeStart = from;
+    this.visibleCount = Math.max(1, to - from);
+    this.followLatest = false;
     this.invalidateVisibleData();
   }
 
   public setViewportState(state: { rangeStart: number; visibleCount: number }): void {
-    if (!Number.isInteger(state.rangeStart) || state.rangeStart < 0 || !Number.isInteger(state.visibleCount) || state.visibleCount < 1) {
+    if (!Number.isInteger(state.rangeStart) || !Number.isInteger(state.visibleCount) || state.visibleCount < 1 || state.visibleCount > MAX_VISIBLE_COUNT) {
       throw new Error("Invalid viewport state");
     }
-    this.visibleCount = Math.min(Math.max(1, state.visibleCount), Math.max(1, this.collection.getTimePointCount(this.replayCutoffTime)));
-    this.rangeStart = this.clampStart(state.rangeStart);
+    this.visibleCount = state.visibleCount;
+    this.rangeStart = state.rangeStart;
+    this.followLatest = false;
     this.invalidateVisibleData();
   }
 
@@ -229,18 +245,15 @@ export class ChartModel {
       throw new Error("Chart width must be a non-negative finite number");
     }
 
-    const wasAtLatest = this.isAtLatest();
+    const wasAtLatest = this.followLatest && this.isAtLatest();
     this.viewportWidth = width;
     const length = this.collection.getTimePointCount(this.replayCutoffTime);
     if (length === 0) {
       this.visibleCount = 1;
       this.rangeStart = 0;
     } else {
-      this.visibleCount = Math.min(Math.max(1, this.visibleCount), length);
       if (wasAtLatest) {
         this.rangeStart = Math.max(0, length - this.visibleCount);
-      } else {
-        this.rangeStart = this.clampStart(this.rangeStart);
       }
     }
     this.invalidateVisibleData();
@@ -250,6 +263,7 @@ export class ChartModel {
   public fitContent(): void {
     const length = this.collection.getTimePointCount(this.replayCutoffTime);
     const nextVisibleCount = Math.max(1, length);
+    this.followLatest = false;
     if (this.visibleCount === nextVisibleCount && this.rangeStart === 0) return;
     this.visibleCount = nextVisibleCount;
     this.rangeStart = 0;
@@ -258,6 +272,7 @@ export class ChartModel {
 
   /** Restore the default density and follow the newest data. */
   public resetView(): void {
+    this.followLatest = true;
     this.visibleCount = this.calculateVisibleCount();
     this.rangeStart = Math.max(0, this.collection.getTimePointCount(this.replayCutoffTime) - this.visibleCount);
     this.invalidateVisibleData();
@@ -270,11 +285,8 @@ export class ChartModel {
       this.rangeStart = 0;
       return;
     }
-    this.visibleCount = Math.min(Math.max(1, this.visibleCount), length);
     if (followLatest) {
       this.rangeStart = Math.max(0, length - this.visibleCount);
-    } else {
-      this.rangeStart = this.clampStart(this.rangeStart);
     }
   }
 
@@ -282,7 +294,19 @@ export class ChartModel {
     if (!Number.isFinite(deltaBars)) {
       return;
     }
-    this.rangeStart = this.clampStart(this.rangeStart + Math.round(deltaBars));
+    this.followLatest = false;
+    this.rangeStart = Math.round(this.rangeStart + deltaBars);
+    this.invalidateVisibleData();
+  }
+
+  /** Set bar density around an anchor without clamping the viewport to data. */
+  public setVisibleCount(count: number, anchorRatio = 0.5): void {
+    if (!Number.isFinite(count) || count < 1 || this.collection.getTimePointCount(this.replayCutoffTime) === 0) return;
+    this.followLatest = false;
+    const safeAnchor = Math.min(1, Math.max(0, anchorRatio));
+    const anchorIndex = this.rangeStart + Math.round((this.visibleCount - 1) * safeAnchor);
+    this.visibleCount = Math.max(1, Math.min(MAX_VISIBLE_COUNT, Math.round(count)));
+    this.rangeStart = Math.round(anchorIndex - Math.round((this.visibleCount - 1) * safeAnchor));
     this.invalidateVisibleData();
   }
 
@@ -292,24 +316,26 @@ export class ChartModel {
       return;
     }
 
-    const safeAnchor = Math.min(1, Math.max(0, anchorRatio));
-    const anchorIndex = this.rangeStart + Math.round((this.visibleCount - 1) * safeAnchor);
-    const nextCount = Math.max(1, Math.min(length, Math.round(this.visibleCount * scale)));
-    this.visibleCount = nextCount;
-    this.rangeStart = this.clampStart(anchorIndex - Math.round((nextCount - 1) * safeAnchor));
-    this.invalidateVisibleData();
+    this.setVisibleCount(this.visibleCount * scale, anchorRatio);
   }
 
   public getVisibleData(): VisibleChartData {
     if (this.visibleDataCache !== null) return this.visibleDataCache;
-    const from = this.clampStart(this.rangeStart);
-    const to = Math.min(this.collection.getTimePointCount(this.replayCutoffTime), from + this.visibleCount);
-    const visibleTimes = this.collection.getTimePointsRange(from, to, this.replayCutoffTime);
+    const length = this.collection.getTimePointCount(this.replayCutoffTime);
+    const from = this.rangeStart;
+    const to = this.rangeStart + this.visibleCount;
+    const dataFrom = Math.max(0, Math.floor(from));
+    const dataTo = Math.min(length, Math.ceil(to));
+    const visibleTimes = dataFrom < dataTo
+      ? this.collection.getTimePointsRange(dataFrom, dataTo, this.replayCutoffTime)
+      : [];
     const firstTime = visibleTimes[0];
     const lastTime = visibleTimes[visibleTimes.length - 1];
     const series = firstTime === undefined || lastTime === undefined
       ? []
       : this.collection.getVisible(firstTime, Math.min(Number.MAX_SAFE_INTEGER, lastTime + 1), this.replayCutoffTime, false);
+    const viewportStartTime = this.timeForIndex(from, length);
+    const viewportEndTime = this.timeForIndex(Math.max(from, to - 1), length);
     const primary = this.primaryCandleId === null ? undefined : series.find((item) => item.id === this.primaryCandleId);
     const panes = this.paneLayout.getConfigs().map((pane) => ({
       id: pane.id,
@@ -321,6 +347,8 @@ export class ChartModel {
       series,
       panes,
       times: visibleTimes,
+      viewportStartTime,
+      viewportEndTime,
       candles: primary === undefined ? [] : primary.data as Candle[],
       from,
       to,
@@ -381,11 +409,6 @@ export class ChartModel {
     return Math.min(length, Math.max(1, Math.floor(this.viewportWidth / 8)));
   }
 
-  private clampStart(start: number): number {
-    const length = this.collection.getTimePointCount(this.replayCutoffTime);
-    return Math.max(0, Math.min(Math.max(0, length - this.visibleCount), Math.round(start)));
-  }
-
   private getTimeAxis(): readonly number[] {
     if (this.timeAxisCache === null) this.timeAxisCache = this.collection.getTimePoints();
     return this.timeAxisCache;
@@ -399,7 +422,47 @@ export class ChartModel {
   private invalidateVisibleData(): void {
     this.visibleDataCache = null;
   }
+
+  private timeForIndex(index: number, length: number): number | null {
+    if (length === 0) return null;
+    const safeIndex = Number.isFinite(index) ? index : 0;
+    const first = this.collection.getTimePointsRange(0, Math.min(2, length), this.replayCutoffTime);
+    if (safeIndex <= 0) {
+      const start = first[0] ?? 0;
+      const delta = (first[1] ?? start + 1) - start || 1;
+      return start + safeIndex * delta;
+    }
+    if (safeIndex >= length - 1) {
+      const tail = this.collection.getTimePointsRange(Math.max(0, length - 2), length, this.replayCutoffTime);
+      const end = tail.at(-1) ?? 0;
+      const delta = end - (tail.at(-2) ?? end - 1) || 1;
+      return end + (safeIndex - (length - 1)) * delta;
+    }
+    const base = Math.floor(safeIndex);
+    const points = this.collection.getTimePointsRange(base, Math.min(length, base + 2), this.replayCutoffTime);
+    const start = points[0] ?? 0;
+    const delta = (points[1] ?? start + 1) - start || 1;
+    return start + (safeIndex - base) * delta;
+  }
+
+  private indexForTime(time: number, times: readonly number[]): number {
+    if (times.length === 1) return time < times[0]! ? -1 : time > times[0]! ? 1 : 0;
+    const first = times[0]!;
+    const second = times[1]!;
+    const last = times[times.length - 1]!;
+    const previous = times[times.length - 2]!;
+    if (time <= first) return (time - first) / (second - first || 1);
+    if (time >= last) return times.length - 1 + (time - last) / (last - previous || 1);
+    const upper = upperBound(times, time);
+    const right = Math.min(times.length - 1, Math.max(1, upper));
+    const left = right - 1;
+    const leftTime = times[left]!;
+    const rightTime = times[right]!;
+    return left + (time - leftTime) / (rightTime - leftTime || 1);
+  }
 }
+
+const MAX_VISIBLE_COUNT = 1_000_000;
 
 function lowerBound(values: readonly number[], target: number): number {
   let low = 0;

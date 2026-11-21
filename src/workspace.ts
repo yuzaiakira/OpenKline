@@ -797,7 +797,15 @@ function parsePlugins(value: unknown): WorkspacePluginState[] {
 }
 
 function parseViewport(value: unknown): { rangeStart: number; visibleCount: number } {
-  if (!isPlainObject(value) || !Number.isInteger(value.rangeStart) || value.rangeStart < 0 || !Number.isInteger(value.visibleCount) || value.visibleCount < 1) {
+  if (!isPlainObject(value)
+    || !isFiniteNumber(value.rangeStart)
+    || !Number.isInteger(value.rangeStart)
+    || !Number.isSafeInteger(value.rangeStart)
+    || !isFiniteNumber(value.visibleCount)
+    || !Number.isInteger(value.visibleCount)
+    || !Number.isSafeInteger(value.visibleCount)
+    || value.visibleCount < 1
+    || value.visibleCount > 1_000_000) {
     throw new WorkspaceValidationError("Invalid workspace viewport");
   }
   return { rangeStart: value.rangeStart, visibleCount: value.visibleCount };
