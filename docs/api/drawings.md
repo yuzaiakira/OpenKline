@@ -29,12 +29,38 @@ chart.restoreDrawings(document);
 - `getDrawings()` returns defensive snapshots sorted by `zIndex`.
 - `selectDrawing(id)` selects an object or clears selection with `null`.
 - `getSelectedDrawingId()` returns the selected ID.
+- `getSelectedDrawingIds()`, `selectDrawings(ids)`, and
+  `clearDrawingSelection()` provide additive/multi-selection for object trees.
 - `removeDrawing(id)` removes one object.
+- `cloneDrawing(id)` and `cloneSelectedDrawings()` duplicate analysis objects.
+- `setDrawingName`, `setDrawingInputs`, `setDrawingText`, `setDrawingPoints`, and
+  `setDrawingVisibilityRules` update the corresponding property without
+  replacing the rest of the snapshot.
 - `setDrawingVisibility(id, visible)` and `setDrawingLocked(id, locked)`
   update object-tree presentation state without changing anchors.
+- `setDrawingAlert(id, alert)` stores a typed local alert rule (or `null` to
+  remove it); the rule is persisted with the drawing and does not imply a
+  remote notification provider.
+- `setDrawingVisibilityInterval(intervalMs)` evaluates interval visibility
+  presets/ranges for rendering while leaving hidden objects in the Object Tree.
+- `setDrawingCursorMode("cursor" | "crosshair" | "demonstration" | "magic" |
+  "eraser")` changes the chart interaction mode. These are cursor modes, not
+  serialized drawing objects; eraser respects locked drawings.
 - `setDrawingStyle(id, style)` merges a validated style patch into the object.
 - `setDrawingZIndex(id, zIndex)` updates render and hit-test order. Locked
   drawings ignore the change.
+- `getDrawingTools()` exposes the typed tool catalog and settings schema;
+  `getDrawingSettingsSchema(type)` returns the Inputs/Style/Text/Coordinates/
+  Visibility/Alert property metadata.
+- `createDrawingGroup`, `getDrawingGroups`, `renameDrawingGroup`,
+  `setDrawingGroupVisibility`, `setDrawingGroupLocked`, `deleteDrawingGroup`,
+  and `assignDrawingGroup` manage nested object-tree groups.
+- `getDrawingTemplates`, `saveDrawingTemplate`, `setDefaultDrawingTemplate`,
+  `renameDrawingTemplate`, `deleteDrawingTemplate`, and
+  `applyDrawingTemplate` manage reusable, tool-specific styles.
+- `setDrawingFavorites`, `setDrawingKeepActive`, `setDrawingSnapMode`,
+  `getDrawingWorkspaceState`, and `restoreDrawingWorkspaceState` persist tool
+  palette preferences independently of the version-1 drawing document.
 - `registerDrawingTool(definition)` and `unregisterDrawingTool(type)` manage
   custom tools.
 - `undoDrawing()` and `redoDrawing()` return whether a state changed.
@@ -55,22 +81,36 @@ The built-in registry covers the following groups:
   `horizontal-line`, `horizontal-ray`, `vertical-line`, `cross-line`, `arrow`,
   `info-line`, `trend-angle`, `parallel-channel`, `regression-channel`,
   `flat-top-channel`, `flat-bottom-channel`, `pitchfork`,
-  `schiff-pitchfork`, and `modified-schiff-pitchfork`;
+  `schiff-pitchfork`, `modified-schiff-pitchfork`, `disjoint-channel`, and
+  `double-curve`;
 - Fibonacci/Gann: `fibonacci-retracement`, `fibonacci-extension`,
   `fibonacci-channel`, `fibonacci-time-zones`, `fibonacci-time-zone`,
   `fibonacci-circles`, `fibonacci-arcs`, `fibonacci-fan`, `fibonacci-wedge`,
-  `gann-fan`, and `gann-box`;
+  `gann-fan`, `gann-box`, `gann-square`, and `gann-square-fixed`;
+- advanced Fibonacci: `fibonacci-trend-extension`, `fibonacci-trend-time`,
+  `fibonacci-speed-resistance-fan`, `fibonacci-speed-resistance-arcs`,
+  `fibonacci-spiral`, and `pitchfan`;
 - patterns and projections: `abcd`, `xabcd`, `head-and-shoulders`,
   `triangle-pattern`, `elliott-wave-impulse`, `elliott-wave-correction`,
-  `cyclic-lines`, and `forecast-projection`;
+  `cypher`, `three-drives`, `cyclic-lines`, `time-cycles`, `sine-line`,
+  `forecast-projection`, `position-forecast`, `bars-pattern`, and `ghost-feed`;
 - measurement and positions: `price-range`, `date-range`,
   `date-price-range`, `ruler`, `long-position`, `short-position`,
-  `risk-reward`, and `anchored-vwap`;
+  `risk-reward`, `measure`, `zoom-in`, and `anchored-vwap`;
+- volume analytics: `fixed-range-volume-profile`,
+  `anchored-volume-profile`, and `sector`;
 - shapes and annotations: `rectangle`, `rotated-rectangle`, `ellipse`,
   `circle`, `triangle`, `polyline`, `path`, `brush`, `freehand`, `arc`,
   `curve`, `text`, `anchored-text`, `note`, `callout`, `price-label`, `dot`,
   `arrow-marker`, `flag-marker`, `vertical-annotation-label`, and
-  `horizontal-annotation-label`.
+  `horizontal-annotation-label`, `price-note`, `pin`, `table`, `comment`,
+  `signpost`, `image`, `icon`, `sticker`, and `arrow-marks`.
+
+The complete registry and per-tool audit are maintained in
+`docs/audits/drawing-tool-coverage.md` (99 registered tools). The catalog
+includes regression/inside-pitchfork variants, advanced Fibonacci and Gann
+tools, pattern/forecast tools, OHLCV-backed AVWAP and volume profiles, and
+table/image/icon/sticker annotations.
 
 A drawing point is `{ time: number, price: number }`. Text-bearing tools such
 as `text`, `anchored-text`, `note`, and `callout` require a non-empty `text`
@@ -92,14 +132,26 @@ target. They validate the required trading order and render risk/reward zones,
 price labels, and a calculated R:R ratio. Position sizing and broker orders are
 outside this drawing contract; these objects are analysis annotations only.
 
-`DrawingStyle` supports `color`, `fillColor`, `textColor`, `lineWidth`,
-`visible`, `locked`, `levels`, and `showLabels`. Hidden objects are not
-rendered or hit-tested. Locked objects can still be selected and serialized,
-but pointer movement and point updates are ignored. Higher `zIndex` objects
-are rendered and hit-tested later.
+Anchored VWAP and both volume-profile tools consume OHLCV rows. When created
+through `Chart.addDrawing` or `Chart.startDrawing`, OpenKline supplies rows from
+the chart's candle store; callers may override them with `inputs.rows` for a
+bounded or pre-aggregated dataset.
 
-`DrawingApi` exposes `getSnapshot`, `setPoints`, `setStyle`, `setVisible`,
-`setLocked`, `setText`, `setZIndex`, and `remove`. Pointer selection near an
+`DrawingStyle` supports `color`, `fillColor`, `textColor`, `lineWidth`,
+`opacity`, `fillOpacity`, dashed/dotted line styles, border/extension flags,
+text style, level-specific styles, precision and statistics labels, `visible`,
+and `locked`. Hidden objects are not rendered or hit-tested. Locked objects can
+still be selected and serialized, but pointer movement and point updates are
+ignored. Higher `zIndex` objects are rendered and hit-tested later.
+
+`DrawingDocument` remains version `1` for backwards-compatible drawing
+serialization. Workspace serialization adds an optional `drawingState` object
+containing groups, templates, favorites, recent tools, keep-drawing, and snap
+preferences; old workspaces without that field restore normally.
+
+`DrawingApi` exposes `getSnapshot`, `setName`, `setPoints`, `setInputs`,
+`setVisibility`, `setAlert`, `setStyle`, `setVisible`, `setLocked`, `setText`, `setZIndex`,
+and `remove`. Pointer selection near an
 anchor moves that anchor (resize/edit); selection on the geometry moves the
 whole object. Snapshots are copied at the API boundary.
 

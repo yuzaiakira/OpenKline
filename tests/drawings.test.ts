@@ -76,6 +76,56 @@ test("expanded drawing registry exposes functional geometry for each built-in ca
   assert.ok(builtInDrawingTools.length >= 60, "the registry should cover the broad drawing catalog");
 });
 
+test("extended drawing catalog exposes category metadata and specialized geometry", () => {
+  const engine = new DrawingEngine();
+  const cases: Array<{ type: string; points: number; kind: string; text?: string }> = [
+    { type: "disjoint-channel", points: 4, kind: "line" },
+    { type: "double-curve", points: 4, kind: "quadratic" },
+    { type: "fibonacci-trend-time", points: 3, kind: "line" },
+    { type: "fibonacci-speed-resistance-arcs", points: 2, kind: "arc" },
+    { type: "fibonacci-spiral", points: 2, kind: "polyline" },
+    { type: "gann-square-fixed", points: 2, kind: "rectangle" },
+    { type: "sector", points: 3, kind: "sector" },
+    { type: "fixed-range-volume-profile", points: 2, kind: "histogram" },
+    { type: "table", points: 2, kind: "table" },
+    { type: "image", points: 2, kind: "image" },
+  ];
+  for (const item of cases) {
+    const tool = engine.getTool(item.type);
+    assert.ok(tool.name && tool.category && tool.settings?.properties, `${item.type} should expose palette metadata`);
+    const drawing = engine.create(item.type, {
+      points: Array.from({ length: item.points }, (_, index) => ({ time: 10 + index * 20, price: 20 + index * 10 })),
+      ...(item.type === "table" ? { inputs: { rows: [["A", "B"], ["1", "2"]] } } : {}),
+      ...(item.type === "image" ? { inputs: { source: "data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg'/>" } } : {}),
+    });
+    const geometry = engine.getRenderItems(converter, bounds).find((candidate) => candidate.snapshot.id === drawing.id)?.geometries ?? [];
+    assert.ok(geometry.some((candidate) => candidate.kind === item.kind), `${item.type} should emit ${item.kind} geometry`);
+  }
+  const profile = engine.getTool("fixed-range-volume-profile");
+  const snapshot = engine.getAll().find((item) => item.type === "fixed-range-volume-profile");
+  assert.ok(snapshot && profile.hitTest(snapshot, 10, 50, converter, bounds, 8) >= -1);
+});
+
+test("drawing groups, templates, rich settings, and workspace state round-trip", () => {
+  const engine = new DrawingEngine();
+  const group = engine.createGroup("Analysis");
+  const template = engine.saveTemplate("Blue trend", "trend-line", { color: "#38bdf8", lineStyle: "dashed" });
+  engine.setDefaultTemplate("trend-line", template.id);
+  const line = engine.create("trend-line", { points: [{ time: 10, price: 20 }, { time: 80, price: 70 }], groupId: group.id, inputs: { label: "support" }, visibility: { minIntervalMs: 60_000 } });
+  line.setName("Support trend");
+  assert.equal(engine.get(line.id).style.lineStyle, "dashed");
+  assert.equal(engine.get(line.id).groupId, group.id);
+  const clone = engine.clone(line.id);
+  assert.notEqual(clone.id, line.id);
+  engine.setGroupVisibility(group.id, false);
+  assert.equal(engine.getRenderItems(converter, bounds).some((item) => item.snapshot.groupId === group.id), false);
+  const workspace = engine.getWorkspaceState();
+  const restored = new DrawingEngine();
+  restored.restoreWorkspaceState(workspace);
+  assert.equal(restored.getGroups()[0]?.name, "Analysis");
+  assert.equal(restored.getTemplates("trend-line").some((item) => item.id === template.id), true);
+});
+
 test("drawings support locked editing, undo/redo, and versioned round trips", () => {
   const engine = new DrawingEngine();
   const line = engine.create("horizontal-line", { points: [{ time: 10, price: 50 }] });
@@ -194,4 +244,52 @@ test("custom drawing tools use the same registration contract", () => {
   assert.equal(drawing.type, "custom-ray");
   assert.equal(engine.unregisterTool("custom-ray"), true);
   assert.throws(() => engine.create("custom-ray", { points: [{ time: 1, price: 10 }, { time: 2, price: 20 }] }), /Unknown drawing tool/);
+});
+
+test("analytical rows, level styles, alerts, and template application affect drawing output", () => {
+  const engine = new DrawingEngine();
+  const fibonacci = engine.create("fibonacci-retracement", {
+    points: [{ time: 10, price: 20 }, { time: 90, price: 80 }],
+    style: {
+      levels: [0, 0.5, 1],
+      levelStyles: [{ value: 0.5, color: "#f97316", lineWidth: 4, enabled: true, showLabel: true }],
+    },
+  });
+  const fibGeometry = engine.getTool("fibonacci-retracement").getGeometry(fibonacci.getSnapshot(), converter, bounds);
+  assert.equal(fibGeometry.length, 3);
+  const styledLine = fibGeometry.filter((item): item is Extract<typeof item, { kind: "line" }> => item.kind === "line").find((item) => item.style?.color === "#f97316");
+  assert.equal(styledLine?.style?.lineWidth, 4);
+
+  const avwap = engine.create("anchored-vwap", {
+    points: [{ time: 10, price: 20 }],
+    inputs: { rows: [{ time: 10, close: 20, volume: 10 }, { time: 20, close: 30, volume: 30 }] },
+  });
+  assert.ok(engine.getTool("anchored-vwap").getGeometry(avwap.getSnapshot(), converter, bounds).some((item) => item.kind === "polyline"));
+
+  const profile = engine.create("fixed-range-volume-profile", {
+    points: [{ time: 10, price: 20 }, { time: 40, price: 40 }],
+    inputs: { rows: [{ price: 20, volume: 100 }, { price: 30, volume: 50 }] },
+  });
+  assert.equal(engine.getTool("fixed-range-volume-profile").getGeometry(profile.getSnapshot(), converter, bounds).filter((item) => item.kind === "histogram").length, 2);
+
+  avwap.setAlert({ enabled: true, condition: "crossing", direction: "up", frequency: "bar-close", message: "AVWAP crossed" });
+  assert.equal(avwap.getSnapshot().alert?.condition, "crossing");
+  const template = engine.saveTemplate("Orange", "trend-line", { color: "#f97316", lineWidth: 3 });
+  const trend = engine.create("trend-line", { points: [{ time: 10, price: 20 }, { time: 30, price: 40 }] });
+  engine.applyTemplate(trend.id, template.id);
+  assert.equal(trend.getSnapshot().style.color, "#f97316");
+});
+
+test("object-tree group mutations participate in drawing history", () => {
+  const engine = new DrawingEngine();
+  const root = engine.createGroup("Root");
+  const child = engine.createGroup("Child", root.id);
+  const line = engine.create("trend-line", { points: [{ time: 1, price: 10 }, { time: 2, price: 20 }] });
+  engine.assignGroup(line.id, child.id);
+  engine.setGroupVisibility(root.id, false);
+  assert.equal(engine.getRenderItems(converter, bounds).length, 0);
+  assert.equal(engine.undo(), true);
+  assert.equal(engine.getGroups().find((group) => group.id === root.id)?.visible, true);
+  assert.equal(engine.redo(), true);
+  assert.equal(engine.getGroups().find((group) => group.id === root.id)?.visible, false);
 });
