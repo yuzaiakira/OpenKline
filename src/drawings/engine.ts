@@ -3,6 +3,7 @@ import {
   DrawingLifecycleError,
   DrawingValidationError,
   type DrawingApi,
+  type DrawingAlert,
   type DrawingCoordinateConverter,
   type DrawingDocument,
   type DrawingHit,
@@ -11,19 +12,61 @@ import {
   type DrawingRenderItem,
   type DrawingSnapshot,
   type DrawingStyle,
+  type DrawingTemplate,
+  type DrawingGroup,
+  type DrawingWorkspaceState,
+  type DrawingInputValue,
+  type DrawingVisibility,
   type DrawingToolDefinition,
 } from "./types.js";
+
+interface DrawingEngineHistoryState {
+  readonly drawings: DrawingSnapshot[];
+  readonly groups: DrawingGroup[];
+  readonly templates: DrawingTemplate[];
+  readonly defaults: Readonly<Record<string, string>>;
+  readonly favorites: string[];
+  readonly recentTools: string[];
+  readonly keepDrawing: boolean;
+  readonly snapMode: "none" | "visible-ohlc";
+}
 
 export class DrawingEngine {
   private readonly tools = new Map<string, DrawingToolDefinition>();
   private readonly drawings = new Map<string, DrawingSnapshot>();
-  private readonly undoStack: DrawingSnapshot[][] = [];
-  private readonly redoStack: DrawingSnapshot[][] = [];
+  private readonly undoStack: DrawingEngineHistoryState[] = [];
+  private readonly redoStack: DrawingEngineHistoryState[] = [];
+  private readonly groups = new Map<string, DrawingGroup>();
+  private readonly templates = new Map<string, DrawingTemplate>();
+  private readonly defaults = new Map<string, string>();
+  private favorites: string[] = [];
+  private recentTools: string[] = [];
+  private keepDrawing = false;
+  private snapMode: "none" | "visible-ohlc" = "none";
   private nextId = 1;
+  private nextGroupId = 1;
   private disposed = false;
 
   public constructor() {
     for (const tool of builtInDrawingTools) this.registerTool(tool);
+    this.installBuiltInTemplates();
+  }
+
+  /** Return a defensive catalog for tool palettes and settings dialogs. */
+  public getTools(): DrawingToolDefinition[] {
+    this.assertAlive();
+    return [...this.tools.values()];
+  }
+
+  public hasTool(type: string): boolean {
+    this.assertAlive();
+    return this.tools.has(type);
+  }
+
+  public setToolUsage(type: string): void {
+    this.assertAlive();
+    if (!this.tools.has(type)) throw new Error(`Unknown drawing tool: ${type}`);
+    this.recentTools = [type, ...this.recentTools.filter((item) => item !== type)].slice(0, 12);
   }
 
   public registerTool(tool: DrawingToolDefinition): void {
@@ -49,17 +92,49 @@ export class DrawingEngine {
     let id = options.id ?? `drawing-${this.nextId++}`;
     while (this.drawings.has(id)) id = `drawing-${this.nextId++}`;
     if (this.drawings.has(id)) throw new Error(`Drawing id already exists: ${id}`);
+    const template = options.templateId === undefined ? undefined : this.templates.get(options.templateId);
+    if (options.templateId !== undefined && template === undefined) throw new DrawingValidationError(`Unknown drawing template: ${options.templateId}`);
+    if (template !== undefined && template.toolType !== type) throw new DrawingValidationError("Drawing template tool type does not match drawing tool");
+    const defaultTemplateId = options.templateId ?? this.defaults.get(type);
+    const appliedTemplate = template ?? (defaultTemplateId === undefined ? undefined : this.templates.get(defaultTemplateId));
     const snapshot: DrawingSnapshot = {
       id,
       type,
+      ...(options.name === undefined ? {} : { name: options.name }),
       points: options.points.map((point) => ({ ...point })),
-      style: { ...options.style },
+      style: { ...(appliedTemplate?.style ?? this.tools.get(type)?.settings?.defaultStyle ?? {}), ...(options.style ?? {}) },
+      ...(options.inputs === undefined && appliedTemplate?.inputs === undefined ? {} : { inputs: { ...(appliedTemplate?.inputs ?? {}), ...(options.inputs ?? {}) } }),
       ...(options.text === undefined ? {} : { text: options.text }),
       zIndex: options.zIndex ?? 0,
+      ...(options.visibility === undefined ? {} : { visibility: { ...options.visibility } }),
+      ...(options.alert === undefined ? {} : { alert: { ...options.alert } }),
+      ...(options.groupId === undefined ? {} : { groupId: options.groupId }),
+      ...(appliedTemplate === undefined ? {} : { templateId: appliedTemplate.id }),
     };
+    if (snapshot.groupId !== undefined) this.requireGroup(snapshot.groupId);
+    validateStyle(snapshot.style);
     tool.validate(snapshot);
     this.mutate(() => this.drawings.set(id, snapshot));
+    this.setToolUsage(type);
     return this.api(id);
+  }
+
+  public clone(id: string, options: { readonly id?: string; readonly name?: string } = {}): DrawingApi {
+    this.assertAlive();
+    const source = this.require(id);
+    return this.create(source.type, {
+      ...(options.id === undefined ? {} : { id: options.id }),
+      name: options.name ?? `${source.name ?? source.type} copy`,
+      points: source.points,
+      style: source.style,
+      ...(source.inputs === undefined ? {} : { inputs: source.inputs }),
+      ...(source.text === undefined ? {} : { text: source.text }),
+      zIndex: source.zIndex + 1,
+      ...(source.visibility === undefined ? {} : { visibility: source.visibility }),
+      ...(source.alert === undefined ? {} : { alert: { ...source.alert } }),
+      ...(source.groupId === undefined ? {} : { groupId: source.groupId }),
+      ...(source.templateId === undefined ? {} : { templateId: source.templateId }),
+    });
   }
 
   public remove(id: string): void {
@@ -80,11 +155,203 @@ export class DrawingEngine {
     return [...this.drawings.values()].sort((left, right) => left.zIndex - right.zIndex).map(cloneSnapshot);
   }
 
+  public setName(id: string, name: string): void {
+    this.assertAlive();
+    const current = this.require(id);
+    if (current.style.locked === true || this.isGroupLocked(current.groupId)) return;
+    const normalized = name.trim();
+    if (normalized.length === 0 || normalized.length > 120) throw new DrawingValidationError("Drawing name must contain 1–120 characters");
+    this.mutate(() => this.drawings.set(id, { ...current, name: normalized }));
+  }
+
+  public setInputs(id: string, inputs: Readonly<Record<string, DrawingInputValue>>): void {
+    this.assertAlive();
+    const current = this.require(id);
+    if (current.style.locked === true || this.isGroupLocked(current.groupId)) return;
+    this.mutate(() => this.drawings.set(id, { ...current, inputs: cloneInputs(inputs) }));
+  }
+
+  public setVisibility(id: string, visibility: DrawingVisibility): void {
+    this.assertAlive();
+    const current = this.require(id);
+    if (current.style.locked === true || this.isGroupLocked(current.groupId)) return;
+    validateVisibility(visibility);
+    this.mutate(() => this.drawings.set(id, { ...current, visibility: { ...visibility } }));
+  }
+
+  public setAlert(id: string, alert: DrawingAlert | null): void {
+    this.assertAlive();
+    const current = this.require(id);
+    if (current.style.locked === true || this.isGroupLocked(current.groupId)) return;
+    if (alert !== null) validateAlert(alert);
+    this.mutate(() => {
+      const next = { ...current } as DrawingSnapshot & { alert?: DrawingAlert };
+      if (alert === null) delete next.alert;
+      else next.alert = { ...alert };
+      this.drawings.set(id, next);
+    });
+  }
+
+  public getGroups(): DrawingGroup[] {
+    this.assertAlive();
+    return [...this.groups.values()].map((group) => ({ ...group }));
+  }
+
+  public createGroup(name: string, parentId: string | null = null): DrawingGroup {
+    this.assertAlive();
+    const normalized = name.trim();
+    if (normalized.length === 0) throw new DrawingValidationError("Drawing group name cannot be empty");
+    if (parentId !== null && !this.groups.has(parentId)) throw new DrawingValidationError(`Unknown drawing group: ${parentId}`);
+    let id = `drawing-group-${this.nextGroupId++}`;
+    while (this.groups.has(id)) id = `drawing-group-${this.nextGroupId++}`;
+    const group: DrawingGroup = { id, name: normalized, parentId, visible: true, locked: false, zIndex: this.groups.size };
+    this.mutateWorkspace(() => this.groups.set(id, group));
+    return { ...group };
+  }
+
+  public renameGroup(id: string, name: string): void {
+    this.assertAlive();
+    const group = this.requireGroup(id);
+    const normalized = name.trim();
+    if (normalized.length === 0) throw new DrawingValidationError("Drawing group name cannot be empty");
+    this.mutateWorkspace(() => this.groups.set(id, { ...group, name: normalized }));
+  }
+
+  public setGroupVisibility(id: string, visible: boolean): void {
+    this.assertAlive();
+    const group = this.requireGroup(id);
+    this.mutateWorkspace(() => this.groups.set(id, { ...group, visible }));
+  }
+
+  public setGroupLocked(id: string, locked: boolean): void {
+    this.assertAlive();
+    const group = this.requireGroup(id);
+    this.mutateWorkspace(() => this.groups.set(id, { ...group, locked }));
+  }
+
+  public deleteGroup(id: string, moveChildrenToParent = true): void {
+    this.assertAlive();
+    const group = this.requireGroup(id);
+    const parentId = moveChildrenToParent ? group.parentId : null;
+    this.mutateWorkspace(() => {
+      for (const [drawingId, drawing] of this.drawings) {
+        if (drawing.groupId === id) {
+          if (moveChildrenToParent) {
+            const next = { ...drawing };
+            if (parentId === null) delete (next as { groupId?: string }).groupId;
+            else next.groupId = parentId;
+            this.drawings.set(drawingId, next);
+          }
+          else this.drawings.delete(drawingId);
+        }
+      }
+      for (const [childId, child] of this.groups) if (child.parentId === id) this.groups.set(childId, { ...child, parentId });
+      this.groups.delete(id);
+    });
+  }
+
+  public assignGroup(id: string, groupId: string | null): void {
+    this.assertAlive();
+    const drawing = this.require(id);
+    if (groupId !== null) this.requireGroup(groupId);
+    if (this.isGroupLocked(groupId)) return;
+    const next = { ...drawing };
+    if (groupId === null) delete (next as { groupId?: string }).groupId;
+    else next.groupId = groupId;
+    this.mutate(() => this.drawings.set(id, next));
+  }
+
+  public getTemplates(toolType?: string): DrawingTemplate[] {
+    this.assertAlive();
+    return [...this.templates.values()].filter((template) => toolType === undefined || template.toolType === toolType).map((template) => ({ ...template, style: { ...template.style }, ...(template.inputs === undefined ? {} : { inputs: cloneInputs(template.inputs) }) }));
+  }
+
+  public saveTemplate(name: string, toolType: string, style: DrawingStyle, inputs?: Readonly<Record<string, DrawingInputValue>>): DrawingTemplate {
+    this.assertAlive();
+    if (!this.tools.has(toolType)) throw new DrawingValidationError(`Unknown drawing tool: ${toolType}`);
+    const normalized = name.trim();
+    if (normalized.length === 0) throw new DrawingValidationError("Drawing template name cannot be empty");
+    const now = Date.now();
+    const template: DrawingTemplate = { id: `drawing-template-${now}-${this.templates.size}`, name: normalized, toolType, style: { ...style }, ...(inputs === undefined ? {} : { inputs: cloneInputs(inputs) }), createdAt: now, updatedAt: now };
+    this.mutateWorkspace(() => this.templates.set(template.id, template));
+    return { ...template, style: { ...template.style } };
+  }
+
+  public renameTemplate(id: string, name: string): void {
+    this.assertAlive();
+    const template = this.requireTemplate(id);
+    if (template.builtIn === true) throw new DrawingValidationError("Built-in drawing templates cannot be renamed");
+    const normalized = name.trim();
+    if (normalized.length === 0) throw new DrawingValidationError("Drawing template name cannot be empty");
+    this.mutateWorkspace(() => this.templates.set(id, { ...template, name: normalized, updatedAt: Date.now() }));
+  }
+
+  public deleteTemplate(id: string): void {
+    this.assertAlive();
+    const template = this.requireTemplate(id);
+    if (template.builtIn === true) throw new DrawingValidationError("Built-in drawing templates cannot be deleted");
+    this.mutateWorkspace(() => {
+      this.templates.delete(id);
+      for (const [toolType, templateId] of this.defaults) if (templateId === id) this.defaults.delete(toolType);
+    });
+  }
+
+  public applyTemplate(id: string, templateId: string): void {
+    this.assertAlive();
+    const current = this.require(id);
+    const template = this.requireTemplate(templateId);
+    if (template.toolType !== current.type) throw new DrawingValidationError("Template tool type does not match drawing tool");
+    if (current.style.locked === true || this.isGroupLocked(current.groupId)) return;
+    const next: DrawingSnapshot = {
+      ...current,
+      style: { ...template.style, ...(current.style.visible === undefined ? {} : { visible: current.style.visible }), ...(current.style.locked === undefined ? {} : { locked: current.style.locked }) },
+      ...(template.inputs === undefined ? {} : { inputs: cloneInputs(template.inputs) }),
+      templateId,
+    };
+    this.requireTool(current.type).validate(next);
+    this.mutateWorkspace(() => this.drawings.set(id, next));
+  }
+
+  public setDefaultTemplate(toolType: string, templateId: string | null): void {
+    this.assertAlive();
+    if (!this.tools.has(toolType)) throw new DrawingValidationError(`Unknown drawing tool: ${toolType}`);
+    if (templateId === null) this.mutateWorkspace(() => this.defaults.delete(toolType));
+    else if (this.requireTemplate(templateId).toolType !== toolType) throw new DrawingValidationError("Template tool type does not match drawing tool");
+    else this.mutateWorkspace(() => this.defaults.set(toolType, templateId));
+  }
+
+  public setFavorites(types: readonly string[]): void {
+    this.assertAlive();
+    this.mutateWorkspace(() => { this.favorites = [...new Set(types)].filter((type) => this.tools.has(type)); });
+  }
+
+  public setKeepDrawing(value: boolean): void { this.assertAlive(); this.mutateWorkspace(() => { this.keepDrawing = value; }); }
+  public setSnapMode(value: "none" | "visible-ohlc"): void { this.assertAlive(); this.mutateWorkspace(() => { this.snapMode = value; }); }
+  public getWorkspaceState(): DrawingWorkspaceState {
+    this.assertAlive();
+    return { version: 1, groups: this.getGroups(), templates: this.getTemplates(), defaults: Object.fromEntries(this.defaults), favorites: [...this.favorites], recentTools: [...this.recentTools], keepDrawing: this.keepDrawing, snapMode: this.snapMode };
+  }
+
+  public restoreWorkspaceState(value: unknown): void {
+    this.assertAlive();
+    if (!isWorkspaceState(value)) throw new DrawingValidationError("Unsupported drawing workspace state");
+    this.groups.clear();
+    this.templates.clear();
+    this.defaults.clear();
+    for (const group of value.groups) this.groups.set(group.id, { ...group });
+    for (const template of value.templates) if (this.tools.has(template.toolType)) this.templates.set(template.id, { ...template, style: { ...template.style }, ...(template.inputs === undefined ? {} : { inputs: cloneInputs(template.inputs) }) });
+    for (const [toolType, templateId] of Object.entries(value.defaults)) if (this.tools.has(toolType) && this.templates.has(templateId)) this.defaults.set(toolType, templateId);
+    this.favorites = [...value.favorites].filter((type) => this.tools.has(type));
+    this.recentTools = [...value.recentTools].filter((type) => this.tools.has(type)).slice(0, 12);
+    this.keepDrawing = value.keepDrawing;
+    this.snapMode = value.snapMode;
+  }
+
   public hitTest(x: number, y: number, converter: DrawingCoordinateConverter, bounds: { left: number; right: number; top: number; bottom: number }, tolerance = 6, predicate?: (snapshot: DrawingSnapshot) => boolean): DrawingHit | null {
     this.assertAlive();
     const candidates = this.getAll().reverse();
     for (const drawing of candidates) {
-      if (drawing.style.visible === false) continue;
+      if (drawing.style.visible === false || !this.isGroupVisible(drawing.groupId)) continue;
       if (predicate !== undefined && !predicate(drawing)) continue;
       const tool = this.requireTool(drawing.type);
       const pointIndex = drawing.points.findIndex((point) => Math.hypot(x - converter.xForTime(point.time), y - converter.yForPrice(point.price)) <= tolerance);
@@ -98,7 +365,7 @@ export class DrawingEngine {
   public getRenderItems(converter: DrawingCoordinateConverter, bounds: { left: number; right: number; top: number; bottom: number }, predicate?: (snapshot: DrawingSnapshot) => boolean): DrawingRenderItem[] {
     this.assertAlive();
     return this.getAll()
-      .filter((drawing) => drawing.style.visible !== false)
+      .filter((drawing) => drawing.style.visible !== false && this.isGroupVisible(drawing.groupId))
       .filter((drawing) => predicate === undefined || predicate(drawing))
       .map((snapshot) => ({
         snapshot,
@@ -109,7 +376,7 @@ export class DrawingEngine {
   public setPoints(id: string, points: readonly DrawingPoint[]): void {
     this.assertAlive();
     const current = this.require(id);
-    if (current.style.locked === true) return;
+    if (current.style.locked === true || this.isGroupLocked(current.groupId)) return;
     const next = { ...current, points: points.map((point) => ({ ...point })) };
     this.requireTool(current.type).validate(next);
     this.mutate(() => this.drawings.set(id, next));
@@ -118,6 +385,8 @@ export class DrawingEngine {
   public setStyle(id: string, style: DrawingStyle): void {
     this.assertAlive();
     const current = this.require(id);
+    if (this.isGroupLocked(current.groupId)) return;
+    validateStyle(style);
     this.mutate(() => this.drawings.set(id, { ...current, style: { ...current.style, ...style } }));
   }
 
@@ -127,7 +396,7 @@ export class DrawingEngine {
   public setText(id: string, text: string): void {
     this.assertAlive();
     const current = this.require(id);
-    if (current.style.locked === true) return;
+    if (current.style.locked === true || this.isGroupLocked(current.groupId)) return;
     const next = { ...current, text };
     this.requireTool(current.type).validate(next);
     this.mutate(() => this.drawings.set(id, next));
@@ -137,14 +406,14 @@ export class DrawingEngine {
     this.assertAlive();
     if (!Number.isFinite(zIndex)) throw new DrawingValidationError("Drawing zIndex must be finite");
     const current = this.require(id);
-    if (current.style.locked === true) return;
+    if (current.style.locked === true || this.isGroupLocked(current.groupId)) return;
     this.mutate(() => this.drawings.set(id, { ...current, zIndex }));
   }
 
   public move(id: string, deltaTime: number, deltaPrice: number): void {
     this.assertAlive();
     const current = this.require(id);
-    if (current.style.locked === true) return;
+    if (current.style.locked === true || this.isGroupLocked(current.groupId)) return;
     if (!Number.isFinite(deltaTime) || !Number.isFinite(deltaPrice)) throw new DrawingValidationError("Drawing movement requires finite deltas");
     const next = { ...current, points: current.points.map((point) => ({ time: Math.max(0, Math.round(point.time + deltaTime)), price: point.price + deltaPrice })) };
     this.requireTool(current.type).validate(next);
@@ -154,7 +423,7 @@ export class DrawingEngine {
   public movePoint(id: string, pointIndex: number, point: { time: number; price: number }): void {
     this.assertAlive();
     const current = this.require(id);
-    if (current.style.locked === true) return;
+    if (current.style.locked === true || this.isGroupLocked(current.groupId)) return;
     if (pointIndex < 0 || pointIndex >= current.points.length) throw new RangeError(`Invalid drawing point index: ${pointIndex}`);
     const points = current.points.map((candidate, index) => index === pointIndex ? { time: Math.max(0, Math.round(point.time)), price: point.price } : { ...candidate });
     const next = { ...current, points };
@@ -208,7 +477,11 @@ export class DrawingEngine {
       id,
       type: this.get(id).type,
       getSnapshot: () => this.get(id),
+      setName: (name) => this.setName(id, name),
       setPoints: (points) => this.setPoints(id, points),
+      setInputs: (inputs) => this.setInputs(id, inputs),
+      setVisibility: (visibility) => this.setVisibility(id, visibility),
+      setAlert: (alert) => this.setAlert(id, alert),
       setStyle: (style) => this.setStyle(id, style),
       setVisible: (visible) => this.setVisible(id, visible),
       setLocked: (locked) => this.setLocked(id, locked),
@@ -224,19 +497,52 @@ export class DrawingEngine {
     this.redoStack.length = 0;
   }
 
+  private mutateWorkspace(action: () => void): void {
+    this.recordHistory();
+    action();
+    this.redoStack.length = 0;
+  }
+
   private recordHistory(): void {
-    this.undoStack.push(this.getAll());
+    this.undoStack.push(this.captureHistoryState());
     if (this.undoStack.length > 100) this.undoStack.shift();
   }
 
-  private restoreHistory(from: DrawingSnapshot[][], to: DrawingSnapshot[][]): boolean {
+  private restoreHistory(from: DrawingEngineHistoryState[], to: DrawingEngineHistoryState[]): boolean {
     this.assertAlive();
     const previous = from.pop();
     if (previous === undefined) return false;
-    to.push(this.getAll());
-    this.drawings.clear();
-    for (const drawing of previous) this.drawings.set(drawing.id, cloneSnapshot(drawing));
+    to.push(this.captureHistoryState());
+    this.restoreHistoryState(previous);
     return true;
+  }
+
+  private captureHistoryState(): DrawingEngineHistoryState {
+    return {
+      drawings: this.getAll(),
+      groups: this.getGroups(),
+      templates: this.getTemplates(),
+      defaults: Object.fromEntries(this.defaults),
+      favorites: [...this.favorites],
+      recentTools: [...this.recentTools],
+      keepDrawing: this.keepDrawing,
+      snapMode: this.snapMode,
+    };
+  }
+
+  private restoreHistoryState(state: DrawingEngineHistoryState): void {
+    this.drawings.clear();
+    for (const drawing of state.drawings) this.drawings.set(drawing.id, cloneSnapshot(drawing));
+    this.groups.clear();
+    for (const group of state.groups) this.groups.set(group.id, { ...group });
+    this.templates.clear();
+    for (const template of state.templates) this.templates.set(template.id, { ...template, style: { ...template.style }, ...(template.inputs === undefined ? {} : { inputs: cloneInputs(template.inputs) }) });
+    this.defaults.clear();
+    for (const [toolType, templateId] of Object.entries(state.defaults)) this.defaults.set(toolType, templateId);
+    this.favorites = [...state.favorites];
+    this.recentTools = [...state.recentTools];
+    this.keepDrawing = state.keepDrawing;
+    this.snapMode = state.snapMode;
   }
 
   private require(id: string): DrawingSnapshot {
@@ -251,13 +557,122 @@ export class DrawingEngine {
     return tool;
   }
 
+  private requireGroup(id: string): DrawingGroup {
+    const group = this.groups.get(id);
+    if (group === undefined) throw new Error(`Unknown drawing group: ${id}`);
+    return group;
+  }
+
+  private requireTemplate(id: string): DrawingTemplate {
+    const template = this.templates.get(id);
+    if (template === undefined) throw new Error(`Unknown drawing template: ${id}`);
+    return template;
+  }
+
+  private isGroupLocked(groupId: string | null | undefined): boolean {
+    let current = groupId === undefined ? null : groupId;
+    const visited = new Set<string>();
+    while (current !== null) {
+      if (visited.has(current)) return true;
+      visited.add(current);
+      const group = this.groups.get(current);
+      if (group === undefined) return true;
+      if (group.locked) return true;
+      current = group.parentId;
+    }
+    return false;
+  }
+
+  private isGroupVisible(groupId: string | null | undefined): boolean {
+    let current = groupId === undefined ? null : groupId;
+    const visited = new Set<string>();
+    while (current !== null) {
+      if (visited.has(current)) return false;
+      visited.add(current);
+      const group = this.groups.get(current);
+      if (group === undefined || !group.visible) return false;
+      current = group.parentId;
+    }
+    return true;
+  }
+
+  private installBuiltInTemplates(): void {
+    const now = Date.now();
+    const defaults: Array<[string, string, DrawingStyle]> = [
+      ["template-trend-default", "Trend line default", { color: "#4c9ffe", lineWidth: 2 }],
+      ["template-support-blue", "Support · blue", { color: "#22c55e", lineWidth: 2 }],
+      ["template-resistance-red", "Resistance · red", { color: "#ef5350", lineWidth: 2 }],
+      ["template-fib-classic", "Classic Fibonacci", { color: "#f6c453", lineWidth: 1, showLabels: true, levels: [0, 0.236, 0.382, 0.5, 0.618, 0.786, 1] }],
+      ["template-demand-zone", "Demand zone", { color: "#22c55e", fillColor: "#22c55e", fillOpacity: 0.18, lineWidth: 1 }],
+      ["template-supply-zone", "Supply zone", { color: "#ef5350", fillColor: "#ef5350", fillOpacity: 0.18, lineWidth: 1 }],
+    ];
+    for (const [id, name, style] of defaults) {
+      const toolType = id.includes("fib") ? "fibonacci-retracement" : id.includes("zone") ? "rectangle" : "trend-line";
+      this.templates.set(id, { id, name, toolType, style, createdAt: now, updatedAt: now, builtIn: true });
+    }
+    this.defaults.set("trend-line", "template-trend-default");
+    this.defaults.set("fibonacci-retracement", "template-fib-classic");
+    this.defaults.set("rectangle", "template-demand-zone");
+  }
+
   private assertAlive(): void {
     if (this.disposed) throw new DrawingLifecycleError("Drawing engine has been disposed");
   }
 }
 
 function cloneSnapshot(snapshot: DrawingSnapshot): DrawingSnapshot {
-  return { ...snapshot, points: snapshot.points.map((point) => ({ ...point })), style: { ...snapshot.style } };
+  return {
+    ...snapshot,
+    points: snapshot.points.map((point) => ({ ...point })),
+    style: { ...snapshot.style, ...(snapshot.style.levelStyles === undefined ? {} : { levelStyles: snapshot.style.levelStyles.map((level) => ({ ...level })) }), ...(snapshot.style.textStyle === undefined ? {} : { textStyle: { ...snapshot.style.textStyle } }) },
+    ...(snapshot.inputs === undefined ? {} : { inputs: cloneInputs(snapshot.inputs) }),
+    ...(snapshot.visibility === undefined ? {} : { visibility: { ...snapshot.visibility } }),
+    ...(snapshot.alert === undefined ? {} : { alert: { ...snapshot.alert } }),
+  };
+}
+
+function cloneInputs(inputs: Readonly<Record<string, DrawingInputValue>>): Record<string, DrawingInputValue> {
+  const clone = (value: DrawingInputValue): DrawingInputValue => Array.isArray(value) ? value.map(clone) : value !== null && typeof value === "object" ? Object.fromEntries(Object.entries(value).map(([key, child]) => [key, clone(child)])) : value;
+  return Object.fromEntries(Object.entries(inputs).map(([key, value]) => [key, clone(value)]));
+}
+
+function validateStyle(style: DrawingStyle): void {
+  if (style.lineWidth !== undefined && (!Number.isFinite(style.lineWidth) || style.lineWidth <= 0 || style.lineWidth > 64)) throw new DrawingValidationError("Drawing line width must be between 0 and 64");
+  for (const [label, value] of [["opacity", style.opacity], ["fillOpacity", style.fillOpacity]] as const) {
+    if (value !== undefined && (!Number.isFinite(value) || value < 0 || value > 1)) throw new DrawingValidationError(`Drawing ${label} must be between 0 and 1`);
+  }
+  if (style.precision !== undefined && (!Number.isInteger(style.precision) || style.precision < 0 || style.precision > 12)) throw new DrawingValidationError("Drawing precision must be an integer between 0 and 12");
+  if (style.levels !== undefined && style.levels.some((level) => !Number.isFinite(level))) throw new DrawingValidationError("Drawing levels must be finite numbers");
+  if (style.levelStyles !== undefined && style.levelStyles.some((level) => !Number.isFinite(level.value) || (level.opacity !== undefined && (!Number.isFinite(level.opacity) || level.opacity < 0 || level.opacity > 1)))) throw new DrawingValidationError("Drawing level styles are invalid");
+}
+
+function validateVisibility(visibility: DrawingVisibility): void {
+  if (visibility.minIntervalMs !== undefined && (!Number.isFinite(visibility.minIntervalMs) || visibility.minIntervalMs < 0)) throw new DrawingValidationError("Drawing visibility minimum interval must be non-negative");
+  if (visibility.maxIntervalMs !== undefined && (!Number.isFinite(visibility.maxIntervalMs) || visibility.maxIntervalMs < 0)) throw new DrawingValidationError("Drawing visibility maximum interval must be non-negative");
+  if (visibility.minIntervalMs !== undefined && visibility.maxIntervalMs !== undefined && visibility.minIntervalMs > visibility.maxIntervalMs) throw new DrawingValidationError("Drawing visibility interval range is inverted");
+}
+
+function validateAlert(alert: DrawingAlert): void {
+  if (typeof alert.enabled !== "boolean") throw new DrawingValidationError("Drawing alert enabled must be boolean");
+  if (alert.condition !== "crossing" && alert.condition !== "touching" && alert.condition !== "entering" && alert.condition !== "leaving") throw new DrawingValidationError("Unsupported drawing alert condition");
+  if (alert.direction !== undefined && alert.direction !== "up" && alert.direction !== "down" && alert.direction !== "both") throw new DrawingValidationError("Unsupported drawing alert direction");
+  if (alert.frequency !== undefined && alert.frequency !== "once" && alert.frequency !== "bar-close" && alert.frequency !== "every-time") throw new DrawingValidationError("Unsupported drawing alert frequency");
+  if (alert.message !== undefined && (typeof alert.message !== "string" || alert.message.length > 500)) throw new DrawingValidationError("Drawing alert message is invalid");
+}
+
+function isWorkspaceState(value: unknown): value is DrawingWorkspaceState {
+  if (typeof value !== "object" || value === null) return false;
+  const candidate = value as Record<string, unknown>;
+  return candidate.version === 1
+    && Array.isArray(candidate.groups)
+    && candidate.groups.every((group) => typeof group === "object" && group !== null && typeof (group as Record<string, unknown>).id === "string" && typeof (group as Record<string, unknown>).name === "string" && ((group as Record<string, unknown>).parentId === null || typeof (group as Record<string, unknown>).parentId === "string") && typeof (group as Record<string, unknown>).visible === "boolean" && typeof (group as Record<string, unknown>).locked === "boolean" && typeof (group as Record<string, unknown>).zIndex === "number")
+    && Array.isArray(candidate.templates)
+    && candidate.templates.every((template) => typeof template === "object" && template !== null && typeof (template as Record<string, unknown>).id === "string" && typeof (template as Record<string, unknown>).name === "string" && typeof (template as Record<string, unknown>).toolType === "string" && typeof (template as Record<string, unknown>).style === "object" && (template as Record<string, unknown>).style !== null)
+    && typeof candidate.defaults === "object" && candidate.defaults !== null
+    && Array.isArray(candidate.favorites) && candidate.favorites.every((item) => typeof item === "string")
+    && Array.isArray(candidate.recentTools) && candidate.recentTools.every((item) => typeof item === "string")
+    && typeof candidate.keepDrawing === "boolean"
+    && (candidate.snapMode === "none" || candidate.snapMode === "visible-ohlc");
 }
 
 function isDocument(value: unknown): value is DrawingDocument {
@@ -276,9 +691,20 @@ function isSnapshot(value: unknown): value is DrawingSnapshot {
     && (snapshot.text === undefined || typeof snapshot.text === "string")
     && typeof snapshot.zIndex === "number"
     && Number.isFinite(snapshot.zIndex)
+    && (snapshot.alert === undefined || isAlert(snapshot.alert))
     && isStyle(snapshot.style)
     && Array.isArray(snapshot.points)
     && snapshot.points.every(isPoint);
+}
+
+function isAlert(value: unknown): value is DrawingAlert {
+  if (typeof value !== "object" || value === null) return false;
+  const alert = value as Record<string, unknown>;
+  return typeof alert.enabled === "boolean"
+    && (alert.condition === "crossing" || alert.condition === "touching" || alert.condition === "entering" || alert.condition === "leaving")
+    && (alert.direction === undefined || alert.direction === "up" || alert.direction === "down" || alert.direction === "both")
+    && (alert.frequency === undefined || alert.frequency === "once" || alert.frequency === "bar-close" || alert.frequency === "every-time")
+    && (alert.message === undefined || typeof alert.message === "string");
 }
 
 function isPoint(value: unknown): value is DrawingPoint {

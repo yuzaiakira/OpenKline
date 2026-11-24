@@ -33,15 +33,22 @@ import type {
 } from "./extensions/types.js";
 import type {
   DrawingApi,
+  DrawingAlert,
   DrawingCoordinateConverter,
+  DrawingCursorMode,
   DrawingDocument,
+  DrawingGroup,
+  DrawingInputValue,
   DrawingOptions,
   DrawingPoint,
   DrawingSnapshot,
   DrawingSnapMode,
   DrawingStartOptions,
   DrawingStyle,
+  DrawingTemplate,
   DrawingToolDefinition,
+  DrawingVisibility,
+  DrawingWorkspaceState,
 } from "./drawings/types.js";
 import type { IndicatorDefinition, IndicatorInstance } from "./indicators/types.js";
 import type { KlineScriptCompiledProgram } from "./klinescript/compiler.js";
@@ -440,6 +447,10 @@ export class Chart {
   private pinchGesture: ViewportPinchGesture | null = null;
   private readonly touchPointers = new Map<number, { x: number; y: number }>();
   private selectedDrawingId: string | null = null;
+  private readonly selectedDrawingIds = new Set<string>();
+  private drawingClipboard: DrawingSnapshot[] = [];
+  private drawingCursorMode: DrawingCursorMode = "cursor";
+  private drawingVisibilityIntervalMs: number | null = null;
   private pendingDrawing: { type: string; options: DrawingStartOptions; points: DrawingPoint[] } | null = null;
   private pendingAnchoredVwapId: string | null = null;
   private suppressNextPointerDown = false;
@@ -1176,6 +1187,7 @@ export class Chart {
       series,
       indicators,
       drawings: this.getReplayVisibleDrawingDocument(),
+      drawingState: this.drawingEngine.getWorkspaceState(),
       viewport,
       plugins,
       ...(this.volumeProfiles.size === 0 ? {} : {
@@ -1279,7 +1291,9 @@ export class Chart {
     this.corporateActionVolumePolicy = "equivalent-shares";
     this.corporateActionMarkersVisible = true;
     this.drawingEngine.restore({ version: 1, drawings: [] });
+    if (parsed.drawingState !== undefined) this.drawingEngine.restoreWorkspaceState(parsed.drawingState);
     this.selectedDrawingId = null;
+    this.selectedDrawingIds.clear();
     this.pendingDrawing = null;
     this.activeDrawing = null;
     this.crosshair = null;
@@ -1388,6 +1402,7 @@ export class Chart {
       });
     }
     this.drawingEngine.restore(parsed.drawings);
+    if (parsed.drawingState !== undefined) this.drawingEngine.restoreWorkspaceState(parsed.drawingState);
     this.model.setViewportState(parsed.viewport);
     for (const profile of parsed.volumeAnalytics?.volumeProfiles ?? []) this.addVolumeProfile(profile);
     if (parsed.tradingCalendar !== undefined) {
@@ -1932,8 +1947,10 @@ export class Chart {
   public addDrawing(type: string, options: DrawingOptions): DrawingApi {
     this.assertAlive();
     this.assertReplayStructureMutationAllowed();
-    const drawing = this.drawingEngine.create(type, options);
+    const drawing = this.drawingEngine.create(type, this.enrichDrawingAnalyticsOptions(type, options));
     this.selectedDrawingId = drawing.id;
+    this.selectedDrawingIds.clear();
+    this.selectedDrawingIds.add(drawing.id);
     this.emit("drawingSelection", { id: drawing.id });
     this.render();
     return drawing;
@@ -1943,7 +1960,8 @@ export class Chart {
     this.assertAlive();
     this.assertReplayStructureMutationAllowed();
     this.drawingEngine.remove(id);
-    if (this.selectedDrawingId === id) this.selectedDrawingId = null;
+    this.selectedDrawingIds.delete(id);
+    if (this.selectedDrawingId === id) this.selectedDrawingId = this.selectedDrawingIds.values().next().value ?? null;
     this.emit("drawingSelection", { id: this.selectedDrawingId });
     this.render();
   }
@@ -1953,6 +1971,20 @@ export class Chart {
     this.assertReplayStructureMutationAllowed();
     this.drawingEngine.setStyle(id, style);
     this.emit("drawingSelection", { id: this.selectedDrawingId });
+    this.render();
+  }
+
+  public setDrawingPoints(id: string, points: readonly DrawingPoint[]): void {
+    this.assertAlive();
+    this.assertReplayStructureMutationAllowed();
+    this.drawingEngine.setPoints(id, points);
+    this.render();
+  }
+
+  public setDrawingText(id: string, text: string): void {
+    this.assertAlive();
+    this.assertReplayStructureMutationAllowed();
+    this.drawingEngine.setText(id, text);
     this.render();
   }
 
@@ -1983,6 +2015,8 @@ export class Chart {
     if (id !== null && !this.isDrawingReplayVisible(this.drawingEngine.get(id))) {
       throw new Error("Drawing is not available at the current replay cursor");
     }
+    this.selectedDrawingIds.clear();
+    if (id !== null) this.selectedDrawingIds.add(id);
     this.selectedDrawingId = id;
     this.emit("drawingSelection", { id });
     this.render();
@@ -1993,6 +2027,319 @@ export class Chart {
     return this.selectedDrawingId;
   }
 
+  /** Return the complete built-in and registered drawing catalog for tool palettes. */
+  public getDrawingTools(): DrawingToolDefinition[] {
+    this.assertAlive();
+    return this.drawingEngine.getTools();
+  }
+
+  public getDrawingTool(type: string): DrawingToolDefinition {
+    this.assertAlive();
+    return this.drawingEngine.getTool(type);
+  }
+
+  public setDrawingName(id: string, name: string): void {
+    this.assertAlive();
+    this.assertReplayStructureMutationAllowed();
+    this.drawingEngine.setName(id, name);
+    this.emit("drawingSelection", { id: this.selectedDrawingId });
+    this.render();
+  }
+
+  public setDrawingInputs(id: string, inputs: Readonly<Record<string, DrawingInputValue>>): void {
+    this.assertAlive();
+    this.assertReplayStructureMutationAllowed();
+    this.drawingEngine.setInputs(id, inputs);
+    this.emit("drawingSelection", { id: this.selectedDrawingId });
+    this.render();
+  }
+
+  public setDrawingVisibilityRules(id: string, visibility: DrawingVisibility): void {
+    this.assertAlive();
+    this.assertReplayStructureMutationAllowed();
+    this.drawingEngine.setVisibility(id, visibility);
+    this.emit("drawingSelection", { id: this.selectedDrawingId });
+    this.render();
+  }
+
+  /** Set the interval used to evaluate drawing visibility rules without deleting hidden objects. */
+  public setDrawingVisibilityInterval(intervalMs: number | null): void {
+    this.assertAlive();
+    if (intervalMs !== null && (!Number.isFinite(intervalMs) || intervalMs < 0)) throw new RangeError("Drawing visibility interval must be null or a non-negative number");
+    this.drawingVisibilityIntervalMs = intervalMs;
+    this.render();
+  }
+
+  public getDrawingVisibilityInterval(): number | null {
+    this.assertAlive();
+    return this.drawingVisibilityIntervalMs;
+  }
+
+  public setDrawingAlert(id: string, alert: DrawingAlert | null): void {
+    this.assertAlive();
+    this.assertReplayStructureMutationAllowed();
+    this.drawingEngine.setAlert(id, alert);
+    this.emit("drawingSelection", { id: this.selectedDrawingId });
+    this.render();
+  }
+
+  public cloneDrawing(id: string, options: { readonly id?: string; readonly name?: string } = {}): DrawingApi {
+    this.assertAlive();
+    this.assertReplayStructureMutationAllowed();
+    const clone = this.drawingEngine.clone(id, options);
+    this.selectedDrawingId = clone.id;
+    this.selectedDrawingIds.clear();
+    this.selectedDrawingIds.add(clone.id);
+    this.emit("drawingSelection", { id: clone.id });
+    this.render();
+    return clone;
+  }
+
+  public getDrawingSettingsSchema(type: string): DrawingToolDefinition["settings"] {
+    this.assertAlive();
+    return this.drawingEngine.getTool(type).settings;
+  }
+
+  public getDrawingGroups(): DrawingGroup[] {
+    this.assertAlive();
+    return this.drawingEngine.getGroups();
+  }
+
+  public createDrawingGroup(name: string, parentId: string | null = null): DrawingGroup {
+    this.assertAlive();
+    this.assertReplayStructureMutationAllowed();
+    const group = this.drawingEngine.createGroup(name, parentId);
+    this.render();
+    return group;
+  }
+
+  public renameDrawingGroup(id: string, name: string): void {
+    this.assertAlive();
+    this.assertReplayStructureMutationAllowed();
+    this.drawingEngine.renameGroup(id, name);
+    this.render();
+  }
+
+  public setDrawingGroupVisibility(id: string, visible: boolean): void {
+    this.assertAlive();
+    this.assertReplayStructureMutationAllowed();
+    this.drawingEngine.setGroupVisibility(id, visible);
+    this.render();
+  }
+
+  public setDrawingGroupLocked(id: string, locked: boolean): void {
+    this.assertAlive();
+    this.assertReplayStructureMutationAllowed();
+    this.drawingEngine.setGroupLocked(id, locked);
+    this.render();
+  }
+
+  public deleteDrawingGroup(id: string, moveChildrenToParent = true): void {
+    this.assertAlive();
+    this.assertReplayStructureMutationAllowed();
+    this.drawingEngine.deleteGroup(id, moveChildrenToParent);
+    this.render();
+  }
+
+  public assignDrawingGroup(id: string, groupId: string | null): void {
+    this.assertAlive();
+    this.assertReplayStructureMutationAllowed();
+    this.drawingEngine.assignGroup(id, groupId);
+    this.render();
+  }
+
+  public getDrawingTemplates(toolType?: string): DrawingTemplate[] {
+    this.assertAlive();
+    return this.drawingEngine.getTemplates(toolType);
+  }
+
+  public saveDrawingTemplate(name: string, toolType: string, style: DrawingStyle, inputs?: Readonly<Record<string, DrawingInputValue>>): DrawingTemplate {
+    this.assertAlive();
+    this.assertReplayStructureMutationAllowed();
+    return this.drawingEngine.saveTemplate(name, toolType, style, inputs);
+  }
+
+  public renameDrawingTemplate(id: string, name: string): void {
+    this.assertAlive();
+    this.assertReplayStructureMutationAllowed();
+    this.drawingEngine.renameTemplate(id, name);
+  }
+
+  public deleteDrawingTemplate(id: string): void {
+    this.assertAlive();
+    this.assertReplayStructureMutationAllowed();
+    this.drawingEngine.deleteTemplate(id);
+  }
+
+  public setDefaultDrawingTemplate(toolType: string, templateId: string | null): void {
+    this.assertAlive();
+    this.assertReplayStructureMutationAllowed();
+    this.drawingEngine.setDefaultTemplate(toolType, templateId);
+  }
+
+  public applyDrawingTemplate(id: string, templateId: string): void {
+    this.assertAlive();
+    this.assertReplayStructureMutationAllowed();
+    this.drawingEngine.applyTemplate(id, templateId);
+    this.render();
+  }
+
+  public setDrawingFavorites(types: readonly string[]): void {
+    this.assertAlive();
+    this.drawingEngine.setFavorites(types);
+  }
+
+  public setDrawingKeepActive(value: boolean): void {
+    this.assertAlive();
+    this.drawingEngine.setKeepDrawing(value);
+  }
+
+  public setDrawingSnapMode(value: DrawingSnapMode): void {
+    this.assertAlive();
+    this.drawingEngine.setSnapMode(value);
+  }
+
+  /** Change the chart-level cursor interaction mode. Cursor modes are not drawings. */
+  public setDrawingCursorMode(value: DrawingCursorMode): void {
+    this.assertAlive();
+    this.cancelDrawing();
+    this.drawingCursorMode = value;
+    this.canvas.style.cursor = cursorForDrawingMode(value);
+    this.render();
+  }
+
+  public getDrawingCursorMode(): DrawingCursorMode {
+    this.assertAlive();
+    return this.drawingCursorMode;
+  }
+
+  public getDrawingWorkspaceState(): DrawingWorkspaceState {
+    this.assertAlive();
+    return this.drawingEngine.getWorkspaceState();
+  }
+
+  public restoreDrawingWorkspaceState(value: unknown): void {
+    this.assertAlive();
+    this.assertReplayStructureMutationAllowed();
+    this.drawingEngine.restoreWorkspaceState(value);
+    this.render();
+  }
+
+  public selectDrawings(ids: readonly string[]): void {
+    this.assertAlive();
+    const visible = new Set(this.getDrawings().map((drawing) => drawing.id));
+    for (const id of ids) {
+      if (!visible.has(id)) throw new Error("Drawing is not available at the current replay cursor");
+    }
+    this.selectedDrawingIds.clear();
+    for (const id of ids) this.selectedDrawingIds.add(id);
+    this.selectedDrawingId = ids[0] ?? null;
+    this.emit("drawingSelection", { id: this.selectedDrawingId });
+    this.render();
+  }
+
+  public getSelectedDrawingIds(): string[] {
+    this.assertAlive();
+    return [...this.selectedDrawingIds];
+  }
+
+  public clearDrawingSelection(): void {
+    this.selectDrawings([]);
+  }
+
+  public setSelectedDrawingsStyle(style: DrawingStyle): void {
+    this.assertAlive();
+    this.assertReplayStructureMutationAllowed();
+    for (const id of this.selectedDrawingIds) this.drawingEngine.setStyle(id, style);
+    this.render();
+  }
+
+  public setSelectedDrawingsVisibility(visible: boolean): void {
+    this.setSelectedDrawingsStyle({ visible });
+  }
+
+  public deleteSelectedDrawings(): void {
+    this.assertAlive();
+    this.assertReplayStructureMutationAllowed();
+    for (const id of [...this.selectedDrawingIds]) this.drawingEngine.remove(id);
+    this.selectedDrawingIds.clear();
+    this.selectedDrawingId = null;
+    this.emit("drawingSelection", { id: null });
+    this.render();
+  }
+
+  public cloneSelectedDrawings(): DrawingApi[] {
+    this.assertAlive();
+    this.assertReplayStructureMutationAllowed();
+    const clones = [...this.selectedDrawingIds].map((id) => this.drawingEngine.clone(id));
+    this.selectedDrawingIds.clear();
+    for (const clone of clones) this.selectedDrawingIds.add(clone.id);
+    this.selectedDrawingId = clones[0]?.id ?? null;
+    this.emit("drawingSelection", { id: this.selectedDrawingId });
+    this.render();
+    return clones;
+  }
+
+  public copySelectedDrawings(): DrawingSnapshot[] {
+    this.assertAlive();
+    this.drawingClipboard = [...this.selectedDrawingIds].map((id) => this.drawingEngine.get(id));
+    return this.drawingClipboard.map((drawing) => ({ ...drawing, points: drawing.points.map((point) => ({ ...point })), style: { ...drawing.style } }));
+  }
+
+  public pasteCopiedDrawings(): DrawingApi[] {
+    this.assertAlive();
+    this.assertReplayStructureMutationAllowed();
+    const pasted = this.drawingClipboard.map((drawing) => this.drawingEngine.create(drawing.type, {
+      name: `${drawing.name ?? drawing.type} copy`,
+      points: drawing.points,
+      style: drawing.style,
+      ...(drawing.inputs === undefined ? {} : { inputs: drawing.inputs }),
+      ...(drawing.text === undefined ? {} : { text: drawing.text }),
+      zIndex: drawing.zIndex + 1,
+      ...(drawing.visibility === undefined ? {} : { visibility: drawing.visibility }),
+      ...(drawing.alert === undefined ? {} : { alert: drawing.alert }),
+    }));
+    this.selectedDrawingIds.clear();
+    for (const drawing of pasted) this.selectedDrawingIds.add(drawing.id);
+    this.selectedDrawingId = pasted[0]?.id ?? null;
+    this.emit("drawingSelection", { id: this.selectedDrawingId });
+    this.render();
+    return pasted;
+  }
+
+  public selectAllDrawings(): void {
+    this.assertAlive();
+    this.selectDrawings(this.getDrawings().map((drawing) => drawing.id));
+  }
+
+  public ungroupSelectedDrawings(): void {
+    this.groupSelectedDrawings(null);
+  }
+
+  public bringSelectedDrawingsForward(): void {
+    this.reorderSelectedDrawings(1);
+  }
+
+  public sendSelectedDrawingsBackward(): void {
+    this.reorderSelectedDrawings(-1);
+  }
+
+  public groupSelectedDrawings(groupId: string | null): void {
+    this.assertAlive();
+    this.assertReplayStructureMutationAllowed();
+    for (const id of this.selectedDrawingIds) this.drawingEngine.assignGroup(id, groupId);
+    this.render();
+  }
+
+  private reorderSelectedDrawings(delta: number): void {
+    this.assertAlive();
+    this.assertReplayStructureMutationAllowed();
+    const drawings = this.drawingEngine.getAll();
+    const selected = new Set(this.selectedDrawingIds);
+    for (const drawing of drawings) if (selected.has(drawing.id)) this.drawingEngine.setZIndex(drawing.id, drawing.zIndex + delta);
+    this.render();
+  }
+
   /** Start an interactive drawing; fixed-point tools finish on the last anchor and multi-point tools finish with Enter or a double click. */
   public startDrawing(type: string, options: DrawingStartOptions = {}): void {
     this.assertAlive();
@@ -2000,6 +2347,8 @@ export class Chart {
     const tool = this.drawingEngine.getTool(type);
     if (options.snap !== undefined && options.snap !== "none" && options.snap !== "visible-ohlc") throw new Error(`Unsupported drawing snap mode: ${options.snap}`);
     this.cancelDrawing();
+    this.drawingEngine.setToolUsage(type);
+    if (options.snap === undefined) options = { ...options, snap: this.drawingEngine.getWorkspaceState().snapMode };
     this.pendingDrawing = { type, options: { ...options }, points: [] };
     this.emit("toolActivation", { type, active: true });
     if (tool.minPoints === 0) {
@@ -2023,6 +2372,7 @@ export class Chart {
     if (this.selectedDrawingId !== null && !this.getDrawings().some((drawing) => drawing.id === this.selectedDrawingId)) {
       this.selectedDrawingId = null;
     }
+    for (const id of [...this.selectedDrawingIds]) if (!this.getDrawings().some((drawing) => drawing.id === id)) this.selectedDrawingIds.delete(id);
     if (changed) this.render();
     return changed;
   }
@@ -2033,6 +2383,7 @@ export class Chart {
     if (this.selectedDrawingId !== null && !this.getDrawings().some((drawing) => drawing.id === this.selectedDrawingId)) {
       this.selectedDrawingId = null;
     }
+    for (const id of [...this.selectedDrawingIds]) if (!this.getDrawings().some((drawing) => drawing.id === id)) this.selectedDrawingIds.delete(id);
     if (changed) this.render();
     return changed;
   }
@@ -2047,6 +2398,7 @@ export class Chart {
     this.assertReplayStructureMutationAllowed();
     this.drawingEngine.restore(document);
     this.selectedDrawingId = null;
+    this.selectedDrawingIds.clear();
     this.render();
   }
 
@@ -3041,6 +3393,10 @@ export class Chart {
   }
 
   private updateViewportCursor(position: { readonly x: number; readonly y: number }): void {
+    if (this.drawingCursorMode !== "cursor") {
+      this.canvas.style.cursor = cursorForDrawingMode(this.drawingCursorMode);
+      return;
+    }
     const gesture = this.pointerGesture;
     if (gesture !== null) {
       this.canvas.style.cursor = gesture.mode === "price-scale"
@@ -3227,18 +3583,39 @@ export class Chart {
       return;
     }
     if (event.button !== 0) return;
+    if (this.drawingCursorMode === "crosshair") {
+      this.render();
+      return;
+    }
     if (this.handlePendingAnchoredVwapAnchor(position)) return;
     if (this.handlePendingDrawingPoint(position)) return;
 
     const drawingContext = this.getDrawingContext();
 
     if (drawingContext !== null && isInsideBounds(position.x, position.y, drawingContext.bounds)) {
-      const hit = this.drawingEngine.hitTest(position.x, position.y, drawingContext.converter, drawingContext.bounds, 6, (drawing) => this.isDrawingReplayVisible(drawing));
+      const hit = this.drawingEngine.hitTest(position.x, position.y, drawingContext.converter, drawingContext.bounds, 6, (drawing) => this.isDrawingVisibleInChart(drawing));
       if (hit !== null) {
+        if (this.drawingCursorMode === "eraser") {
+          const drawing = this.drawingEngine.get(hit.id);
+          if (drawing.style.locked !== true) this.drawingEngine.remove(hit.id);
+          this.selectedDrawingIds.delete(hit.id);
+          if (this.selectedDrawingId === hit.id) this.selectedDrawingId = null;
+          this.emit("drawingSelection", { id: this.selectedDrawingId });
+          this.render();
+          return;
+        }
+        const additiveSelection = event.metaKey || event.ctrlKey || event.shiftKey;
+        if (additiveSelection) {
+          if (this.selectedDrawingIds.has(hit.id)) this.selectedDrawingIds.delete(hit.id);
+          else this.selectedDrawingIds.add(hit.id);
+        } else {
+          this.selectedDrawingIds.clear();
+          this.selectedDrawingIds.add(hit.id);
+        }
         this.selectedDrawingId = hit.id;
         this.emit("drawingSelection", { id: hit.id });
         const snapshot = this.drawingEngine.get(hit.id);
-        if (snapshot.style.locked !== true) {
+        if (snapshot.style.locked !== true && !additiveSelection && this.drawingCursorMode === "cursor") {
           this.activeDrawing = {
             id: hit.id,
             pointIndex: hit.pointIndex,
@@ -3252,9 +3629,17 @@ export class Chart {
       }
     }
 
-    this.selectedDrawingId = null;
-    this.emit("drawingSelection", { id: null });
+    const additiveSelection = event.metaKey || event.ctrlKey || event.shiftKey;
+    if (!additiveSelection) {
+      this.selectedDrawingIds.clear();
+      this.selectedDrawingId = null;
+    }
+    this.emit("drawingSelection", { id: additiveSelection ? this.selectedDrawingId : null });
     this.activeDrawing = null;
+    if (this.drawingCursorMode === "eraser" || this.drawingCursorMode === "demonstration" || this.drawingCursorMode === "magic") {
+      this.render();
+      return;
+    }
     this.beginViewportGesture(position, event);
   };
 
@@ -3307,21 +3692,66 @@ export class Chart {
     if (pending === null) return false;
     const tool = this.drawingEngine.getTool(pending.type);
     if (pending.points.length < tool.minPoints) return false;
-    const drawing = this.drawingEngine.create(pending.type, {
+    const drawing = this.drawingEngine.create(pending.type, this.enrichDrawingAnalyticsOptions(pending.type, {
       points: pending.points,
+      ...(pending.options.name === undefined ? {} : { name: pending.options.name }),
+      ...(pending.options.inputs === undefined ? {} : { inputs: pending.options.inputs }),
+      ...(pending.options.templateId === undefined ? {} : { templateId: pending.options.templateId }),
+      ...(pending.options.alert === undefined ? {} : { alert: pending.options.alert }),
       ...(pending.options.style === undefined ? {} : { style: { ...pending.options.style } }),
       ...(pending.options.text === undefined ? {} : { text: pending.options.text }),
       ...(pending.options.zIndex === undefined ? {} : { zIndex: pending.options.zIndex }),
-    });
+    }));
     this.selectedDrawingId = drawing.id;
+    this.selectedDrawingIds.clear();
+    this.selectedDrawingIds.add(drawing.id);
     this.emit("drawingSelection", { id: drawing.id });
-    if (pending.options.keepActive === true) {
+    if (pending.options.keepActive === true || (pending.options.keepActive === undefined && this.drawingEngine.getWorkspaceState().keepDrawing)) {
       this.pendingDrawing = { type: pending.type, options: { ...pending.options }, points: [] };
     } else {
       this.emit("toolActivation", { type: pending.type, active: false });
       this.pendingDrawing = null;
     }
     return true;
+  }
+
+  /** Attach a deterministic OHLCV sample to analytical drawings that need chart data.
+   * Consumers may still provide their own rows through `inputs.rows`; this fallback keeps
+   * the public drawing tool functional when it is created from the chart interaction layer.
+   */
+  private enrichDrawingAnalyticsOptions(type: string, options: DrawingOptions): DrawingOptions {
+    if (options.inputs?.rows !== undefined || options.points[0] === undefined) return options;
+    const candles = this.model.allCandles;
+    if (type === "anchored-vwap") {
+      const rows: readonly DrawingInputValue[] = candles
+        .filter((candle) => candle.time >= options.points[0]!.time)
+        .map((candle) => ({ time: candle.time, open: candle.open, high: candle.high, low: candle.low, close: candle.close, volume: candle.volume ?? 0 }));
+      return rows.length === 0 ? options : { ...options, inputs: { ...(options.inputs ?? {}), rows } };
+    }
+    if (type === "fixed-range-volume-profile" || type === "anchored-volume-profile") {
+      const start = options.points[0]!.time;
+      const end = options.points[1]?.time ?? candles.at(-1)?.time ?? start;
+      const selected = candles.filter((candle) => candle.time >= Math.min(start, end) && candle.time <= Math.max(start, end));
+      if (selected.length === 0) return options;
+      const low = Math.min(...selected.map((candle) => candle.low));
+      const high = Math.max(...selected.map((candle) => candle.high));
+      const rowCount = 24;
+      const span = Math.max(Number.EPSILON, high - low);
+      const rows = Array.from({ length: rowCount }, (_, index) => ({ price: low + span * (index + 0.5) / rowCount, volume: 0 }));
+      for (const candle of selected) {
+        const typical = (candle.high + candle.low + candle.close) / 3;
+        const index = Math.max(0, Math.min(rowCount - 1, Math.floor((typical - low) / span * rowCount)));
+        rows[index] = { ...rows[index]!, volume: rows[index]!.volume + (candle.volume ?? 0) };
+      }
+      return { ...options, inputs: { ...(options.inputs ?? {}), rows } };
+    }
+    if (["price-range", "date-range", "date-price-range", "ruler", "measure"].includes(type) && options.points[1] !== undefined) {
+      const start = options.points[0]!.time;
+      const end = options.points[1]!.time;
+      const selected = candles.filter((candle) => candle.time >= Math.min(start, end) && candle.time <= Math.max(start, end));
+      if (selected.length > 0) return { ...options, inputs: { ...(options.inputs ?? {}), barCount: selected.length, volume: selected.reduce((sum, candle) => sum + (candle.volume ?? 0), 0) } };
+    }
+    return options;
   }
 
   private readonly handlePointerMove = (event: PointerEvent): void => {
@@ -3555,9 +3985,10 @@ export class Chart {
         priceScale: this.getResolvedPriceScaleConfiguration(),
       },
       null,
-        drawingContext === null ? [] : this.drawingEngine.getRenderItems(drawingContext.converter, drawingContext.bounds, (drawing) => this.isDrawingReplayVisible(drawing)),
+        drawingContext === null ? [] : this.drawingEngine.getRenderItems(drawingContext.converter, drawingContext.bounds, (drawing) => this.isDrawingVisibleInChart(drawing)),
       this.selectedDrawingId,
       this.getPluginOverlayItems(),
+      [...this.selectedDrawingIds],
     );
     this.baseFrame = null;
     this.baseFrameWidth = 0;
@@ -5421,6 +5852,26 @@ export class Chart {
     return cutoff === null || drawing.points.every((point) => point.time <= cutoff);
   }
 
+  private isDrawingVisibleInChart(drawing: DrawingSnapshot): boolean {
+    if (!this.isDrawingReplayVisible(drawing)) return false;
+    const visibility = drawing.visibility;
+    const interval = this.drawingVisibilityIntervalMs;
+    if (visibility === undefined || interval === null) return true;
+    if (visibility.minIntervalMs !== undefined && interval < visibility.minIntervalMs) return false;
+    if (visibility.maxIntervalMs !== undefined && interval > visibility.maxIntervalMs) return false;
+    if (visibility.preset === undefined || visibility.preset === "all") return true;
+    const ranges: Record<Exclude<NonNullable<DrawingVisibility["preset"]>, "all">, { min: number; max: number }> = {
+      seconds: { min: 0, max: 60_000 },
+      minutes: { min: 60_000, max: 3_600_000 },
+      hours: { min: 3_600_000, max: 86_400_000 },
+      days: { min: 86_400_000, max: 604_800_000 },
+      weeks: { min: 604_800_000, max: 2_592_000_000 },
+      months: { min: 2_592_000_000, max: Number.POSITIVE_INFINITY },
+    };
+    const range = ranges[visibility.preset];
+    return range === undefined || (interval >= range.min && interval <= range.max);
+  }
+
   private isReplayActive(): boolean {
     const state = this.replayController?.getStatus().state;
     return this.replayBaseWorkspace !== null
@@ -5492,6 +5943,13 @@ function resolveInteraction(options: ChartInteractionOptions | undefined): Requi
     keyboardShortcuts: options?.keyboardShortcuts ?? true,
     axisResize: options?.axisResize ?? true,
   };
+}
+
+function cursorForDrawingMode(mode: import("./drawings/types.js").DrawingCursorMode): string {
+  if (mode === "crosshair" || mode === "magic") return "crosshair";
+  if (mode === "demonstration") return "pointer";
+  if (mode === "eraser") return "not-allowed";
+  return "default";
 }
 
 function keyboardShortcut(event: KeyboardEvent): string | null {

@@ -1,4 +1,4 @@
-import type { DrawingDocument, DrawingSnapshot, DrawingStyle } from "./drawings/types.js";
+import type { DrawingAlert, DrawingDocument, DrawingGroup, DrawingInputValue, DrawingSnapshot, DrawingStyle, DrawingTemplate, DrawingVisibility, DrawingWorkspaceState } from "./drawings/types.js";
 import { parseAlertDefinitions } from "./alerts/engine.js";
 import type { AlertDefinitionDocument } from "./alerts/types.js";
 import { isCandleSeriesType } from "./core/candle-series.js";
@@ -210,6 +210,8 @@ export interface WorkspaceDocument {
   readonly series: readonly WorkspaceSeries[];
   readonly indicators: readonly WorkspaceIndicator[];
   readonly drawings: DrawingDocument;
+  /** Optional additive drawing workspace state; omitted by older version-1 exports. */
+  readonly drawingState?: DrawingWorkspaceState;
   readonly viewport: { readonly rangeStart: number; readonly visibleCount: number };
   readonly plugins: readonly WorkspacePluginState[];
   /** Optional serializable alert definitions. Runtime state and history are never persisted. */
@@ -265,6 +267,7 @@ export function parseWorkspace(value: unknown): WorkspaceDocument {
   const series = parseSeries(value.series);
   const indicators = parseIndicators(value.indicators);
   const drawings = parseDrawings(value.drawings);
+  const drawingState = value.drawingState === undefined ? undefined : parseDrawingWorkspaceState(value.drawingState);
   const viewport = parseViewport(value.viewport);
   const plugins = parsePlugins(value.plugins);
   const replay = value.replay === undefined ? undefined : parseReplay(value.replay);
@@ -292,6 +295,7 @@ export function parseWorkspace(value: unknown): WorkspaceDocument {
     series,
     indicators,
     drawings,
+    ...(drawingState === undefined ? {} : { drawingState }),
     viewport,
     plugins,
     ...(alerts === undefined ? {} : { alerts }),
@@ -766,7 +770,7 @@ function parseDrawings(value: unknown): DrawingDocument {
   }
   const ids = new Set<string>();
   const drawings: DrawingSnapshot[] = value.drawings.map((item) => {
-    if (!isPlainObject(item) || typeof item.id !== "string" || typeof item.type !== "string" || !Array.isArray(item.points) || !isDrawingStyle(item.style) || typeof item.zIndex !== "number" || !Number.isFinite(item.zIndex)) {
+    if (!isPlainObject(item) || typeof item.id !== "string" || typeof item.type !== "string" || (item.name !== undefined && typeof item.name !== "string") || !Array.isArray(item.points) || !isDrawingStyle(item.style) || typeof item.zIndex !== "number" || !Number.isFinite(item.zIndex) || (item.text !== undefined && typeof item.text !== "string") || (item.groupId !== undefined && typeof item.groupId !== "string") || (item.templateId !== undefined && typeof item.templateId !== "string") || (item.inputs !== undefined && !isPlainObject(item.inputs)) || (item.alert !== undefined && !isDrawingAlert(item.alert)) ) {
       throw new WorkspaceValidationError("Invalid workspace drawing");
     }
     if (ids.has(item.id)) throw new WorkspaceValidationError(`Duplicate workspace drawing: ${item.id}`);
@@ -775,13 +779,76 @@ function parseDrawings(value: unknown): DrawingDocument {
     return {
       id: item.id,
       type: item.type,
+      ...(item.name === undefined ? {} : { name: item.name }),
       points,
       style: { ...item.style },
+      ...(item.inputs === undefined ? {} : { inputs: parseDrawingInputs(item.inputs) }),
       ...(item.text === undefined ? {} : { text: item.text }),
       zIndex: item.zIndex,
+      ...(item.visibility === undefined ? {} : { visibility: parseDrawingVisibility(item.visibility) }),
+      ...(item.alert === undefined ? {} : { alert: { ...item.alert } }),
+      ...(item.groupId === undefined ? {} : { groupId: item.groupId }),
+      ...(item.templateId === undefined ? {} : { templateId: item.templateId }),
     };
   });
   return { version: 1, drawings };
+}
+
+function parseDrawingWorkspaceState(value: unknown): DrawingWorkspaceState {
+  if (!isPlainObject(value) || value.version !== 1 || !Array.isArray(value.groups) || !Array.isArray(value.templates)
+    || !isPlainObject(value.defaults) || !Array.isArray(value.favorites) || !Array.isArray(value.recentTools)
+    || typeof value.keepDrawing !== "boolean" || (value.snapMode !== "none" && value.snapMode !== "visible-ohlc")) {
+    throw new WorkspaceValidationError("Invalid workspace drawing state");
+  }
+  const groups: DrawingGroup[] = value.groups.map((group) => {
+    if (!isPlainObject(group) || typeof group.id !== "string" || typeof group.name !== "string" || (group.parentId !== null && typeof group.parentId !== "string") || typeof group.visible !== "boolean" || typeof group.locked !== "boolean" || !isFiniteNumber(group.zIndex)) {
+      throw new WorkspaceValidationError("Invalid workspace drawing group");
+    }
+    return { id: group.id, name: group.name, parentId: group.parentId, visible: group.visible, locked: group.locked, zIndex: group.zIndex };
+  });
+  const templates: DrawingTemplate[] = value.templates.map((template) => {
+    if (!isPlainObject(template) || typeof template.id !== "string" || typeof template.name !== "string" || typeof template.toolType !== "string" || !isDrawingStyle(template.style) || !isFiniteNumber(template.createdAt) || !isFiniteNumber(template.updatedAt) || (template.builtIn !== undefined && typeof template.builtIn !== "boolean")) {
+      throw new WorkspaceValidationError("Invalid workspace drawing template");
+    }
+    return {
+      id: template.id,
+      name: template.name,
+      toolType: template.toolType,
+      style: { ...template.style },
+      ...(template.inputs === undefined ? {} : { inputs: parseDrawingInputs(template.inputs) }),
+      createdAt: template.createdAt,
+      updatedAt: template.updatedAt,
+      ...(template.builtIn === undefined ? {} : { builtIn: template.builtIn }),
+    };
+  });
+  const defaults: Record<string, string> = {};
+  for (const [toolType, templateId] of Object.entries(value.defaults)) if (typeof templateId === "string") defaults[toolType] = templateId;
+  if (!value.favorites.every((item) => typeof item === "string") || !value.recentTools.every((item) => typeof item === "string")) throw new WorkspaceValidationError("Invalid workspace drawing tool history");
+  return { version: 1, groups, templates, defaults, favorites: [...value.favorites], recentTools: [...value.recentTools], keepDrawing: value.keepDrawing, snapMode: value.snapMode };
+}
+
+function parseDrawingInputs(value: unknown): Readonly<Record<string, DrawingInputValue>> {
+  if (!isPlainObject(value) || !Object.values(value).every((item) => isDrawingInputValue(item))) throw new WorkspaceValidationError("Invalid workspace drawing inputs");
+  return value as Readonly<Record<string, DrawingInputValue>>;
+}
+
+function isDrawingInputValue(value: unknown): value is DrawingInputValue {
+  if (value === null || typeof value === "string" || typeof value === "boolean" || isFiniteNumber(value)) return true;
+  if (Array.isArray(value)) return value.every(isDrawingInputValue);
+  return isPlainObject(value) && Object.values(value).every(isDrawingInputValue);
+}
+
+function parseDrawingVisibility(value: unknown): DrawingVisibility {
+  if (!isPlainObject(value) || (value.preset !== undefined && value.preset !== "all" && value.preset !== "seconds" && value.preset !== "minutes" && value.preset !== "hours" && value.preset !== "days" && value.preset !== "weeks" && value.preset !== "months") || (value.minIntervalMs !== undefined && (!isFiniteNumber(value.minIntervalMs) || value.minIntervalMs < 0)) || (value.maxIntervalMs !== undefined && (!isFiniteNumber(value.maxIntervalMs) || value.maxIntervalMs < 0))) throw new WorkspaceValidationError("Invalid workspace drawing visibility");
+  if (value.minIntervalMs !== undefined && value.maxIntervalMs !== undefined && value.minIntervalMs > value.maxIntervalMs) throw new WorkspaceValidationError("Invalid workspace drawing visibility range");
+  return { ...(value.preset === undefined ? {} : { preset: value.preset }), ...(value.minIntervalMs === undefined ? {} : { minIntervalMs: value.minIntervalMs }), ...(value.maxIntervalMs === undefined ? {} : { maxIntervalMs: value.maxIntervalMs }) };
+}
+
+function isDrawingAlert(value: unknown): value is DrawingAlert {
+  if (!isPlainObject(value) || typeof value.enabled !== "boolean" || (value.condition !== "crossing" && value.condition !== "touching" && value.condition !== "entering" && value.condition !== "leaving")) return false;
+  return (value.direction === undefined || value.direction === "up" || value.direction === "down" || value.direction === "both")
+    && (value.frequency === undefined || value.frequency === "once" || value.frequency === "bar-close" || value.frequency === "every-time")
+    && (value.message === undefined || typeof value.message === "string");
 }
 
 function parsePlugins(value: unknown): WorkspacePluginState[] {
@@ -916,9 +983,24 @@ function isDrawingStyle(value: unknown): value is DrawingStyle {
     && (value.fillColor === undefined || typeof value.fillColor === "string")
     && (value.textColor === undefined || typeof value.textColor === "string")
     && (value.lineWidth === undefined || isFiniteNumber(value.lineWidth))
+    && (value.opacity === undefined || isFiniteNumber(value.opacity))
+    && (value.fillOpacity === undefined || isFiniteNumber(value.fillOpacity))
+    && (value.lineStyle === undefined || value.lineStyle === "solid" || value.lineStyle === "dashed" || value.lineStyle === "dotted" || value.lineStyle === "dash-dot")
+    && (value.borderStyle === undefined || value.borderStyle === "solid" || value.borderStyle === "dashed" || value.borderStyle === "dotted" || value.borderStyle === "dash-dot")
+    && (value.borderColor === undefined || typeof value.borderColor === "string")
+    && (value.borderWidth === undefined || isFiniteNumber(value.borderWidth))
+    && (value.backgroundVisible === undefined || typeof value.backgroundVisible === "boolean")
+    && (value.extendLeft === undefined || typeof value.extendLeft === "boolean")
+    && (value.extendRight === undefined || typeof value.extendRight === "boolean")
+    && (value.showPrice === undefined || typeof value.showPrice === "boolean")
+    && (value.showTime === undefined || typeof value.showTime === "boolean")
+    && (value.showStatistics === undefined || typeof value.showStatistics === "boolean")
+    && (value.precision === undefined || (isFiniteNumber(value.precision) && value.precision >= 0))
     && (value.visible === undefined || typeof value.visible === "boolean")
     && (value.locked === undefined || typeof value.locked === "boolean")
     && (value.levels === undefined || (Array.isArray(value.levels) && value.levels.every(isFiniteNumber)))
+    && (value.levelStyles === undefined || (Array.isArray(value.levelStyles) && value.levelStyles.every((level) => isPlainObject(level) && isFiniteNumber(level.value))))
+    && (value.textStyle === undefined || (isPlainObject(value.textStyle) && (value.textStyle.fontFamily === undefined || typeof value.textStyle.fontFamily === "string") && (value.textStyle.fontSize === undefined || isFiniteNumber(value.textStyle.fontSize))))
     && (value.showLabels === undefined || typeof value.showLabels === "boolean");
 }
 

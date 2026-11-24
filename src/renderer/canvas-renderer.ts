@@ -110,6 +110,7 @@ export class CanvasRenderer {
     drawings: readonly DrawingRenderItem[] = [],
     selectedDrawingId: string | null = null,
     overlays: readonly PluginOverlayRenderItem[] = [],
+    selectedDrawingIds: readonly string[] = [],
   ): void {
     if (this.disposed) return;
     const context = this.canvas.getContext("2d");
@@ -173,7 +174,7 @@ export class CanvasRenderer {
         timeForX: (x: number) => timeScale.timeForX(x),
         priceForY: (y: number) => scale.priceForY(y),
       };
-      this.drawDrawings(context, drawings, converter, mainPane, theme, selectedDrawingId);
+      this.drawDrawings(context, drawings, converter, mainPane, theme, selectedDrawingId, selectedDrawingIds);
     }
     if (mainPane !== undefined && overlays.length > 0) {
       const lastPane = panes[panes.length - 1] ?? mainPane;
@@ -489,6 +490,7 @@ export class CanvasRenderer {
     pane: PaneBounds,
     theme: ChartTheme,
     selectedDrawingId: string | null,
+    selectedDrawingIds: readonly string[] = [],
   ): void {
     context.save();
     context.beginPath();
@@ -500,19 +502,33 @@ export class CanvasRenderer {
       context.strokeStyle = color;
       context.fillStyle = style.fillColor ?? color;
       context.lineWidth = normalizeLineWidth(style.lineWidth ?? 1.5);
-      context.globalAlpha = 0.9;
+      context.globalAlpha = normalizeOpacity(style.opacity ?? 0.9);
+      context.setLineDash(lineDash(style.lineStyle ?? style.borderStyle));
       for (const geometry of item.geometries) {
         if (geometry.kind === "line") {
+          const geometryStyle = geometry.style;
+          if (geometryStyle !== undefined) {
+            context.strokeStyle = geometryStyle.color ?? color;
+            context.lineWidth = normalizeLineWidth(geometryStyle.lineWidth ?? style.lineWidth ?? 1.5);
+            context.globalAlpha = normalizeOpacity(geometryStyle.opacity ?? style.opacity ?? 0.9);
+            context.setLineDash(lineDash(geometryStyle.lineStyle ?? style.lineStyle ?? style.borderStyle));
+          }
           context.beginPath();
           context.moveTo(geometry.from.x, geometry.from.y);
           context.lineTo(geometry.to.x, geometry.to.y);
           context.stroke();
           if (geometry.label !== undefined) {
-            context.fillStyle = style.textColor ?? color;
+            context.fillStyle = geometryStyle?.color ?? style.textColor ?? color;
             context.font = "11px system-ui, sans-serif";
             context.textAlign = "left";
             context.textBaseline = "bottom";
             context.fillText(geometry.label, geometry.from.x + 4, geometry.from.y - 3);
+          }
+          if (geometryStyle !== undefined) {
+            context.strokeStyle = color;
+            context.lineWidth = normalizeLineWidth(style.lineWidth ?? 1.5);
+            context.globalAlpha = normalizeOpacity(style.opacity ?? 0.9);
+            context.setLineDash(lineDash(style.lineStyle ?? style.borderStyle));
           }
         } else if (geometry.kind === "rectangle") {
           context.strokeRect(geometry.left, geometry.top, geometry.width, geometry.height);
@@ -546,15 +562,94 @@ export class CanvasRenderer {
           context.beginPath();
           context.arc(geometry.cx, geometry.cy, Math.max(0.5, geometry.radius), geometry.startAngle, geometry.endAngle);
           context.stroke();
+        } else if (geometry.kind === "polygon") {
+          if (geometry.points.length === 0) continue;
+          context.beginPath();
+          context.moveTo(geometry.points[0]!.x, geometry.points[0]!.y);
+          for (const point of geometry.points.slice(1)) context.lineTo(point.x, point.y);
+          context.closePath();
+          if (geometry.fill !== false || style.fillColor !== undefined) {
+            context.save();
+            context.globalAlpha = normalizeOpacity(style.fillOpacity ?? 0.14);
+            context.fill();
+            context.restore();
+          }
+          context.stroke();
+        } else if (geometry.kind === "sector") {
+          context.beginPath();
+          context.moveTo(geometry.cx, geometry.cy);
+          context.arc(geometry.cx, geometry.cy, Math.max(0.5, geometry.radius), geometry.startAngle, geometry.endAngle);
+          context.closePath();
+          context.save();
+          context.globalAlpha = normalizeOpacity(style.fillOpacity ?? 0.14);
+          context.fill();
+          context.restore();
+          context.stroke();
+        } else if (geometry.kind === "quadratic") {
+          context.beginPath();
+          context.moveTo(geometry.from.x, geometry.from.y);
+          context.quadraticCurveTo(geometry.control.x, geometry.control.y, geometry.to.x, geometry.to.y);
+          context.stroke();
+        } else if (geometry.kind === "cubic") {
+          context.beginPath();
+          context.moveTo(geometry.from.x, geometry.from.y);
+          context.bezierCurveTo(geometry.control1.x, geometry.control1.y, geometry.control2.x, geometry.control2.y, geometry.to.x, geometry.to.y);
+          context.stroke();
+        } else if (geometry.kind === "histogram") {
+          context.save();
+          context.globalAlpha = normalizeOpacity(style.fillOpacity ?? style.opacity ?? 0.75);
+          context.fillRect(geometry.x, geometry.y, geometry.width, geometry.height);
+          context.restore();
+          if (geometry.label !== undefined) {
+            context.fillStyle = style.textColor ?? color;
+            context.font = "10px system-ui, sans-serif";
+            context.fillText(geometry.label, geometry.x + 3, geometry.y + 12);
+          }
+        } else if (geometry.kind === "table") {
+          context.strokeRect(geometry.x, geometry.y, geometry.width, geometry.height);
+          const rowCount = Math.max(1, geometry.rows.length);
+          const columnCount = Math.max(1, geometry.rows.reduce((max, row) => Math.max(max, row.length), 0));
+          const rowHeight = geometry.height / rowCount;
+          const columnWidth = geometry.width / columnCount;
+          context.beginPath();
+          for (let row = 1; row < rowCount; row += 1) {
+            context.moveTo(geometry.x, geometry.y + row * rowHeight);
+            context.lineTo(geometry.x + geometry.width, geometry.y + row * rowHeight);
+          }
+          for (let column = 1; column < columnCount; column += 1) {
+            context.moveTo(geometry.x + column * columnWidth, geometry.y);
+            context.lineTo(geometry.x + column * columnWidth, geometry.y + geometry.height);
+          }
+          context.stroke();
+          context.fillStyle = style.textColor ?? color;
+          context.font = `${style.textStyle?.fontSize ?? 11}px ${style.textStyle?.fontFamily ?? "system-ui, sans-serif"}`;
+          context.textBaseline = "middle";
+          for (let row = 0; row < geometry.rows.length; row += 1) {
+            for (let column = 0; column < (geometry.rows[row]?.length ?? 0); column += 1) {
+              context.fillText(geometry.rows[row]![column] ?? "", geometry.x + column * columnWidth + 4, geometry.y + row * rowHeight + rowHeight / 2);
+            }
+          }
+        } else if (geometry.kind === "image") {
+          context.strokeRect(geometry.x, geometry.y, geometry.width, geometry.height);
+          // Rendering remains deterministic in SSR/test environments. Browsers can opt in to
+          // loading the source without making the drawing engine depend on DOM globals.
+          const ImageCtor = typeof Image === "undefined" ? undefined : Image;
+          if (ImageCtor !== undefined && geometry.source.length > 0) {
+            const image = new ImageCtor();
+            image.onload = () => {
+              if (!this.disposed) context.drawImage(image, geometry.x, geometry.y, geometry.width, geometry.height);
+            };
+            image.src = geometry.source;
+          }
         } else {
           context.fillStyle = style.textColor ?? color;
-          context.font = "13px system-ui, sans-serif";
-          context.textAlign = "left";
-          context.textBaseline = "top";
+          context.font = `${style.textStyle?.fontSize ?? 13}px ${style.textStyle?.fontFamily ?? "system-ui, sans-serif"}`;
+          context.textAlign = style.textStyle?.horizontalAlign ?? "left";
+          context.textBaseline = style.textStyle?.verticalAlign === "middle" ? "middle" : style.textStyle?.verticalAlign === "bottom" ? "bottom" : "top";
           context.fillText(geometry.text, geometry.x, geometry.y);
         }
       }
-      if (item.snapshot.id === selectedDrawingId) {
+      if (item.snapshot.id === selectedDrawingId || selectedDrawingIds.includes(item.snapshot.id)) {
         context.fillStyle = style.textColor ?? color;
         for (const point of item.snapshot.points) {
           context.beginPath();
@@ -564,6 +659,7 @@ export class CanvasRenderer {
       }
     }
     context.globalAlpha = 1;
+    context.setLineDash([]);
     context.restore();
   }
 
@@ -796,6 +892,13 @@ function normalizeLineWidth(value: number): number {
 
 function normalizeOpacity(value: number): number {
   return Number.isFinite(value) ? Math.min(1, Math.max(0, value)) : 0.16;
+}
+
+function lineDash(style: "solid" | "dashed" | "dotted" | "dash-dot" | undefined): number[] {
+  if (style === "dashed") return [8, 5];
+  if (style === "dotted") return [2, 4];
+  if (style === "dash-dot") return [8, 4, 2, 4];
+  return [];
 }
 
 function clampScaleY(value: number, pane: PaneBounds): number {
