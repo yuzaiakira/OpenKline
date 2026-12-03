@@ -1,5 +1,5 @@
 import type { Chart } from "../chart.js";
-import type { DrawingStyle } from "../drawings/types.js";
+import type { DrawingSnapMode, DrawingStyle } from "../drawings/types.js";
 import type { OpenKlinePlugin, PluginHandle } from "../extensions/types.js";
 import type { IndicatorMetadata, IndicatorParameterDefinition } from "../indicators/types.js";
 import type {
@@ -456,7 +456,7 @@ class InternalWidgetController implements InternalWidget {
     }
   }
 
-  public startDrawing(type: string, options: { readonly snap?: "none" | "visible-ohlc" } = {}): void {
+  public startDrawing(type: string, options: { readonly snap?: DrawingSnapMode } = {}): void {
     this.assertAlive();
     this.activeSlot().startDrawing(type, options);
   }

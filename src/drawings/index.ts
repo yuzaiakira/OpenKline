@@ -127,6 +127,7 @@ export type {
   DrawingLineStyle,
   DrawingOptions,
   DrawingPoint,
+  DrawingPreviewPatch,
   DrawingSnapshot,
   DrawingStartOptions,
   DrawingSnapMode,

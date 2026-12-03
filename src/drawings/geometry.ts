@@ -170,10 +170,10 @@ export const priceRangeTool: DrawingToolDefinition = {
     const end = snapshot.points[1]!;
     const change = end.price - start.price;
     const percent = start.price === 0 ? "n/a" : `${(change / start.price * 100).toFixed(2)}%`;
-    return [
-      { kind: "rectangle", left: Math.min(first.x, second.x), top: Math.min(first.y, second.y), width: Math.abs(second.x - first.x), height: Math.abs(second.y - first.y) },
-      { kind: "text", x: Math.min(first.x, second.x) + 4, y: Math.min(first.y, second.y) + 4, text: `${change >= 0 ? "+" : ""}${change.toFixed(2)} (${percent})` },
-    ];
+    const rectangle = { kind: "rectangle" as const, left: Math.min(first.x, second.x), top: Math.min(first.y, second.y), width: Math.abs(second.x - first.x), height: Math.abs(second.y - first.y) };
+    return snapshot.style.showStatistics === false
+      ? [rectangle]
+      : [rectangle, { kind: "text" as const, x: Math.min(first.x, second.x) + 4, y: Math.min(first.y, second.y) + 4, text: `${change >= 0 ? "+" : ""}${change.toFixed(2)} (${percent})` }];
   },
   hitTest: (snapshot, x, y, converter, _bounds, tolerance) => rectangleHit(snapshot, x, y, converter, tolerance),
 };
@@ -187,10 +187,10 @@ export const dateRangeTool: DrawingToolDefinition = {
     const first = screenPoint(snapshot.points[0]!, converter);
     const second = screenPoint(snapshot.points[1]!, converter);
     const duration = Math.abs(snapshot.points[1]!.time - snapshot.points[0]!.time);
-    return [
-      { kind: "rectangle", left: Math.min(first.x, second.x), top: bounds.top, width: Math.abs(second.x - first.x), height: bounds.bottom - bounds.top },
-      { kind: "text", x: Math.min(first.x, second.x) + 4, y: bounds.top + 4, text: formatDuration(duration) },
-    ];
+    const rectangle = { kind: "rectangle" as const, left: Math.min(first.x, second.x), top: bounds.top, width: Math.abs(second.x - first.x), height: bounds.bottom - bounds.top };
+    return snapshot.style.showStatistics === false
+      ? [rectangle]
+      : [rectangle, { kind: "text" as const, x: Math.min(first.x, second.x) + 4, y: bounds.top + 4, text: formatDuration(duration) }];
   },
   hitTest: (snapshot, x, y, converter, bounds, tolerance) => {
     const first = converter.xForTime(snapshot.points[0]!.time);
@@ -449,6 +449,8 @@ function aliasTool(type: string, base: DrawingToolDefinition): DrawingToolDefini
   return {
     ...base,
     type,
+    canonicalType: base.canonicalType ?? base.type,
+    aliasOf: base.canonicalType ?? base.type,
     getGeometry: (snapshot, converter, bounds) => base.getGeometry(snapshot, converter, bounds),
     hitTest: (snapshot, x, y, converter, bounds, tolerance) => base.hitTest(snapshot, x, y, converter, bounds, tolerance),
   };
@@ -827,6 +829,7 @@ function decorateTool(tool: DrawingToolDefinition): DrawingToolDefinition {
   const category = categoryForType(tool.type);
   const name = tool.name ?? tool.type.split("-").map((part) => part.charAt(0).toUpperCase() + part.slice(1)).join(" ");
   const anchorHandles = tool.anchorHandles ?? Array.from({ length: Math.min(tool.maxPoints, 8) }, (_, index) => ({ id: `point-${index + 1}`, pointIndex: index, label: `Point ${index + 1}` }));
+  const freehand = ["brush", "freehand", "highlighter"].includes(tool.type);
   const capabilities = {
     supportsFill: ["rectangle", "rotated-rectangle", "ellipse", "circle", "triangle", "sector", "gann-box", "gann-square", "gann-square-fixed", "table", "image"].includes(tool.type),
     supportsText: category === "annotation" || tool.type.includes("fibonacci") || tool.type.includes("range") || tool.type.includes("position") || tool.type === "measure",
@@ -836,21 +839,58 @@ function decorateTool(tool: DrawingToolDefinition): DrawingToolDefinition {
     supportsAlert: category !== "cursor",
     supportsTemplate: true,
     supportsClone: true,
-    supportsFreehand: ["brush", "freehand", "highlighter", "path"].includes(tool.type),
+    supportsFreehand: freehand || tool.type === "path",
   };
   const properties = [
     { id: "color", label: "Line color", type: "color" as const, tab: "style" as const },
     { id: "lineWidth", label: "Line width", type: "number" as const, tab: "style" as const, min: 1, max: 8, step: 0.5 },
-    { id: "lineStyle", label: "Line style", type: "select" as const, tab: "style" as const, options: [{ value: "solid", label: "Solid" }, { value: "dashed", label: "Dashed" }, { value: "dotted", label: "Dotted" }] },
+    { id: "lineStyle", label: "Line style", type: "select" as const, tab: "style" as const, options: [{ value: "solid", label: "Solid" }, { value: "dashed", label: "Dashed" }, { value: "dotted", label: "Dotted" }, { value: "dash-dot", label: "Dash-dot" }] },
     { id: "fillColor", label: "Fill color", type: "color" as const, tab: "style" as const },
+    { id: "fillOpacity", label: "Fill opacity", type: "number" as const, tab: "style" as const, min: 0, max: 1, step: 0.05 },
+    { id: "extendLeft", label: "Extend left", type: "boolean" as const, tab: "style" as const },
+    { id: "extendRight", label: "Extend right", type: "boolean" as const, tab: "style" as const },
+    { id: "showPrice", label: "Price labels", type: "boolean" as const, tab: "style" as const },
+    { id: "showTime", label: "Time labels", type: "boolean" as const, tab: "style" as const },
+    { id: "showStatistics", label: "Statistics", type: "boolean" as const, tab: "style" as const },
     { id: "text", label: "Text", type: "string" as const, tab: "text" as const },
+    { id: "fontSize", label: "Font size", type: "number" as const, tab: "text" as const, min: 8, max: 64, step: 1 },
+    { id: "textColor", label: "Text color", type: "color" as const, tab: "text" as const },
+    { id: "bold", label: "Bold", type: "boolean" as const, tab: "text" as const },
+    { id: "italic", label: "Italic", type: "boolean" as const, tab: "text" as const },
+    { id: "wrap", label: "Wrap text", type: "boolean" as const, tab: "text" as const },
     { id: "points", label: "Coordinates", type: "coordinates" as const, tab: "coordinates" as const },
+    { id: "levels", label: "Fibonacci levels", type: "levels" as const, tab: "style" as const },
+    { id: "levelStyles", label: "Level table", type: "level-styles" as const, tab: "style" as const },
+    { id: "levelVisibility", label: "Show level labels", type: "boolean" as const, tab: "style" as const },
+    { id: "rows", label: "Rows", type: "number" as const, tab: "inputs" as const, min: 1, max: 200, step: 1 },
+    { id: "valueAreaPercentage", label: "Value area %", type: "number" as const, tab: "inputs" as const, min: 1, max: 100, step: 1 },
+    { id: "volumeMode", label: "Volume mode", type: "select" as const, tab: "inputs" as const, options: [{ value: "up-down", label: "Up / down" }, { value: "total", label: "Total" }] },
+    { id: "showPoc", label: "Point of control", type: "boolean" as const, tab: "style" as const },
+    { id: "showVah", label: "Value area high", type: "boolean" as const, tab: "style" as const },
+    { id: "showVal", label: "Value area low", type: "boolean" as const, tab: "style" as const },
+    { id: "entry", label: "Entry", type: "number" as const, tab: "inputs" as const, step: 0.01 },
+    { id: "stopLoss", label: "Stop loss", type: "number" as const, tab: "inputs" as const, step: 0.01 },
+    { id: "takeProfit", label: "Take profit", type: "number" as const, tab: "inputs" as const, step: 0.01 },
+    { id: "riskPercentage", label: "Risk %", type: "number" as const, tab: "inputs" as const, min: 0, max: 100, step: 0.1 },
+    { id: "accountSize", label: "Account size", type: "number" as const, tab: "inputs" as const, min: 0, step: 0.01 },
     { id: "minIntervalMs", label: "Minimum interval", type: "number" as const, tab: "visibility" as const, min: 0 },
     { id: "alertEnabled", label: "Enable alert", type: "boolean" as const, tab: "alert" as const },
     { id: "alertCondition", label: "Condition", type: "select" as const, tab: "alert" as const, options: [{ value: "crossing", label: "Crossing" }, { value: "touching", label: "Touching" }, { value: "entering", label: "Entering" }, { value: "leaving", label: "Leaving" }] },
     { id: "alertMessage", label: "Message", type: "string" as const, tab: "alert" as const },
   ];
-  return { ...tool, name, category, icon: tool.icon ?? category.slice(0, 1).toUpperCase(), anchorHandles, capabilities, settings: { ...tool.settings, properties: tool.settings?.properties ?? properties, defaultStyle: tool.settings?.defaultStyle ?? { color: "#4c9ffe", lineWidth: 1.5 } } };
+  const positionTools = ["long-position", "short-position", "risk-reward"];
+  const measurementTools = ["price-range", "date-range", "date-price-range", "ruler", "measure"];
+  const specializedProperties = properties.filter((property) => {
+    if (["fillColor", "fillOpacity"].includes(property.id) && capabilities.supportsFill !== true) return false;
+    if (["text", "fontSize", "textColor", "bold", "italic", "wrap"].includes(property.id) && capabilities.supportsText !== true) return false;
+    if (["levels", "levelStyles", "levelVisibility"].includes(property.id) && capabilities.supportsLevels !== true) return false;
+    if (["rows", "valueAreaPercentage", "volumeMode", "showPoc", "showVah", "showVal"].includes(property.id) && category !== "volume") return false;
+    if (["entry", "stopLoss", "takeProfit", "riskPercentage", "accountSize"].includes(property.id) && !positionTools.includes(tool.type)) return false;
+    if (property.id === "showStatistics" && !measurementTools.includes(tool.type) && !positionTools.includes(tool.type)) return false;
+    if (["alertEnabled", "alertCondition", "alertMessage"].includes(property.id) && capabilities.supportsAlert !== true) return false;
+    return true;
+  });
+  return { ...tool, canonicalType: tool.canonicalType ?? tool.type, name, category, icon: tool.icon ?? category.slice(0, 1).toUpperCase(), anchorHandles, anchorCreation: tool.anchorCreation ?? (freehand ? "freehand" : category === "annotation" ? "text" : "click"), capabilities, settings: { ...tool.settings, properties: tool.settings?.properties ?? specializedProperties, defaultStyle: tool.settings?.defaultStyle ?? { color: "#4c9ffe", lineWidth: 1.5 } } };
 }
 
 function categoryForType(type: string): import("./types.js").DrawingCategory {
@@ -973,13 +1013,14 @@ function createPositionTool(type: "long-position" | "short-position" | "risk-rew
       const risk = Math.abs(entry.price - stop.price);
       const reward = Math.abs(target.price - entry.price);
       const ratio = risk === 0 ? "n/a" : (reward / risk).toFixed(2);
-      return [
+      const geometry: readonly DrawingGeometry[] = [
         { kind: "rectangle", left, top: riskTop, width, height: Math.max(1, riskHeight) },
         { kind: "rectangle", left, top: rewardTop, width, height: Math.max(1, rewardHeight) },
         { kind: "line", from: { x: left, y: entryY }, to: { x: Math.min(bounds.right, left + width), y: entryY }, label: `Entry ${entry.price.toFixed(2)}` },
         { kind: "line", from: { x: left, y: stopY }, to: { x: Math.min(bounds.right, left + width), y: stopY }, label: `Stop ${stop.price.toFixed(2)}` },
         { kind: "line", from: { x: left, y: targetY }, to: { x: Math.min(bounds.right, left + width), y: targetY }, label: `Target ${target.price.toFixed(2)} · R:R ${ratio}` },
       ];
+      return snapshot.style.showStatistics === false ? geometry.slice(0, 2) : geometry;
     },
     hitTest: (snapshot, x, y, converter, bounds, tolerance) => {
       const geometries = createPositionToolGeometry(snapshot, converter, bounds);
@@ -1480,10 +1521,10 @@ function createDatePriceRangeTool(type: string): DrawingToolDefinition {
       const barCount = Math.max(1, Math.round(inputNumber(snapshot, "barCount", duration / 60_000)));
       const volume = inputNumber(snapshot, "volume", Number.NaN);
       const statistics = Number.isFinite(volume) ? ` · vol ${Math.round(volume).toLocaleString()}` : "";
-      return [
-        { kind: "rectangle", left: Math.min(first.x, second.x), top: Math.min(first.y, second.y), width: Math.abs(second.x - first.x), height: Math.abs(second.y - first.y) },
-        { kind: "text", x: Math.min(first.x, second.x) + 4, y: Math.min(first.y, second.y) + 4, text: `${formatDuration(duration)} · ${barCount} bars · ${priceDelta >= 0 ? "+" : ""}${priceDelta.toFixed(2)} (${percent})${statistics}` },
-      ];
+      const rectangle = { kind: "rectangle" as const, left: Math.min(first.x, second.x), top: Math.min(first.y, second.y), width: Math.abs(second.x - first.x), height: Math.abs(second.y - first.y) };
+      return snapshot.style.showStatistics === false
+        ? [rectangle]
+        : [rectangle, { kind: "text" as const, x: Math.min(first.x, second.x) + 4, y: Math.min(first.y, second.y) + 4, text: `${formatDuration(duration)} · ${barCount} bars · ${priceDelta >= 0 ? "+" : ""}${priceDelta.toFixed(2)} (${percent})${statistics}` }];
     },
     hitTest: (snapshot, x, y, converter, _bounds, tolerance) => rectangleHit(snapshot, x, y, converter, tolerance),
   };

@@ -2,7 +2,7 @@ import { PriceScale, TimeScale } from "../core/scales.js";
 import type { VisibleChartData, VisiblePaneData } from "../core/chart-model.js";
 import type { SeriesSnapshot } from "../core/series-store.js";
 import type { ChartDirection, ChartTheme, Candle, PriceScaleConfiguration, SeriesPoint } from "../types.js";
-import type { DrawingRenderItem } from "../drawings/types.js";
+import type { DrawingRenderItem, DrawingStyle } from "../drawings/types.js";
 import type { PluginOverlayRenderItem } from "../extensions/types.js";
 import { prepareCandleRenderPoints, type CandleRenderPoint } from "./candle-lod.js";
 
@@ -513,16 +513,24 @@ export class CanvasRenderer {
             context.globalAlpha = normalizeOpacity(geometryStyle.opacity ?? style.opacity ?? 0.9);
             context.setLineDash(lineDash(geometryStyle.lineStyle ?? style.lineStyle ?? style.borderStyle));
           }
+          const line = extendDrawingLine(geometry.from, geometry.to, style, pane);
           context.beginPath();
-          context.moveTo(geometry.from.x, geometry.from.y);
-          context.lineTo(geometry.to.x, geometry.to.y);
+          context.moveTo(line.from.x, line.from.y);
+          context.lineTo(line.to.x, line.to.y);
           context.stroke();
-          if (geometry.label !== undefined) {
+          if (geometry.label !== undefined && style.showPrice !== false) {
             context.fillStyle = geometryStyle?.color ?? style.textColor ?? color;
-            context.font = "11px system-ui, sans-serif";
+            context.font = drawingTextFont(style, 11);
             context.textAlign = "left";
             context.textBaseline = "bottom";
-            context.fillText(geometry.label, geometry.from.x + 4, geometry.from.y - 3);
+            context.fillText(geometry.label, line.from.x + 4, line.from.y - 3);
+          }
+          if (style.showTime === true && item.snapshot.points[0] !== undefined) {
+            context.fillStyle = geometryStyle?.color ?? style.textColor ?? color;
+            context.font = drawingTextFont(style, 10);
+            context.textAlign = "left";
+            context.textBaseline = "top";
+            context.fillText(new Date(item.snapshot.points[0].time).toISOString().slice(0, 16).replace("T", " "), line.from.x + 4, line.from.y + 3);
           }
           if (geometryStyle !== undefined) {
             context.strokeStyle = color;
@@ -533,9 +541,10 @@ export class CanvasRenderer {
         } else if (geometry.kind === "rectangle") {
           context.strokeRect(geometry.left, geometry.top, geometry.width, geometry.height);
           if (style.fillColor !== undefined) {
-            context.globalAlpha = 0.14;
+            context.save();
+            context.globalAlpha = normalizeOpacity(style.fillOpacity ?? 0.14);
             context.fillRect(geometry.left, geometry.top, geometry.width, geometry.height);
-            context.globalAlpha = 0.9;
+            context.restore();
           }
         } else if (geometry.kind === "polyline") {
           if (geometry.points.length === 0) continue;
@@ -544,18 +553,20 @@ export class CanvasRenderer {
           for (const point of geometry.points.slice(1)) context.lineTo(point.x, point.y);
           if (geometry.closed === true) context.closePath();
           if (style.fillColor !== undefined && geometry.closed === true) {
-            context.globalAlpha = 0.14;
+            context.save();
+            context.globalAlpha = normalizeOpacity(style.fillOpacity ?? 0.14);
             context.fill();
-            context.globalAlpha = 0.9;
+            context.restore();
           }
           context.stroke();
         } else if (geometry.kind === "ellipse") {
           context.beginPath();
           context.ellipse(geometry.cx, geometry.cy, Math.max(0.5, geometry.rx), Math.max(0.5, geometry.ry), 0, 0, Math.PI * 2);
           if (style.fillColor !== undefined) {
-            context.globalAlpha = 0.14;
+            context.save();
+            context.globalAlpha = normalizeOpacity(style.fillOpacity ?? 0.14);
             context.fill();
-            context.globalAlpha = 0.9;
+            context.restore();
           }
           context.stroke();
         } else if (geometry.kind === "arc") {
@@ -622,7 +633,7 @@ export class CanvasRenderer {
           }
           context.stroke();
           context.fillStyle = style.textColor ?? color;
-          context.font = `${style.textStyle?.fontSize ?? 11}px ${style.textStyle?.fontFamily ?? "system-ui, sans-serif"}`;
+          context.font = drawingTextFont(style, 11);
           context.textBaseline = "middle";
           for (let row = 0; row < geometry.rows.length; row += 1) {
             for (let column = 0; column < (geometry.rows[row]?.length ?? 0); column += 1) {
@@ -643,7 +654,7 @@ export class CanvasRenderer {
           }
         } else {
           context.fillStyle = style.textColor ?? color;
-          context.font = `${style.textStyle?.fontSize ?? 13}px ${style.textStyle?.fontFamily ?? "system-ui, sans-serif"}`;
+          context.font = drawingTextFont(style, 13);
           context.textAlign = style.textStyle?.horizontalAlign ?? "left";
           context.textBaseline = style.textStyle?.verticalAlign === "middle" ? "middle" : style.textStyle?.verticalAlign === "bottom" ? "bottom" : "top";
           context.fillText(geometry.text, geometry.x, geometry.y);
@@ -892,6 +903,41 @@ function normalizeLineWidth(value: number): number {
 
 function normalizeOpacity(value: number): number {
   return Number.isFinite(value) ? Math.min(1, Math.max(0, value)) : 0.16;
+}
+
+function drawingTextFont(style: DrawingStyle, fallbackSize: number): string {
+  const textStyle = style.textStyle;
+  const italic = textStyle?.italic === true ? "italic " : "";
+  const weight = textStyle?.fontWeight ?? (textStyle?.bold === true ? "bold" : "normal");
+  const size = textStyle?.fontSize ?? fallbackSize;
+  const family = textStyle?.fontFamily ?? "system-ui, sans-serif";
+  return `${italic}${weight} ${size}px ${family}`;
+}
+
+function extendDrawingLine(
+  from: { readonly x: number; readonly y: number },
+  to: { readonly x: number; readonly y: number },
+  style: DrawingStyle,
+  pane: PaneBounds,
+): { from: { x: number; y: number }; to: { x: number; y: number } } {
+  if (style.extendLeft !== true && style.extendRight !== true) return { from, to };
+  const dx = to.x - from.x;
+  const dy = to.y - from.y;
+  if (Math.abs(dx) < 1e-9) {
+    return {
+      from: style.extendLeft === true || style.extendRight === true ? { x: from.x, y: pane.top } : from,
+      to: style.extendLeft === true || style.extendRight === true ? { x: from.x, y: pane.bottom } : to,
+    };
+  }
+  const atX = (x: number) => ({ x, y: from.y + (x - from.x) * dy / dx });
+  const left = atX(pane.left);
+  const right = atX(pane.right);
+  const increasing = from.x <= to.x;
+  const start = increasing ? from : to;
+  const end = increasing ? to : from;
+  const nextStart = style.extendLeft === true ? left : start;
+  const nextEnd = style.extendRight === true ? right : end;
+  return increasing ? { from: nextStart, to: nextEnd } : { from: nextEnd, to: nextStart };
 }
 
 function lineDash(style: "solid" | "dashed" | "dotted" | "dash-dot" | undefined): number[] {

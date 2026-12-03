@@ -293,3 +293,47 @@ test("object-tree group mutations participate in drawing history", () => {
   assert.equal(engine.redo(), true);
   assert.equal(engine.getGroups().find((group) => group.id === root.id)?.visible, false);
 });
+
+test("drawing catalog exposes canonical identities for compatibility aliases", () => {
+  const aliases = builtInDrawingTools.filter((tool) => tool.aliasOf !== undefined);
+  const canonical = new Set(builtInDrawingTools.map((tool) => tool.canonicalType ?? tool.type));
+  assert.equal(builtInDrawingTools.length, 99);
+  assert.equal(canonical.size, 96);
+  assert.deepEqual(aliases.map((tool) => [tool.type, tool.aliasOf]), [
+    ["fibonacci-trend-extension", "fibonacci-extension"],
+    ["zoom-in", "rectangle"],
+    ["position-forecast", "forecast-projection"],
+  ]);
+});
+
+test("drawing settings previews stay out of history and persistence until committed", () => {
+  const engine = new DrawingEngine();
+  const line = engine.create("trend-line", { points: [{ time: 10, price: 20 }, { time: 80, price: 70 }], style: { color: "#4c9ffe" } });
+  const original = line.getSnapshot();
+  engine.preview(line.id, { name: "Preview only", points: [{ time: 12, price: 22 }, { time: 82, price: 72 }], style: { color: "#ef5350", lineWidth: 4 } });
+  assert.equal(engine.get(line.id).name, "Preview only");
+  assert.equal(engine.getCommittedAll()[0]?.name, original.name);
+  assert.equal(engine.serialize().drawings[0]?.style.color, "#4c9ffe");
+  engine.clearPreview(line.id);
+  assert.deepEqual(engine.get(line.id), original);
+
+  engine.preview(line.id, { name: "Committed", style: { color: "#22c55e" } });
+  assert.equal(engine.commitPreview(line.id), true);
+  assert.equal(engine.get(line.id).name, "Committed");
+  assert.equal(engine.undo(), true);
+  assert.equal(engine.get(line.id).name, original.name);
+});
+
+test("drawing workspace retains drawing magnet snap modes", () => {
+  const engine = new DrawingEngine();
+  for (const mode of ["none", "weak", "strong", "indicator", "visible-ohlc"] as const) {
+    engine.setSnapMode(mode);
+    assert.equal(engine.getWorkspaceState().snapMode, mode);
+  }
+  engine.setKeepDrawing(true);
+  const workspace = engine.getWorkspaceState();
+  const restored = new DrawingEngine();
+  restored.restoreWorkspaceState(workspace);
+  assert.equal(restored.getWorkspaceState().keepDrawing, true);
+  assert.equal(restored.getWorkspaceState().snapMode, "visible-ohlc");
+});

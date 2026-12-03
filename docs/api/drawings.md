@@ -47,6 +47,10 @@ chart.restoreDrawings(document);
   "eraser")` changes the chart interaction mode. These are cursor modes, not
   serialized drawing objects; eraser respects locked drawings.
 - `setDrawingStyle(id, style)` merges a validated style patch into the object.
+- `previewDrawing(id, patch)` applies a validated, non-history draft used by
+  settings editors; `clearDrawingPreview(id)` discards it and
+  `commitDrawingPreview(id)` commits it as one undoable transaction. Uncommitted
+  previews are excluded from workspace serialization.
 - `setDrawingZIndex(id, zIndex)` updates render and hit-test order. Locked
   drawings ignore the change.
 - `getDrawingTools()` exposes the typed tool catalog and settings schema;
@@ -62,7 +66,8 @@ chart.restoreDrawings(document);
   `getDrawingWorkspaceState`, and `restoreDrawingWorkspaceState` persist tool
   palette preferences independently of the version-1 drawing document.
 - `registerDrawingTool(definition)` and `unregisterDrawingTool(type)` manage
-  custom tools.
+  custom tools and emit `drawingToolCatalogChange`, so palettes can refresh
+  without maintaining a second catalog.
 - `undoDrawing()` and `redoDrawing()` return whether a state changed.
 - `serializeDrawings()` and `restoreDrawings(document)` implement versioned
   persistence.
@@ -155,10 +160,13 @@ and `remove`. Pointer selection near an
 anchor moves that anchor (resize/edit); selection on the geometry moves the
 whole object. Snapshots are copied at the API boundary.
 
-Interactive `Chart.startDrawing` accepts `snap: "none" | "visible-ohlc"`.
-The latter maps each pointer anchor to the nearest visible candle timestamp
-and nearest raw open/high/low/close value. Snapping is opt-in, uses raw data
-coordinates, and does not modify stored candles or indicator values.
+Interactive `Chart.startDrawing` accepts `snap: "none" | "weak" | "strong" |
+"visible-ohlc" | "indicator"`. `strong` (and the legacy `visible-ohlc` name)
+maps each pointer anchor to the nearest visible candle timestamp and nearest
+raw open/high/low/close value. `weak` applies that mapping only near the
+nearest candle and OHLC range; `indicator` is reserved for an indicator-aware
+anchor provider. Snapping is opt-in, uses raw data coordinates, and does not
+modify stored candles or indicator values.
 
 ## Custom tools
 

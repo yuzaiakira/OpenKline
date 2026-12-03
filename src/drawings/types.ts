@@ -137,6 +137,7 @@ export interface DrawingTextStyle {
   readonly fontFamily?: string;
   readonly fontSize?: number;
   readonly fontWeight?: number | "normal" | "bold";
+  readonly bold?: boolean;
   readonly italic?: boolean;
   readonly underline?: boolean;
   readonly horizontalAlign?: "left" | "center" | "right";
@@ -206,7 +207,7 @@ export interface DrawingAnchorHandle {
 export interface DrawingPropertyDefinition {
   readonly id: string;
   readonly label: string;
-  readonly type: "number" | "boolean" | "string" | "color" | "select" | "levels" | "coordinates";
+  readonly type: "number" | "boolean" | "string" | "color" | "select" | "levels" | "level-styles" | "coordinates";
   readonly tab: "inputs" | "style" | "text" | "coordinates" | "visibility" | "alert";
   readonly min?: number;
   readonly max?: number;
@@ -258,8 +259,20 @@ export interface DrawingStartOptions {
   readonly alert?: DrawingAlert;
 }
 
-export type DrawingSnapMode = "none" | "visible-ohlc";
+
+export type DrawingSnapMode = "none" | "weak" | "strong" | "visible-ohlc" | "indicator";
 export type DrawingCursorMode = "cursor" | "crosshair" | "demonstration" | "magic" | "eraser";
+
+export interface DrawingPreviewPatch {
+  readonly name?: string;
+  readonly points?: readonly DrawingPoint[];
+  readonly style?: DrawingStyle;
+  readonly inputs?: Readonly<Record<string, DrawingInputValue>>;
+  readonly text?: string;
+  readonly visibility?: DrawingVisibility;
+  readonly alert?: DrawingAlert | null;
+  readonly templateId?: string | null;
+}
 
 export interface DrawingSnapshot {
   readonly id: string;
@@ -312,6 +325,10 @@ export interface DrawingRenderItem {
 
 export interface DrawingToolDefinition {
   readonly type: string;
+  /** Stable identity used to deduplicate compatibility aliases in catalogs. */
+  readonly canonicalType?: string;
+  /** The canonical tool type when this entry is a compatibility alias. */
+  readonly aliasOf?: string;
   readonly name?: string;
   readonly category?: DrawingCategory;
   readonly icon?: string;

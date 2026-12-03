@@ -9,8 +9,10 @@ import {
   type DrawingHit,
   type DrawingOptions,
   type DrawingPoint,
+  type DrawingPreviewPatch,
   type DrawingRenderItem,
   type DrawingSnapshot,
+  type DrawingSnapMode,
   type DrawingStyle,
   type DrawingTemplate,
   type DrawingGroup,
@@ -28,12 +30,13 @@ interface DrawingEngineHistoryState {
   readonly favorites: string[];
   readonly recentTools: string[];
   readonly keepDrawing: boolean;
-  readonly snapMode: "none" | "visible-ohlc";
+  readonly snapMode: DrawingSnapMode;
 }
 
 export class DrawingEngine {
   private readonly tools = new Map<string, DrawingToolDefinition>();
   private readonly drawings = new Map<string, DrawingSnapshot>();
+  private readonly previews = new Map<string, DrawingSnapshot>();
   private readonly undoStack: DrawingEngineHistoryState[] = [];
   private readonly redoStack: DrawingEngineHistoryState[] = [];
   private readonly groups = new Map<string, DrawingGroup>();
@@ -42,7 +45,7 @@ export class DrawingEngine {
   private favorites: string[] = [];
   private recentTools: string[] = [];
   private keepDrawing = false;
-  private snapMode: "none" | "visible-ohlc" = "none";
+  private snapMode: DrawingSnapMode = "none";
   private nextId = 1;
   private nextGroupId = 1;
   private disposed = false;
@@ -140,19 +143,92 @@ export class DrawingEngine {
   public remove(id: string): void {
     this.assertAlive();
     if (!this.drawings.has(id)) throw new Error(`Unknown drawing: ${id}`);
-    this.mutate(() => this.drawings.delete(id));
+    this.mutate(() => { this.previews.delete(id); this.drawings.delete(id); });
   }
 
   public get(id: string): DrawingSnapshot {
     this.assertAlive();
-    const snapshot = this.drawings.get(id);
-    if (snapshot === undefined) throw new Error(`Unknown drawing: ${id}`);
-    return cloneSnapshot(snapshot);
+    return cloneSnapshot(this.effective(id));
   }
 
   public getAll(): DrawingSnapshot[] {
     this.assertAlive();
-    return [...this.drawings.values()].sort((left, right) => left.zIndex - right.zIndex).map(cloneSnapshot);
+    return [...this.drawings.keys()]
+      .map((id) => this.effective(id))
+      .sort((left, right) => left.zIndex - right.zIndex)
+      .map(cloneSnapshot);
+  }
+
+  /** Return committed drawings only; settings previews must not be persisted. */
+  public getCommittedAll(): DrawingSnapshot[] {
+    this.assertAlive();
+    return [...this.drawings.values()]
+      .sort((left, right) => left.zIndex - right.zIndex)
+      .map(cloneSnapshot);
+  }
+
+  /** Apply a validated, non-history preview used by settings editors. */
+  public preview(id: string, patch: DrawingPreviewPatch): void {
+    this.assertAlive();
+    const current = this.effective(id);
+    let next: DrawingSnapshot = {
+      ...current,
+      ...(patch.name === undefined ? {} : { name: patch.name }),
+      ...(patch.points === undefined ? {} : { points: patch.points.map((point) => ({ ...point })) }),
+      ...(patch.style === undefined ? {} : {
+        style: {
+          ...current.style,
+          ...patch.style,
+          ...(patch.style.textStyle === undefined ? {} : { textStyle: { ...current.style.textStyle, ...patch.style.textStyle } }),
+        },
+      }),
+      ...(patch.inputs === undefined ? {} : { inputs: cloneInputs(patch.inputs) }),
+      ...(patch.text === undefined ? {} : { text: patch.text }),
+      ...(patch.visibility === undefined ? {} : { visibility: { ...patch.visibility } }),
+    };
+    if (Object.prototype.hasOwnProperty.call(patch, "alert")) {
+      if (patch.alert === null || patch.alert === undefined) {
+        const { alert: _alert, ...withoutAlert } = next;
+        next = withoutAlert;
+      } else {
+        next = { ...next, alert: { ...patch.alert } };
+      }
+    }
+    if (Object.prototype.hasOwnProperty.call(patch, "templateId")) {
+      if (patch.templateId === null || patch.templateId === undefined) {
+        const { templateId: _templateId, ...withoutTemplate } = next;
+        next = withoutTemplate;
+      } else {
+        const template = this.requireTemplate(patch.templateId);
+        if (template.toolType !== next.type) throw new DrawingValidationError("Drawing template tool type does not match drawing tool");
+        next = { ...next, templateId: patch.templateId };
+      }
+    }
+    if (next.name !== undefined && (next.name.trim().length === 0 || next.name.trim().length > 120)) throw new DrawingValidationError("Drawing name must contain 1–120 characters");
+    validateStyle(next.style);
+    if (next.visibility !== undefined) validateVisibility(next.visibility);
+    if (next.alert !== undefined) validateAlert(next.alert);
+    this.requireTool(next.type).validate(next);
+    this.previews.set(id, next);
+  }
+
+  public clearPreview(id: string): void {
+    this.assertAlive();
+    this.previews.delete(id);
+  }
+
+  /** Commit a settings preview as one undoable drawing transaction. */
+  public commitPreview(id: string): boolean {
+    this.assertAlive();
+    const preview = this.previews.get(id);
+    if (preview === undefined) return false;
+    const current = this.require(id);
+    this.previews.delete(id);
+    if (JSON.stringify(current) === JSON.stringify(preview)) return false;
+    this.recordHistory();
+    this.drawings.set(id, cloneSnapshot(preview));
+    this.redoStack.length = 0;
+    return true;
   }
 
   public setName(id: string, name: string): void {
@@ -326,7 +402,7 @@ export class DrawingEngine {
   }
 
   public setKeepDrawing(value: boolean): void { this.assertAlive(); this.mutateWorkspace(() => { this.keepDrawing = value; }); }
-  public setSnapMode(value: "none" | "visible-ohlc"): void { this.assertAlive(); this.mutateWorkspace(() => { this.snapMode = value; }); }
+  public setSnapMode(value: DrawingSnapMode): void { this.assertAlive(); this.mutateWorkspace(() => { this.snapMode = value; }); }
   public getWorkspaceState(): DrawingWorkspaceState {
     this.assertAlive();
     return { version: 1, groups: this.getGroups(), templates: this.getTemplates(), defaults: Object.fromEntries(this.defaults), favorites: [...this.favorites], recentTools: [...this.recentTools], keepDrawing: this.keepDrawing, snapMode: this.snapMode };
@@ -433,7 +509,7 @@ export class DrawingEngine {
 
   public serialize(): DrawingDocument {
     this.assertAlive();
-    return { version: 1, drawings: this.getAll() };
+    return { version: 1, drawings: this.getCommittedAll() };
   }
 
   public validate(document: unknown): void {
@@ -456,6 +532,7 @@ export class DrawingEngine {
       next.set(drawing.id, cloneSnapshot(drawing));
     }
     this.recordHistory();
+    this.previews.clear();
     this.drawings.clear();
     for (const [id, drawing] of next) this.drawings.set(id, drawing);
     this.redoStack.length = 0;
@@ -468,6 +545,7 @@ export class DrawingEngine {
     if (this.disposed) return;
     this.disposed = true;
     this.drawings.clear();
+    this.previews.clear();
     this.undoStack.length = 0;
     this.redoStack.length = 0;
   }
@@ -519,7 +597,7 @@ export class DrawingEngine {
 
   private captureHistoryState(): DrawingEngineHistoryState {
     return {
-      drawings: this.getAll(),
+      drawings: [...this.drawings.values()].sort((left, right) => left.zIndex - right.zIndex).map(cloneSnapshot),
       groups: this.getGroups(),
       templates: this.getTemplates(),
       defaults: Object.fromEntries(this.defaults),
@@ -531,6 +609,7 @@ export class DrawingEngine {
   }
 
   private restoreHistoryState(state: DrawingEngineHistoryState): void {
+    this.previews.clear();
     this.drawings.clear();
     for (const drawing of state.drawings) this.drawings.set(drawing.id, cloneSnapshot(drawing));
     this.groups.clear();
@@ -549,6 +628,12 @@ export class DrawingEngine {
     const drawing = this.drawings.get(id);
     if (drawing === undefined) throw new Error(`Unknown drawing: ${id}`);
     return drawing;
+  }
+
+  private effective(id: string): DrawingSnapshot {
+    const preview = this.previews.get(id);
+    if (preview !== undefined) return preview;
+    return this.require(id);
   }
 
   private requireTool(type: string): DrawingToolDefinition {
@@ -672,7 +757,7 @@ function isWorkspaceState(value: unknown): value is DrawingWorkspaceState {
     && Array.isArray(candidate.favorites) && candidate.favorites.every((item) => typeof item === "string")
     && Array.isArray(candidate.recentTools) && candidate.recentTools.every((item) => typeof item === "string")
     && typeof candidate.keepDrawing === "boolean"
-    && (candidate.snapMode === "none" || candidate.snapMode === "visible-ohlc");
+    && (candidate.snapMode === "none" || candidate.snapMode === "weak" || candidate.snapMode === "strong" || candidate.snapMode === "visible-ohlc" || candidate.snapMode === "indicator");
 }
 
 function isDocument(value: unknown): value is DrawingDocument {

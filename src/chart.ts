@@ -41,6 +41,8 @@ import type {
   DrawingInputValue,
   DrawingOptions,
   DrawingPoint,
+  DrawingPreviewPatch,
+  DrawingRenderItem,
   DrawingSnapshot,
   DrawingSnapMode,
   DrawingStartOptions,
@@ -452,6 +454,8 @@ export class Chart {
   private drawingCursorMode: DrawingCursorMode = "cursor";
   private drawingVisibilityIntervalMs: number | null = null;
   private pendingDrawing: { type: string; options: DrawingStartOptions; points: DrawingPoint[] } | null = null;
+  private pendingDrawingPointerId: number | null = null;
+  private pendingDrawingFreehand = false;
   private pendingAnchoredVwapId: string | null = null;
   private suppressNextPointerDown = false;
   private activeDrawing: { id: string; pointIndex: number | null; time: number; price: number } | null = null;
@@ -1295,6 +1299,8 @@ export class Chart {
     this.selectedDrawingId = null;
     this.selectedDrawingIds.clear();
     this.pendingDrawing = null;
+    this.pendingDrawingPointerId = null;
+    this.pendingDrawingFreehand = false;
     this.activeDrawing = null;
     this.crosshair = null;
     this.theme = { ...parsed.chart.theme };
@@ -1937,11 +1943,14 @@ export class Chart {
   public registerDrawingTool(tool: DrawingToolDefinition): void {
     this.assertAlive();
     this.drawingEngine.registerTool(tool);
+    this.emit("drawingToolCatalogChange", { action: "register", type: tool.type });
   }
 
   public unregisterDrawingTool(type: string): boolean {
     this.assertAlive();
-    return this.drawingEngine.unregisterTool(type);
+    const removed = this.drawingEngine.unregisterTool(type);
+    if (removed) this.emit("drawingToolCatalogChange", { action: "unregister", type });
+    return removed;
   }
 
   public addDrawing(type: string, options: DrawingOptions): DrawingApi {
@@ -1972,6 +1981,31 @@ export class Chart {
     this.drawingEngine.setStyle(id, style);
     this.emit("drawingSelection", { id: this.selectedDrawingId });
     this.render();
+  }
+
+  /** Apply a validated, non-history drawing preview for settings UIs. */
+  public previewDrawing(id: string, patch: DrawingPreviewPatch): void {
+    this.assertAlive();
+    this.assertReplayStructureMutationAllowed();
+    this.drawingEngine.preview(id, patch);
+    this.render();
+  }
+
+  /** Discard a non-history drawing preview. */
+  public clearDrawingPreview(id: string): void {
+    this.assertAlive();
+    this.drawingEngine.clearPreview(id);
+    this.render();
+  }
+
+  /** Commit a preview as one undoable drawing transaction. */
+  public commitDrawingPreview(id: string): boolean {
+    this.assertAlive();
+    this.assertReplayStructureMutationAllowed();
+    const changed = this.drawingEngine.commitPreview(id);
+    if (changed) this.emit("drawingSelection", { id: this.selectedDrawingId });
+    this.render();
+    return changed;
   }
 
   public setDrawingPoints(id: string, points: readonly DrawingPoint[]): void {
@@ -2010,6 +2044,15 @@ export class Chart {
     return this.drawingEngine.getAll().filter((drawing) => this.isDrawingReplayVisible(drawing));
   }
 
+  /** Return the currently renderable drawing geometry for diagnostics and integrations. */
+  public getDrawingRenderItems(): DrawingRenderItem[] {
+    this.assertAlive();
+    const drawingContext = this.getDrawingContext();
+    return drawingContext === null
+      ? []
+      : this.drawingEngine.getRenderItems(drawingContext.converter, drawingContext.bounds, (drawing) => this.isDrawingVisibleInChart(drawing));
+  }
+
   public selectDrawing(id: string | null): void {
     this.assertAlive();
     if (id !== null && !this.isDrawingReplayVisible(this.drawingEngine.get(id))) {
@@ -2025,6 +2068,13 @@ export class Chart {
   public getSelectedDrawingId(): string | null {
     this.assertAlive();
     return this.selectedDrawingId;
+  }
+
+  /** Return the pending interactive drawing tool, if any. */
+  public getActiveDrawingTool(): string | null {
+    this.assertAlive();
+    if (this.pendingDrawing !== null) return this.pendingDrawing.type;
+    return this.pendingAnchoredVwapId === null ? null : "anchored-vwap";
   }
 
   /** Return the complete built-in and registered drawing catalog for tool palettes. */
@@ -2345,8 +2395,13 @@ export class Chart {
     this.assertAlive();
     this.assertReplayStructureMutationAllowed();
     const tool = this.drawingEngine.getTool(type);
-    if (options.snap !== undefined && options.snap !== "none" && options.snap !== "visible-ohlc") throw new Error(`Unsupported drawing snap mode: ${options.snap}`);
+    if (options.snap !== undefined && !["none", "weak", "strong", "visible-ohlc", "indicator"].includes(options.snap)) throw new Error(`Unsupported drawing snap mode: ${options.snap}`);
     this.cancelDrawing();
+    // Starting a drawing is an explicit mode transition. It must leave
+    // crosshair/eraser/pointer utility modes behind so the next pointer event
+    // is arbitrated by the drawing state machine.
+    this.drawingCursorMode = "cursor";
+    this.canvas.style.cursor = cursorForDrawingMode("cursor");
     this.drawingEngine.setToolUsage(type);
     if (options.snap === undefined) options = { ...options, snap: this.drawingEngine.getWorkspaceState().snapMode };
     this.pendingDrawing = { type, options: { ...options }, points: [] };
@@ -2362,6 +2417,8 @@ export class Chart {
     const pending = this.pendingDrawing;
     if (pending === null) return;
     this.pendingDrawing = null;
+    this.pendingDrawingPointerId = null;
+    this.pendingDrawingFreehand = false;
     this.emit("toolActivation", { type: pending.type, active: false });
     this.render();
   }
@@ -3328,6 +3385,7 @@ export class Chart {
     this.canvas.removeEventListener("touchcancel", this.handleTouchEnd);
     this.canvas.removeEventListener("wheel", this.handleWheel);
     this.canvas.removeEventListener("dblclick", this.handleDoubleClick);
+    this.canvas.removeEventListener("contextmenu", this.handleContextMenu);
     this.canvas.removeEventListener("keydown", this.handleKeyDown);
     this.touchPointers.clear();
     this.pinchGesture = null;
@@ -3355,7 +3413,7 @@ export class Chart {
   }
 
   private snapDrawingPoint(point: DrawingPoint, mode: DrawingSnapMode | undefined): DrawingPoint {
-    if (mode !== "visible-ohlc") return point;
+    if (mode === undefined || mode === "none" || mode === "indicator") return point;
     const candles = this.model.getVisibleData().candles;
     const nearest = candles.reduce<{ candle: Candle | undefined; distance: number }>((best, candle) => {
       const distance = Math.abs(candle.time - point.time);
@@ -3363,6 +3421,14 @@ export class Chart {
     }, { candle: undefined, distance: Number.POSITIVE_INFINITY }).candle;
     if (nearest === undefined) return point;
     const price = [nearest.open, nearest.high, nearest.low, nearest.close].reduce((best, candidate) => Math.abs(candidate - point.price) < Math.abs(best - point.price) ? candidate : best, nearest.close);
+    if (mode === "weak") {
+      const nearestTimeDistance = Math.abs(nearest.time - point.time);
+      let interval = Number.POSITIVE_INFINITY;
+      for (let index = 1; index < candles.length; index += 1) interval = Math.min(interval, Math.abs(candles[index]!.time - candles[index - 1]!.time));
+      interval = Math.max(1, interval);
+      const priceRange = candles.reduce((sum, candle) => sum + Math.abs(candle.high - candle.low), 0) / Math.max(1, candles.length);
+      if (nearestTimeDistance > interval * 0.75 || Math.abs(price - point.price) > Math.max(priceRange * 0.5, Number.EPSILON)) return point;
+    }
     return { time: nearest.time, price };
   }
 
@@ -3583,12 +3649,26 @@ export class Chart {
       return;
     }
     if (event.button !== 0) return;
+    if (this.handlePendingAnchoredVwapAnchor(position)) return;
+    if (this.pendingDrawing !== null) {
+      const tool = this.drawingEngine.getTool(this.pendingDrawing.type);
+      if (tool.anchorCreation === "freehand") {
+        if (this.handlePendingDrawingPoint(position)) {
+          this.pendingDrawingPointerId = event.pointerId;
+          this.pendingDrawingFreehand = true;
+          this.canvas.setPointerCapture(event.pointerId);
+          event.preventDefault();
+          return;
+        }
+      } else if (this.handlePendingDrawingPoint(position)) return;
+    }
+    // Cursor mode is evaluated only after pending drawing arbitration. A tool
+    // started through the public API must be able to receive anchors even if a
+    // consumer had selected crosshair immediately before it.
     if (this.drawingCursorMode === "crosshair") {
       this.render();
       return;
     }
-    if (this.handlePendingAnchoredVwapAnchor(position)) return;
-    if (this.handlePendingDrawingPoint(position)) return;
 
     const drawingContext = this.getDrawingContext();
 
@@ -3765,6 +3845,29 @@ export class Chart {
       }
     }
     this.updateViewportCursor(position);
+    if (this.pendingDrawingFreehand && this.pendingDrawingPointerId === event.pointerId && this.pendingDrawing !== null) {
+      const drawingContext = this.getDrawingContext();
+      if (drawingContext !== null && isInsideBounds(position.x, position.y, drawingContext.bounds)) {
+        const point = this.snapDrawingPoint({
+          time: Math.max(0, Math.round(drawingContext.converter.timeForX(position.x))),
+          price: drawingContext.converter.priceForY(position.y),
+        }, this.pendingDrawing.options.snap);
+        const previous = this.pendingDrawing.points.at(-1);
+        if (previous === undefined || Math.hypot(
+          position.x - drawingContext.converter.xForTime(previous.time),
+          position.y - drawingContext.converter.yForPrice(previous.price),
+        ) >= 2) {
+          this.pendingDrawing.points.push(point);
+          if (this.pendingDrawing.points.length >= this.drawingEngine.getTool(this.pendingDrawing.type).maxPoints) {
+            this.completePendingDrawing();
+            this.pendingDrawingPointerId = null;
+            this.pendingDrawingFreehand = false;
+          }
+        }
+      }
+      this.render();
+      return;
+    }
     if (this.activeDrawing !== null) {
       const drawingContext = this.getDrawingContext();
       if (drawingContext !== null) {
@@ -3801,9 +3904,20 @@ export class Chart {
       this.touchPointers.delete(event.pointerId);
       if (this.touchPointers.size < 2) this.pinchGesture = null;
     }
+    if (event.type === "pointercancel") {
+      this.cancelDrawing();
+      this.pendingDrawingPointerId = null;
+      this.pendingDrawingFreehand = false;
+      this.pointerGesture = null;
+      this.activeDrawing = null;
+    } else if (this.pendingDrawingFreehand && this.pendingDrawingPointerId === event.pointerId) {
+      if (this.pendingDrawing !== null && this.pendingDrawing.points.length >= this.drawingEngine.getTool(this.pendingDrawing.type).minPoints) this.completePendingDrawing();
+      this.pendingDrawingPointerId = null;
+      this.pendingDrawingFreehand = false;
+    }
     this.pointerGesture = null;
     this.activeDrawing = null;
-    this.canvas.style.cursor = "crosshair";
+    this.canvas.style.cursor = cursorForDrawingMode(this.drawingCursorMode);
     if (this.canvas.hasPointerCapture(event.pointerId)) {
       this.canvas.releasePointerCapture(event.pointerId);
     }
@@ -3861,6 +3975,19 @@ export class Chart {
     }
   };
 
+  private readonly handleContextMenu = (event: MouseEvent): void => {
+    const position = this.clientPosition(event.clientX, event.clientY);
+    const drawingContext = this.getDrawingContext();
+    if (drawingContext === null || !isInsideBounds(position.x, position.y, drawingContext.bounds)) return;
+    const hit = this.drawingEngine.hitTest(position.x, position.y, drawingContext.converter, drawingContext.bounds, 8, (drawing) => this.isDrawingVisibleInChart(drawing));
+    if (hit === null) return;
+    this.selectedDrawingIds.clear();
+    this.selectedDrawingIds.add(hit.id);
+    this.selectedDrawingId = hit.id;
+    this.emit("drawingSelection", { id: hit.id });
+    this.render();
+  };
+
   private readonly handleKeyDown = (event: KeyboardEvent): void => {
     if (event.key === "Escape") {
       if (this.pendingDrawing !== null) {
@@ -3900,6 +4027,7 @@ export class Chart {
     this.canvas.addEventListener("touchcancel", this.handleTouchEnd);
     this.canvas.addEventListener("wheel", this.handleWheel, { passive: false });
     this.canvas.addEventListener("dblclick", this.handleDoubleClick);
+    this.canvas.addEventListener("contextmenu", this.handleContextMenu);
     this.canvas.addEventListener("keydown", this.handleKeyDown);
   }
 
@@ -5843,7 +5971,7 @@ export class Chart {
   private getReplayVisibleDrawingDocument(): DrawingDocument {
     return {
       version: 1,
-      drawings: this.drawingEngine.getAll().filter((drawing) => this.isDrawingReplayVisible(drawing)),
+      drawings: this.drawingEngine.getCommittedAll().filter((drawing) => this.isDrawingReplayVisible(drawing)),
     };
   }
 

@@ -797,7 +797,7 @@ function parseDrawings(value: unknown): DrawingDocument {
 function parseDrawingWorkspaceState(value: unknown): DrawingWorkspaceState {
   if (!isPlainObject(value) || value.version !== 1 || !Array.isArray(value.groups) || !Array.isArray(value.templates)
     || !isPlainObject(value.defaults) || !Array.isArray(value.favorites) || !Array.isArray(value.recentTools)
-    || typeof value.keepDrawing !== "boolean" || (value.snapMode !== "none" && value.snapMode !== "visible-ohlc")) {
+    || typeof value.keepDrawing !== "boolean" || !["none", "weak", "strong", "visible-ohlc", "indicator"].includes(String(value.snapMode))) {
     throw new WorkspaceValidationError("Invalid workspace drawing state");
   }
   const groups: DrawingGroup[] = value.groups.map((group) => {

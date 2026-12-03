@@ -254,6 +254,7 @@ export interface ChartEvents {
   priceScaleChange: { options: PriceScaleConfiguration; state: PriceScaleState };
   indicatorChange: { action: "add" | "remove" | "update"; id: string; indicatorId: string };
   drawingSelection: { id: string | null };
+  drawingToolCatalogChange: { action: "register" | "unregister"; type: string };
   toolActivation: { type: string; active: boolean };
   themeChange: { theme: ChartTheme };
   crosshairMove: CrosshairMoveEvent;

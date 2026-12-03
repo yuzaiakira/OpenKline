@@ -1159,6 +1159,7 @@ export type {
   DrawingLineStyle,
   DrawingOptions,
   DrawingPoint,
+  DrawingPreviewPatch,
   DrawingSnapshot,
   DrawingSnapMode,
   DrawingCursorMode,

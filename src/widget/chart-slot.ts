@@ -1,5 +1,6 @@
 import { createChart, type Chart } from "../chart.js";
 import type { OpenKlinePlugin, PluginHandle } from "../extensions/types.js";
+import type { DrawingSnapMode } from "../drawings/types.js";
 import type {
   ChartIndicatorApi,
   ChartEventName,
@@ -308,7 +309,7 @@ export class ChartSlot {
     return api.id;
   }
 
-  public startDrawing(type: string, options: { readonly snap?: "none" | "visible-ohlc" } = {}): void {
+  public startDrawing(type: string, options: { readonly snap?: DrawingSnapMode } = {}): void {
     this.chart.startDrawing(type, options);
     this.activeDrawingType = type;
     this.onStateChange();

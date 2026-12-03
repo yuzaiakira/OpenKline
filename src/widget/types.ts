@@ -1,4 +1,5 @@
 import type { Chart } from "../chart.js";
+import type { DrawingSnapMode } from "../drawings/types.js";
 import type { OpenKlinePlugin, PluginHandle } from "../extensions/types.js";
 import type { WorkspaceDocument, WorkspaceRestoreResult } from "../workspace.js";
 import type { ChartEventName, ChartOptions, Candle, Datafeed, GetBarsQuery, IndicatorAddOptions } from "../types.js";
@@ -258,7 +259,7 @@ export interface InternalWidget {
   setTheme(theme: "light" | "dark"): void;
   setDirection(direction: "ltr" | "rtl"): void;
   addIndicator(indicatorId: string, options?: IndicatorAddOptions): string;
-  startDrawing(type: string, options?: { readonly snap?: "none" | "visible-ohlc" }): void;
+  startDrawing(type: string, options?: { readonly snap?: DrawingSnapMode }): void;
   cancelDrawing(): void;
   saveWorkspace(key?: string): Promise<void>;
   loadWorkspace(key?: string): Promise<WorkspaceRestoreResult>;
