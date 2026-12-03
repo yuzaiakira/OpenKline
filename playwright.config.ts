@@ -37,7 +37,10 @@ export default defineConfig({
   webServer: {
     command: "node scripts/serve-example.mjs",
     url: "http://127.0.0.1:4173/examples/vanilla/index.html",
-    reuseExistingServer: true,
+    // Never silently attach browser evidence to an older server process. The
+    // server performs its own build-manifest check and reports EADDRINUSE
+    // clearly when a user-owned process is still holding the port.
+    reuseExistingServer: false,
     timeout: 10_000,
   },
 });
