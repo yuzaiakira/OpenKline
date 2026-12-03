@@ -906,7 +906,7 @@
       "name": "Chart",
       "kind": "runtime",
       "module": "./chart.js",
-      "signatureHash": "fd1e43098f452c8dc198312e69cde028fba091c28b7e4fecc668178e3f7e9a8e"
+      "signatureHash": "b33161b1032baabc0e385557638eca0d4e458bbd758a209758f5e64052ebac55"
     },
     {
       "package": "openkline",
@@ -941,7 +941,7 @@
       "name": "ChartEvents",
       "kind": "type",
       "module": "./types.js",
-      "signatureHash": "b3fd0c4bc6a3f1687973f382ca5c5187aecd5b8abd459d782217febc8abd1787"
+      "signatureHash": "4e52b00020a59d4c9a629ad6a050e089ef201d960bcef8cd728e88bcb6cd70ef"
     },
     {
       "package": "openkline",
@@ -2055,6 +2055,13 @@
       "kind": "type",
       "module": "./drawings/index.js",
       "signatureHash": "0db6dc6db50594c0155ababb4d77da510ca75c2b69ecf6dd8d4cef34d09a1b21"
+    },
+    {
+      "package": "openkline",
+      "name": "DrawingPreviewPatch",
+      "kind": "type",
+      "module": "./drawings/index.js",
+      "signatureHash": "7f37427a813a18e0978c18c77949789d604cb0c0b4d7b16410f577722971f36e"
     },
     {
       "package": "openkline",
@@ -8510,7 +8517,7 @@
       "name": "Chart",
       "kind": "runtime",
       "module": "./chart.js",
-      "signatureHash": "fd1e43098f452c8dc198312e69cde028fba091c28b7e4fecc668178e3f7e9a8e"
+      "signatureHash": "b33161b1032baabc0e385557638eca0d4e458bbd758a209758f5e64052ebac55"
     },
     {
       "package": "openkline",
@@ -11501,7 +11508,7 @@
       "name": "ChartEvents",
       "kind": "type",
       "module": "./types.js",
-      "signatureHash": "b3fd0c4bc6a3f1687973f382ca5c5187aecd5b8abd459d782217febc8abd1787"
+      "signatureHash": "4e52b00020a59d4c9a629ad6a050e089ef201d960bcef8cd728e88bcb6cd70ef"
     },
     {
       "package": "openkline",
@@ -12202,6 +12209,13 @@
       "kind": "type",
       "module": "./drawings/index.js",
       "signatureHash": "0db6dc6db50594c0155ababb4d77da510ca75c2b69ecf6dd8d4cef34d09a1b21"
+    },
+    {
+      "package": "openkline",
+      "name": "DrawingPreviewPatch",
+      "kind": "type",
+      "module": "./drawings/index.js",
+      "signatureHash": "7f37427a813a18e0978c18c77949789d604cb0c0b4d7b16410f577722971f36e"
     },
     {
       "package": "openkline",
@@ -16255,5 +16269,5 @@
     "Signature hashes are compared for actual exported declarations; formatting-only source changes are not a compatibility failure.",
     "Additive exports are reported separately from removals and signature changes."
   ],
-  "generatedFrom": "6d3b35b01657f728dbc73c72872c8c463e3c3dd9"
+  "generatedFrom": "ed66ddc7391d5b88254c007b88ee4446efbb14a4"
 }
