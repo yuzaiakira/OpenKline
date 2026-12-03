@@ -108,6 +108,13 @@ This audit is generated from the registered OpenKline catalog (99 tools). “Tes
 ## Scope notes
 
 - The UI catalog is driven from Chart.getDrawingTools(), so registered custom tools are discoverable without maintaining a second hard-coded list.
+- The current registry contains 99 identifiers, 96 canonical tools, and 96 UI menu entries. `fibonacci-trend-extension`, `zoom-in`, and `position-forecast` are explicit compatibility aliases; the UI keeps the canonical tools selectable without duplicate menu entries.
 - All anchors are persisted in time/price space and use the shared chart converter for rendering and hit testing.
+- Interactive freehand tools (`brush`, `freehand`, and `highlighter`) use pointer capture and complete on pointer-up or their maximum point count; fixed-point tools complete at their registered point bounds.
 - Anchored VWAP rows are populated from the chart's OHLCV candles when created through Chart.addDrawing() or interactive drawing; callers can provide inputs.rows for an explicit analytical dataset.
-- Visibility, groups, templates, favorites, recent tools, keep-drawing, and OHLC magnet state are persisted in the versioned workspace drawingState while legacy DrawingDocument version 1 remains readable.
+- Visibility, groups, templates, favorites, recent tools, keep-drawing, and `none`/`weak`/`strong`/`indicator` magnet state are persisted in the versioned workspace drawingState while legacy `visible-ohlc` and DrawingDocument version 1 remain readable.
+- Settings dialogs edit a draft through non-history Core previews; Apply commits one undoable transaction, Cancel discards the preview, and workspace serialization excludes uncommitted previews.
+
+## Reference baseline
+
+
