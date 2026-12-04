@@ -355,7 +355,7 @@ export class PriceScale {
   /** Generate stable, human-readable ticks for the active display mode. */
   public getTicks(precision = 2, maximumTickCount = 8): PriceAxisTick[] {
     const safePrecision = Math.max(0, Math.min(100, Math.floor(precision)));
-    const count = Math.max(2, Math.min(20, Math.floor(maximumTickCount)));
+    const count = Math.max(2, Math.min(40, Math.floor(maximumTickCount)));
     const values: number[] = [];
     if (this.activeTransform === "logarithmic") {
       const minimum = Math.max(Number.MIN_VALUE, this.priceForScaleValue(this.transformedPriceMin));

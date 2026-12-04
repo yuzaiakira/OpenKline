@@ -304,4 +304,6 @@ test("price-axis position is optional and keeps the legacy left-gutter default",
   assert.equal(normalizePriceScaleOptions({ axisTickCount: 20 }).axisTickCount, 20);
   assert.throws(() => normalizePriceScaleOptions({ axisTickCount: 1 }), /axisTickCount/);
   assert.throws(() => normalizePriceScaleOptions({ axisTickCount: 41 }), /axisTickCount/);
+  const dense = new PriceScale(257, 369, { start: 0, end: 677 }, { mode: "linear", marginTop: 0, marginBottom: 0 });
+  assert.ok(dense.getTicks(0, 24).some((tick) => tick.price === 265), "tick budget should preserve five-point price labels");
 });
