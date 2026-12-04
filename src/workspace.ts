@@ -965,6 +965,7 @@ function isPriceScaleConfiguration(value: unknown): value is PriceScaleConfigura
     || !isFiniteNumber(value.marginBottom) || value.marginBottom < 0 || value.marginBottom >= 1
     || typeof value.axisVisible !== "boolean"
     || (value.axisPosition !== undefined && value.axisPosition !== "left" && value.axisPosition !== "right")
+    || (value.axisTickCount !== undefined && (!Number.isInteger(value.axisTickCount) || value.axisTickCount < 2 || value.axisTickCount > 40))
     || (value.invert !== undefined && typeof value.invert !== "boolean")
     || (value.scalePriceChartOnly !== undefined && typeof value.scalePriceChartOnly !== "boolean")
     || (value.referencePrice !== undefined && (!isFiniteNumber(value.referencePrice) || value.referencePrice <= 0))) {

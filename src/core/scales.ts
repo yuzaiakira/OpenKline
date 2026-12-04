@@ -456,6 +456,9 @@ export function normalizePriceScaleOptions(options: PriceScaleOptions | PriceSca
   if (options.axisPosition !== undefined && options.axisPosition !== "left" && options.axisPosition !== "right") {
     throw new Error("PriceScale axisPosition must be left or right");
   }
+  if (options.axisTickCount !== undefined && (!Number.isInteger(options.axisTickCount) || options.axisTickCount < 2 || options.axisTickCount > 40)) {
+    throw new Error("PriceScale axisTickCount must be an integer between 2 and 40");
+  }
   return {
     mode,
     autoScale: options.autoScale ?? true,
@@ -464,6 +467,7 @@ export function normalizePriceScaleOptions(options: PriceScaleOptions | PriceSca
     marginBottom,
     axisVisible: options.axisVisible ?? true,
     ...(options.axisPosition === undefined ? {} : { axisPosition: options.axisPosition }),
+    ...(options.axisTickCount === undefined ? {} : { axisTickCount: options.axisTickCount }),
     ...(options.invert === undefined ? {} : { invert: options.invert }),
     ...(options.scalePriceChartOnly === undefined ? {} : { scalePriceChartOnly: options.scalePriceChartOnly }),
   };

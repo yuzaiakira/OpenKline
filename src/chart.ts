@@ -4761,6 +4761,7 @@ export class Chart {
       marginBottom: this.priceScale.marginBottom,
       axisVisible: this.priceScale.axisVisible,
       ...(this.priceScale.axisPosition === undefined ? {} : { axisPosition: this.priceScale.axisPosition }),
+      ...(this.priceScale.axisTickCount === undefined ? {} : { axisTickCount: this.priceScale.axisTickCount }),
       ...(this.priceScale.invert === undefined ? {} : { invert: this.priceScale.invert }),
       ...(this.priceScale.scalePriceChartOnly === undefined ? {} : { scalePriceChartOnly: this.priceScale.scalePriceChartOnly }),
       ...options,

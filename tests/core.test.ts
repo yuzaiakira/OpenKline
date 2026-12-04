@@ -301,4 +301,7 @@ test("price-axis position is optional and keeps the legacy left-gutter default",
   assert.equal(right[0]?.left, 12);
   assert.equal(right[0]?.right, 332);
   assert.equal(normalizePriceScaleOptions({ axisPosition: "right" }).axisPosition, "right");
+  assert.equal(normalizePriceScaleOptions({ axisTickCount: 20 }).axisTickCount, 20);
+  assert.throws(() => normalizePriceScaleOptions({ axisTickCount: 1 }), /axisTickCount/);
+  assert.throws(() => normalizePriceScaleOptions({ axisTickCount: 41 }), /axisTickCount/);
 });

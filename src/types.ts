@@ -143,6 +143,8 @@ export interface PriceScaleOptions {
   axisVisible?: boolean;
   /** Place the primary price axis in the left or right chart gutter. Defaults to left for compatibility. */
   axisPosition?: PriceScalePosition;
+  /** Preferred maximum number of numeric labels rendered on the primary price axis. */
+  axisTickCount?: number;
   /** Draw higher raw prices toward the bottom of the pane. */
   invert?: boolean;
   /** Autoscale from the primary candle/OHLC series only. */
@@ -157,6 +159,7 @@ export interface PriceScaleConfiguration {
   readonly marginBottom: number;
   readonly axisVisible: boolean;
   readonly axisPosition?: PriceScalePosition;
+  readonly axisTickCount?: number;
   readonly invert?: boolean;
   readonly scalePriceChartOnly?: boolean;
   /** Present only while autoscale is disabled. Values remain raw prices. */

@@ -211,7 +211,7 @@ export class CanvasRenderer {
     context.textAlign = axisOnRight ? "left" : "right";
     context.textBaseline = "middle";
     context.setLineDash([1, 4]);
-    for (const tick of scale.getTicks(options.pricePrecision, 8)) {
+    for (const tick of scale.getTicks(options.pricePrecision, options.priceScale.axisTickCount ?? 8)) {
       const y = scale.yForPrice(tick.price);
       if (!Number.isFinite(y) || y < pane.top - 1 || y > pane.bottom + 1) continue;
       context.beginPath();
