@@ -10,6 +10,8 @@ export interface Candle {
 
 export type CandleSeriesType = "candlestick" | "ohlc" | "hollow-candlestick" | "heikin-ashi";
 export type SeriesType = CandleSeriesType | "line" | "area" | "baseline" | "volume" | "histogram";
+/** Numeric format used for a series pane's axis labels. */
+export type AxisLabelFormat = "standard" | "compact";
 
 export interface LinePoint {
   time: number;
@@ -29,6 +31,8 @@ export type SeriesPoint = Candle | LinePoint | VolumePoint;
 
 export interface SeriesStyle {
   color?: string;
+  /** Render large numeric axis values with K/M/B suffixes instead of raw decimals. */
+  axisLabelFormat?: AxisLabelFormat;
   lineWidth?: number;
   fillColor?: string;
   fillOpacity?: number;

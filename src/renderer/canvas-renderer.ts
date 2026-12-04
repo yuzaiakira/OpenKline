@@ -2,7 +2,7 @@ import { PriceScale, TimeScale } from "../core/scales.js";
 import { isCandleSeriesType } from "../core/candle-series.js";
 import type { VisibleChartData, VisiblePaneData } from "../core/chart-model.js";
 import type { SeriesSnapshot } from "../core/series-store.js";
-import type { ChartDirection, ChartTheme, Candle, PriceScaleConfiguration, PriceScalePosition, SeriesPoint } from "../types.js";
+import type { AxisLabelFormat, ChartDirection, ChartTheme, Candle, PriceScaleConfiguration, PriceScalePosition, SeriesPoint } from "../types.js";
 import type { DrawingRenderItem, DrawingStyle } from "../drawings/types.js";
 import type { PluginOverlayRenderItem } from "../extensions/types.js";
 import { prepareCandleRenderPoints, type CandleRenderPoint } from "./candle-lod.js";
@@ -134,7 +134,8 @@ export class CanvasRenderer {
       const series = paneData?.series ?? [];
       const scale = createPanePriceScale(series, pane, pane.id === "main" ? options.priceScale : undefined);
       scales.set(pane.id, scale);
-      this.drawGrid(context, pane, scale, timeScale, theme, options);
+      const axisLabelFormat = series.find((item) => item.style.axisLabelFormat !== undefined)?.style.axisLabelFormat;
+      this.drawGrid(context, pane, scale, timeScale, theme, options, axisLabelFormat);
       context.save();
       context.beginPath();
       context.rect(pane.left, pane.top, pane.right - pane.left, pane.bottom - pane.top);
@@ -202,7 +203,7 @@ export class CanvasRenderer {
     this.drawTooltip(context, data, timeScale, crosshair, panes, scales, theme, options);
   }
 
-  private drawGrid(context: CanvasRenderingContext2D, pane: PaneBounds, scale: PriceScale, timeScale: TimeScale, theme: ChartTheme, options: RenderOptions): void {
+  private drawGrid(context: CanvasRenderingContext2D, pane: PaneBounds, scale: PriceScale, timeScale: TimeScale, theme: ChartTheme, options: RenderOptions, axisLabelFormat: AxisLabelFormat | undefined): void {
     context.strokeStyle = theme.grid;
     context.fillStyle = theme.text;
     context.lineWidth = 1;
@@ -220,7 +221,7 @@ export class CanvasRenderer {
       context.lineTo(pane.right, y + 0.5);
       context.stroke();
       if (pane.id !== "main" || options.priceScale.axisVisible) {
-        context.fillText(tick.label, axisOnRight ? pane.right + 8 : pane.left - 8, y);
+        context.fillText(axisLabelFormat === "compact" ? formatCompactAxisLabel(tick.price) : tick.label, axisOnRight ? pane.right + 8 : pane.left - 8, y);
       }
     }
     for (const tick of timeScale.getTicks({ locale: options.locale, timeZone: options.timeZone })) {
@@ -958,6 +959,16 @@ function getBodyWidth(xs: readonly number[]): number {
     if (!Number.isFinite(spacing)) spacing = 12;
   }
   return Math.max(1, Math.min(18, spacing * 0.7));
+}
+
+function formatCompactAxisLabel(value: number): string {
+  if (!Number.isFinite(value)) return "";
+  const sign = value < 0 ? "-" : "";
+  const absolute = Math.abs(value);
+  if (absolute >= 1_000_000_000) return `${sign}${(absolute / 1_000_000_000).toFixed(2)}B`;
+  if (absolute >= 1_000_000) return `${sign}${(absolute / 1_000_000).toFixed(2)}M`;
+  if (absolute >= 1_000) return `${sign}${(absolute / 1_000).toFixed(2)}K`;
+  return `${sign}${absolute.toFixed(2)}`;
 }
 
 function normalizeLineWidth(value: number): number {

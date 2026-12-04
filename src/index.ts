@@ -383,6 +383,7 @@ export { SeriesCollection } from "./core/series-store.js";
 export type {
   Candle,
   CandleSeriesType,
+  AxisLabelFormat,
   ChartEventHandler,
   ChartEventName,
   ChartEvents,
