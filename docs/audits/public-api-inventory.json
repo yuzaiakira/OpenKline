@@ -413,6 +413,13 @@
     },
     {
       "package": "openkline",
+      "name": "AxisLabelFormat",
+      "kind": "type",
+      "module": "./types.js",
+      "signatureHash": "b30cb7e2ae3b1e9c1e964dca259890a5192947020d4fe66bddd97b154a969f05"
+    },
+    {
+      "package": "openkline",
       "name": "BacktestApi",
       "kind": "type",
       "module": "./backtesting/index.js",
@@ -6856,7 +6863,7 @@
       "name": "SeriesStyle",
       "kind": "type",
       "module": "./types.js",
-      "signatureHash": "2a17ef297e900d599f782cdbacb705d830f10df2735977191475ee9c9fbfe98b"
+      "signatureHash": "13d2cc489a78a7bf02f45860eea5b696b5de95422c1dcee2b0313ebdc0ac01cc"
     },
     {
       "package": "openkline",
@@ -11211,6 +11218,13 @@
     },
     {
       "package": "openkline",
+      "name": "AxisLabelFormat",
+      "kind": "type",
+      "module": "./types.js",
+      "signatureHash": "b30cb7e2ae3b1e9c1e964dca259890a5192947020d4fe66bddd97b154a969f05"
+    },
+    {
+      "package": "openkline",
       "name": "BacktestApi",
       "kind": "type",
       "module": "./backtesting/index.js",
@@ -15316,7 +15330,7 @@
       "name": "SeriesStyle",
       "kind": "type",
       "module": "./types.js",
-      "signatureHash": "2a17ef297e900d599f782cdbacb705d830f10df2735977191475ee9c9fbfe98b"
+      "signatureHash": "13d2cc489a78a7bf02f45860eea5b696b5de95422c1dcee2b0313ebdc0ac01cc"
     },
     {
       "package": "openkline",
@@ -16269,5 +16283,5 @@
     "Signature hashes are compared for actual exported declarations; formatting-only source changes are not a compatibility failure.",
     "Additive exports are reported separately from removals and signature changes."
   ],
-  "generatedFrom": "2d860b75499bc7b4b880d9466d93fd5add1e8615"
+  "generatedFrom": "3cbdcef7da8c7682e1e88167831d3f58d634b8d0"
 }
