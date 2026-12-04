@@ -160,6 +160,10 @@ test("TimeScale produces adaptive UTC ticks with timezone-aware labels", () => {
   const yearlyTicks = yearlyScale.getTicks({ locale: "en-US", timeZone: "UTC" });
   assert.ok(yearlyTicks.length >= 3 && yearlyTicks.length <= 12);
   assert.ok(yearlyTicks.every((tick, index) => index === 0 || tick.time > yearlyTicks[index - 1]!.time));
+  const sameYearLabel = formatTimeTick(Date.UTC(2026, 4, 1), { unit: "month", step: 1 }, { locale: "en-US", timeZone: "UTC", showYear: false });
+  const crossYearLabel = formatTimeTick(Date.UTC(2026, 4, 1), { unit: "month", step: 1 }, { locale: "en-US", timeZone: "UTC" });
+  assert.equal(sameYearLabel, "May");
+  assert.match(crossYearLabel, /2026/);
 
   const narrow = new TimeScale([start, start + 14 * 24 * 60 * 60 * 1_000], { start: 0, end: 70 })
     .getTicks({ locale: "en-US", timeZone: "UTC" });

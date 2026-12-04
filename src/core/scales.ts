@@ -33,6 +33,8 @@ export interface TimeAxisTickOptions {
   readonly timeZone: string;
   /** Approximate CSS pixels reserved per label before renderer measurement. */
   readonly minimumLabelSpacing?: number;
+  /** Show the year on month ticks; defaults to automatic cross-year disambiguation. */
+  readonly showYear?: boolean;
 }
 
 type TimeTickUnit = "millisecond" | "second" | "minute" | "hour" | "day" | "week" | "month" | "year";
@@ -150,14 +152,15 @@ export class TimeScale {
       cursor = advanceTimeTick(cursor, interval);
       guard += 1;
     }
+    const showYear = options.showYear ?? new Date(this.timeStart).getUTCFullYear() !== new Date(this.timeEnd).getUTCFullYear();
     return [...times]
       .sort((left, right) => left - right)
-      .map((time) => ({ time, label: formatTimeTick(time, interval, options) }));
+      .map((time) => ({ time, label: formatTimeTick(time, interval, { ...options, showYear }) }));
   }
 }
 
 /** Format one UTC timestamp for display without changing its underlying value. */
-export function formatTimeTick(time: number, interval: Pick<TimeTickInterval, "unit" | "step">, options: Pick<TimeAxisTickOptions, "locale" | "timeZone">): string {
+export function formatTimeTick(time: number, interval: Pick<TimeTickInterval, "unit" | "step">, options: Pick<TimeAxisTickOptions, "locale" | "timeZone" | "showYear">): string {
   const date = new Date(time);
   if (interval.unit === "millisecond") {
     const base = new Intl.DateTimeFormat(options.locale, {
@@ -195,7 +198,7 @@ export function formatTimeTick(time: number, interval: Pick<TimeTickInterval, "u
   if (interval.unit === "month") {
     return new Intl.DateTimeFormat(options.locale, {
       month: "short",
-      year: "numeric",
+      ...(options.showYear === false ? {} : { year: "numeric" }),
       timeZone: options.timeZone,
     }).format(date);
   }
