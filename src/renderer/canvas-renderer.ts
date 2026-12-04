@@ -133,7 +133,7 @@ export class CanvasRenderer {
       const series = paneData?.series ?? [];
       const scale = createPanePriceScale(series, pane, pane.id === "main" ? options.priceScale : undefined);
       scales.set(pane.id, scale);
-      this.drawGrid(context, pane, scale, theme, options);
+      this.drawGrid(context, pane, scale, timeScale, theme, options);
       context.save();
       context.beginPath();
       context.rect(pane.left, pane.top, pane.right - pane.left, pane.bottom - pane.top);
@@ -197,13 +197,14 @@ export class CanvasRenderer {
     this.drawTooltip(context, data, timeScale, crosshair, panes, scales, theme, options);
   }
 
-  private drawGrid(context: CanvasRenderingContext2D, pane: PaneBounds, scale: PriceScale, theme: ChartTheme, options: RenderOptions): void {
+  private drawGrid(context: CanvasRenderingContext2D, pane: PaneBounds, scale: PriceScale, timeScale: TimeScale, theme: ChartTheme, options: RenderOptions): void {
     context.strokeStyle = theme.grid;
     context.fillStyle = theme.text;
     context.lineWidth = 1;
-    context.font = "12px system-ui, sans-serif";
+    context.font = "11px system-ui, sans-serif";
     context.textAlign = "right";
     context.textBaseline = "middle";
+    context.setLineDash([1, 4]);
     for (const tick of scale.getTicks(options.pricePrecision, 8)) {
       const y = scale.yForPrice(tick.price);
       if (!Number.isFinite(y) || y < pane.top - 1 || y > pane.bottom + 1) continue;
@@ -215,6 +216,15 @@ export class CanvasRenderer {
         context.fillText(tick.label, pane.left - 8, y);
       }
     }
+    for (const tick of timeScale.getTicks({ locale: options.locale, timeZone: options.timeZone })) {
+      const x = timeScale.xForTime(tick.time);
+      if (!Number.isFinite(x) || x < pane.left - 1 || x > pane.right + 1) continue;
+      context.beginPath();
+      context.moveTo(Math.round(x) + 0.5, pane.top);
+      context.lineTo(Math.round(x) + 0.5, pane.bottom);
+      context.stroke();
+    }
+    context.setLineDash([]);
   }
 
   private drawCandles(context: CanvasRenderingContext2D, candles: readonly Candle[], timeScale: TimeScale, scale: PriceScale, pane: PaneBounds, theme: ChartTheme, style: SeriesSnapshot["style"], scaleReferencePrice?: number, applyLod = true): void {
