@@ -144,7 +144,7 @@ test("workspace parser preserves professional chart series and appearance settin
     ...input,
     series: [
       { ...candle, id: "ohlc", type: "ohlc", style: { upColor: "#0ff", downColor: "#f0f" } },
-      { ...candle, id: "hollow", type: "hollow-candlestick", style: { hollowUpColor: "#0ff", downColor: "#f0f" } },
+      { ...candle, id: "hollow", type: "hollow-candlestick", style: { hollowUpColor: "#0ff", downColor: "#f0f", axisLabelFormat: "compact" } },
       { ...candle, id: "heikin", type: "heikin-ashi", style: { upColor: "#0f0" } },
       {
         id: "baseline",
@@ -157,9 +157,14 @@ test("workspace parser preserves professional chart series and appearance settin
   });
   assert.deepEqual(parsed.series.map((series) => series.type), ["ohlc", "hollow-candlestick", "heikin-ashi", "baseline"]);
   assert.equal(parsed.series[3]?.style.baseline, 100);
+  assert.equal(parsed.series[1]?.style.axisLabelFormat, "compact");
   assert.throws(() => parseWorkspace({
     ...input,
     series: [{ ...candle, type: "ohlc", style: { aboveFillOpacity: 2 } }],
+  }), WorkspaceValidationError);
+  assert.throws(() => parseWorkspace({
+    ...input,
+    series: [{ ...candle, type: "volume", style: { axisLabelFormat: "scientific" } }],
   }), WorkspaceValidationError);
 });
 

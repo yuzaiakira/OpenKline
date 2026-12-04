@@ -901,7 +901,7 @@ function parseDrawingPoint(value: unknown): { time: number; price: number } {
 function parseSeriesStyle(value: unknown): SeriesStyle {
   if (!isPlainObject(value)) throw new WorkspaceValidationError("Invalid workspace series style");
   const allowed = [
-    "color", "lineWidth", "fillColor", "fillOpacity", "upColor", "downColor", "hollowUpColor",
+    "color", "axisLabelFormat", "lineWidth", "fillColor", "fillOpacity", "upColor", "downColor", "hollowUpColor",
     "baseline", "aboveColor", "belowColor", "aboveFillColor", "belowFillColor", "aboveFillOpacity",
     "belowFillOpacity", "visible",
   ] as const;
@@ -909,6 +909,7 @@ function parseSeriesStyle(value: unknown): SeriesStyle {
   const stringKeys = ["color", "fillColor", "upColor", "downColor", "hollowUpColor", "aboveColor", "belowColor", "aboveFillColor", "belowFillColor"] as const;
   const numberKeys = ["lineWidth", "fillOpacity", "baseline", "aboveFillOpacity", "belowFillOpacity"] as const;
   for (const key of stringKeys) if (value[key] !== undefined && typeof value[key] !== "string") throw new WorkspaceValidationError(`Invalid workspace ${key}`);
+  if (value.axisLabelFormat !== undefined && value.axisLabelFormat !== "standard" && value.axisLabelFormat !== "compact") throw new WorkspaceValidationError("Invalid workspace axis label format");
   for (const key of numberKeys) if (value[key] !== undefined && !isFiniteNumber(value[key])) throw new WorkspaceValidationError(`Invalid workspace ${key}`);
   if (value.visible !== undefined && typeof value.visible !== "boolean") throw new WorkspaceValidationError("Invalid workspace visible");
   if (value.lineWidth !== undefined && (value.lineWidth < 0 || value.lineWidth > 8)) throw new WorkspaceValidationError("Invalid workspace line width");
