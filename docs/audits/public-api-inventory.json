@@ -2474,7 +2474,7 @@
       "name": "formatTimeTick",
       "kind": "runtime",
       "module": "./core/scales.js",
-      "signatureHash": "e45ce9e61c879a6fb2bb8253aeae0f23da0ae7bdfa731440a0fcfbbd804259a6"
+      "signatureHash": "59d770379c80d67227120ae9bacc398fb8017ceb480a6b3c7ece7d98fab8c4e6"
     },
     {
       "package": "openkline",
@@ -5792,7 +5792,7 @@
       "name": "PriceScaleConfiguration",
       "kind": "type",
       "module": "./types.js",
-      "signatureHash": "b5ff97bd952ee9d5393fd0045d00e0fa566bfa6e87ab30e6d75dfdc2e4f8060c"
+      "signatureHash": "1499af0d320553a138267f3c56367fa2816d992615cc658ae480585a68986fe7"
     },
     {
       "package": "openkline",
@@ -5813,7 +5813,7 @@
       "name": "PriceScaleOptions",
       "kind": "type",
       "module": "./types.js",
-      "signatureHash": "de17cffb850cc104ec0b70afbb78e306de8f57fffb972e6a810aca783072614e"
+      "signatureHash": "7d26af2f8b80a7af15efa73c5a29d0ea1a9a8a36698efce5c9a80ae7e1abaee3"
     },
     {
       "package": "openkline",
@@ -7311,7 +7311,7 @@
       "name": "TimeAxisTickOptions",
       "kind": "type",
       "module": "./core/scales.js",
-      "signatureHash": "c453c0048bcb16d447c50a2101864583abef87322beb11fa0497cf51f9b9fc39"
+      "signatureHash": "1cc7ec358ed902070f2bb70a28b979fcc1a1986335706b975d6534420765aeb2"
     },
     {
       "package": "openkline",
@@ -9161,7 +9161,7 @@
       "name": "formatTimeTick",
       "kind": "runtime",
       "module": "./core/scales.js",
-      "signatureHash": "e45ce9e61c879a6fb2bb8253aeae0f23da0ae7bdfa731440a0fcfbbd804259a6"
+      "signatureHash": "59d770379c80d67227120ae9bacc398fb8017ceb480a6b3c7ece7d98fab8c4e6"
     },
     {
       "package": "openkline",
@@ -14637,7 +14637,7 @@
       "name": "PriceScaleConfiguration",
       "kind": "type",
       "module": "./types.js",
-      "signatureHash": "b5ff97bd952ee9d5393fd0045d00e0fa566bfa6e87ab30e6d75dfdc2e4f8060c"
+      "signatureHash": "1499af0d320553a138267f3c56367fa2816d992615cc658ae480585a68986fe7"
     },
     {
       "package": "openkline",
@@ -14658,7 +14658,7 @@
       "name": "PriceScaleOptions",
       "kind": "type",
       "module": "./types.js",
-      "signatureHash": "de17cffb850cc104ec0b70afbb78e306de8f57fffb972e6a810aca783072614e"
+      "signatureHash": "7d26af2f8b80a7af15efa73c5a29d0ea1a9a8a36698efce5c9a80ae7e1abaee3"
     },
     {
       "package": "openkline",
@@ -15659,7 +15659,7 @@
       "name": "TimeAxisTickOptions",
       "kind": "type",
       "module": "./core/scales.js",
-      "signatureHash": "c453c0048bcb16d447c50a2101864583abef87322beb11fa0497cf51f9b9fc39"
+      "signatureHash": "1cc7ec358ed902070f2bb70a28b979fcc1a1986335706b975d6534420765aeb2"
     },
     {
       "package": "openkline",
@@ -16269,5 +16269,5 @@
     "Signature hashes are compared for actual exported declarations; formatting-only source changes are not a compatibility failure.",
     "Additive exports are reported separately from removals and signature changes."
   ],
-  "generatedFrom": "ed66ddc7391d5b88254c007b88ee4446efbb14a4"
+  "generatedFrom": "2d860b75499bc7b4b880d9466d93fd5add1e8615"
 }
