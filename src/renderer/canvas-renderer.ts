@@ -761,7 +761,9 @@ export class CanvasRenderer {
     context.font = "11px system-ui, sans-serif";
     context.textBaseline = "middle";
     context.textAlign = "left";
-    const labelWidth = context.measureText(label).width + 12;
+    // Keep the price pill wide enough for the compact two-sided padding used
+    // by professional chart axes while preserving the label's tabular text.
+    const labelWidth = context.measureText(label).width + 16;
     const labelHeight = 18;
     const labelX = axisOnRight ? pane.right + 2 : pane.left - labelWidth - 2;
     const labelY = Math.max(pane.top, Math.min(pane.bottom - labelHeight, y - labelHeight / 2));
