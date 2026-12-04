@@ -1,7 +1,8 @@
 import { PriceScale, TimeScale } from "../core/scales.js";
+import { isCandleSeriesType } from "../core/candle-series.js";
 import type { VisibleChartData, VisiblePaneData } from "../core/chart-model.js";
 import type { SeriesSnapshot } from "../core/series-store.js";
-import type { ChartDirection, ChartTheme, Candle, PriceScaleConfiguration, SeriesPoint } from "../types.js";
+import type { ChartDirection, ChartTheme, Candle, PriceScaleConfiguration, PriceScalePosition, SeriesPoint } from "../types.js";
 import type { DrawingRenderItem, DrawingStyle } from "../drawings/types.js";
 import type { PluginOverlayRenderItem } from "../extensions/types.js";
 import { prepareCandleRenderPoints, type CandleRenderPoint } from "./candle-lod.js";
@@ -33,10 +34,10 @@ export interface PlotBounds extends PaneBounds {
   volumeBottom: number;
 }
 
-export function getPaneBounds(width: number, height: number, panes: readonly VisiblePaneData[]): PaneBounds[] {
+export function getPaneBounds(width: number, height: number, panes: readonly VisiblePaneData[], axisPosition: PriceScalePosition = "left"): PaneBounds[] {
   const layout = panes.length === 0 ? [{ id: "main", preferredHeight: null, minHeight: 80, series: [] }] : panes;
-  const left = 68;
-  const right = Math.max(left + 1, width - 12);
+  const left = axisPosition === "right" ? 12 : 68;
+  const right = Math.max(left + 1, width - (axisPosition === "right" ? 68 : 12));
   const top = 14;
   const bottom = Math.max(top + 1, height - 30);
   const gap = layout.length > 1 ? 8 : 0;
@@ -125,7 +126,7 @@ export class CanvasRenderer {
       return;
     }
 
-    const panes = getPaneBounds(width, height, data.panes);
+    const panes = getPaneBounds(width, height, data.panes, options.priceScale.axisPosition);
     const timeScale = new TimeScale([data.viewportStartTime, data.viewportEndTime], { start: panes[0]?.left ?? 68, end: panes[0]?.right ?? width - 12 }, options.direction);
     const scales = new Map<string, PriceScale>();
     for (const pane of panes) {
@@ -166,6 +167,10 @@ export class CanvasRenderer {
     }
     const mainPane = panes.find((pane) => pane.id === "main") ?? panes[0];
     const mainData = data.panes.find((pane) => pane.id === mainPane?.id);
+    if (mainPane !== undefined && mainData !== undefined) {
+      const scale = scales.get(mainPane.id) ?? createPanePriceScale(mainData.series, mainPane, options.priceScale);
+      this.drawCurrentPriceMarker(context, mainData.series, mainPane, scale, theme, options);
+    }
     if (mainPane !== undefined && mainData !== undefined && drawings.length > 0) {
       const scale = scales.get(mainPane.id) ?? createPanePriceScale(mainData.series, mainPane, options.priceScale);
       const converter = {
@@ -202,7 +207,8 @@ export class CanvasRenderer {
     context.fillStyle = theme.text;
     context.lineWidth = 1;
     context.font = "11px system-ui, sans-serif";
-    context.textAlign = "right";
+    const axisOnRight = options.priceScale.axisPosition === "right";
+    context.textAlign = axisOnRight ? "left" : "right";
     context.textBaseline = "middle";
     context.setLineDash([1, 4]);
     for (const tick of scale.getTicks(options.pricePrecision, 8)) {
@@ -213,7 +219,7 @@ export class CanvasRenderer {
       context.lineTo(pane.right, y + 0.5);
       context.stroke();
       if (pane.id !== "main" || options.priceScale.axisVisible) {
-        context.fillText(tick.label, pane.left - 8, y);
+        context.fillText(tick.label, axisOnRight ? pane.right + 8 : pane.left - 8, y);
       }
     }
     for (const tick of timeScale.getTicks({ locale: options.locale, timeZone: options.timeZone })) {
@@ -725,6 +731,52 @@ export class CanvasRenderer {
     }
     context.globalAlpha = 1;
     context.setLineDash([]);
+    context.restore();
+  }
+
+  private drawCurrentPriceMarker(
+    context: CanvasRenderingContext2D,
+    series: readonly SeriesSnapshot[],
+    pane: PaneBounds,
+    scale: PriceScale,
+    theme: ChartTheme,
+    options: RenderOptions,
+  ): void {
+    const primary = series.find((item) => item.style.visible !== false && isCandleSeriesType(item.type) && item.data.some(isCandle));
+    if (primary === undefined) return;
+    let lastCandle: Candle | undefined;
+    for (const point of primary.data) {
+      if (isCandle(point)) lastCandle = point;
+    }
+    if (lastCandle === undefined) return;
+    const y = yForSeriesValue(scale, lastCandle.close, primary.scaleReferencePrice);
+    if (!Number.isFinite(y) || y < pane.top - 1 || y > pane.bottom + 1) return;
+
+    const axisOnRight = options.priceScale.axisPosition === "right";
+    const color = lastCandle.close >= lastCandle.open ? primary.style.upColor ?? theme.upCandle : primary.style.downColor ?? theme.downCandle;
+    const label = scale.formatPrice(displayValueForSeries(scale, lastCandle.close, primary.scaleReferencePrice), options.pricePrecision);
+    context.save();
+    context.font = "11px system-ui, sans-serif";
+    context.textBaseline = "middle";
+    context.textAlign = "left";
+    const labelWidth = context.measureText(label).width + 12;
+    const labelHeight = 18;
+    const labelX = axisOnRight ? pane.right + 2 : pane.left - labelWidth - 2;
+    const labelY = Math.max(pane.top, Math.min(pane.bottom - labelHeight, y - labelHeight / 2));
+    context.globalAlpha = 0.78;
+    context.strokeStyle = color;
+    context.lineWidth = 1;
+    context.setLineDash([3, 3]);
+    context.beginPath();
+    context.moveTo(pane.left, Math.round(y) + 0.5);
+    context.lineTo(pane.right, Math.round(y) + 0.5);
+    context.stroke();
+    context.setLineDash([]);
+    context.globalAlpha = 1;
+    context.fillStyle = color;
+    context.fillRect(labelX, labelY, labelWidth, labelHeight);
+    context.fillStyle = "#ffffff";
+    context.fillText(label, labelX + 6, labelY + labelHeight / 2);
     context.restore();
   }
 

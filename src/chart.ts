@@ -3451,7 +3451,7 @@ export class Chart {
     readonly last: { left: number; right: number; top: number; bottom: number } | undefined;
   } {
     const data = this.model.getVisibleData();
-    const panes = getPaneBounds(this.width, this.height, data.panes);
+    const panes = getPaneBounds(this.width, this.height, data.panes, this.priceScale.axisPosition);
     return {
       main: panes.find((pane) => pane.id === "main") ?? panes[0],
       last: panes.at(-1),
@@ -4034,7 +4034,7 @@ export class Chart {
   private emitCrosshair(x: number | null, y: number | null, timeOverride?: number): void {
     const data = this.model.getVisibleData();
     const event: CrosshairMoveEvent = { time: null, price: null, formattedPrice: null, x: x ?? 0, y: y ?? 0, series: [] };
-    const bounds = getPaneBounds(this.width, this.height, data.panes);
+    const bounds = getPaneBounds(this.width, this.height, data.panes, this.priceScale.axisPosition);
     const firstPane = bounds[0];
     const activePane = bounds.find((pane) => y !== null && y >= pane.top && y <= pane.bottom);
     if (timeOverride !== undefined && Number.isFinite(timeOverride)) {
@@ -4696,7 +4696,7 @@ export class Chart {
   private getPluginRenderContext(): PluginRenderContext | null {
     const data = this.model.getVisibleData();
     if (data.viewportStartTime === null || data.viewportEndTime === null) return null;
-    const paneBounds = getPaneBounds(this.width, this.height, data.panes);
+    const paneBounds = getPaneBounds(this.width, this.height, data.panes, this.priceScale.axisPosition);
     const firstPane = paneBounds[0];
     if (firstPane === undefined) return null;
     const timeScale = this.createViewportTimeScale(data, { start: firstPane.left, end: firstPane.right });
@@ -4760,6 +4760,7 @@ export class Chart {
       marginTop: this.priceScale.marginTop,
       marginBottom: this.priceScale.marginBottom,
       axisVisible: this.priceScale.axisVisible,
+      ...(this.priceScale.axisPosition === undefined ? {} : { axisPosition: this.priceScale.axisPosition }),
       ...(this.priceScale.invert === undefined ? {} : { invert: this.priceScale.invert }),
       ...(this.priceScale.scalePriceChartOnly === undefined ? {} : { scalePriceChartOnly: this.priceScale.scalePriceChartOnly }),
       ...options,
@@ -4794,7 +4795,7 @@ export class Chart {
   private axisInteraction(position: { readonly x: number; readonly y: number }, bounds: { readonly left: number; readonly right: number; readonly top: number; readonly bottom: number }): "price-scale" | "time-scale" | null {
     const inPriceGutter = (position.x >= 0 && position.x < bounds.left) || (position.x > bounds.right && position.x <= this.width);
     if (inPriceGutter && position.y >= bounds.top && position.y <= bounds.bottom) return "price-scale";
-    const lastPane = getPaneBounds(this.width, this.height, this.model.getVisibleData().panes).at(-1);
+    const lastPane = getPaneBounds(this.width, this.height, this.model.getVisibleData().panes, this.priceScale.axisPosition).at(-1);
     if (lastPane !== undefined && position.y >= lastPane.bottom && position.x >= bounds.left && position.x <= bounds.right) return "time-scale";
     return null;
   }
@@ -4842,7 +4843,7 @@ export class Chart {
   private getPrimaryScaleContext(): { bounds: { left: number; right: number; top: number; bottom: number }; timeScale: TimeScale; scale: import("./core/scales.js").PriceScale } | null {
     const data = this.model.getVisibleData();
     if (data.viewportStartTime === null || data.viewportEndTime === null) return null;
-    const paneBounds = getPaneBounds(this.width, this.height, data.panes);
+    const paneBounds = getPaneBounds(this.width, this.height, data.panes, this.priceScale.axisPosition);
     const bounds = paneBounds.find((pane) => pane.id === "main") ?? paneBounds[0];
     if (bounds === undefined) return null;
     const series = data.panes.find((pane) => pane.id === bounds.id)?.series ?? data.series;

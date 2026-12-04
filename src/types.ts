@@ -121,6 +121,7 @@ export type ChartDirection = "ltr" | "rtl";
 
 /** Display-only transformation for the primary price pane. */
 export type PriceScaleMode = "linear" | "logarithmic" | "percentage" | "indexed";
+export type PriceScalePosition = "left" | "right";
 
 export interface PriceScaleRange {
   readonly min: number;
@@ -140,6 +141,8 @@ export interface PriceScaleOptions {
   marginBottom?: number;
   /** Render numeric labels for the primary price axis. */
   axisVisible?: boolean;
+  /** Place the primary price axis in the left or right chart gutter. Defaults to left for compatibility. */
+  axisPosition?: PriceScalePosition;
   /** Draw higher raw prices toward the bottom of the pane. */
   invert?: boolean;
   /** Autoscale from the primary candle/OHLC series only. */
@@ -153,6 +156,7 @@ export interface PriceScaleConfiguration {
   readonly marginTop: number;
   readonly marginBottom: number;
   readonly axisVisible: boolean;
+  readonly axisPosition?: PriceScalePosition;
   readonly invert?: boolean;
   readonly scalePriceChartOnly?: boolean;
   /** Present only while autoscale is disabled. Values remain raw prices. */

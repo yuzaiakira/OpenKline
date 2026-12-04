@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { CandleStore, CandleValidationError } from "../src/core/candle-store.js";
 import { ChartModel } from "../src/core/chart-model.js";
-import { formatTimeTick, PriceScale, TimeScale } from "../src/core/scales.js";
+import { formatTimeTick, normalizePriceScaleOptions, PriceScale, TimeScale } from "../src/core/scales.js";
 import { getPaneScaleRange } from "../src/renderer/canvas-renderer.js";
 import type { Candle } from "../src/types.js";
 
@@ -289,4 +289,16 @@ test("mobile-height multi-pane layouts keep the primary drawing pane above volum
   // Phase 8.8.14 used full-canvas y=0.32 for the second anchor; that misses the mobile main pane.
   assert.ok(0.32 >= bottomFraction || 0.32 < topFraction, "legacy full-canvas y=0.32 is outside the mobile main pane");
   assert.ok(0.08 >= topFraction && 0.08 <= bottomFraction, "legacy y=0.08 remains inside the mobile main pane");
+});
+
+test("price-axis position is optional and keeps the legacy left-gutter default", async () => {
+  const { getPaneBounds } = await import("../src/renderer/canvas-renderer.js");
+  const panes = [{ id: "main", preferredHeight: null, minHeight: 80, series: [] }];
+  const legacy = getPaneBounds(400, 240, panes);
+  const right = getPaneBounds(400, 240, panes, "right");
+  assert.equal(legacy[0]?.left, 68);
+  assert.equal(legacy[0]?.right, 388);
+  assert.equal(right[0]?.left, 12);
+  assert.equal(right[0]?.right, 332);
+  assert.equal(normalizePriceScaleOptions({ axisPosition: "right" }).axisPosition, "right");
 });
