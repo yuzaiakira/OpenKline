@@ -8,14 +8,19 @@ decisions; a pull request is not permission to publish packages or releases.
 ## Local workflow
 
 1. Install the pinned dependency tree with `npm ci`.
-2. Work from canonical `main` and configure the required Git identity described
-   in [Git identity and canonical-main workflow](docs/development/git-main-consolidation.md).
-3. Run `npm run typecheck` and the focused tests for your change.
-4. Run `npm test`, `npm run test:browser`, and the relevant package or example
-   checks before opening a change.
-5. Update the relevant API, architecture, and verification documentation.
-6. Use a Conventional Commit subject. Keep CI changes least-privilege and
-   review them as untrusted-public-repository code.
+2. Check out `staging` and do all ongoing implementation and integration work
+   there. Commit and push completed changes to `origin/staging`.
+3. Keep `main` as the stable, approved baseline. Do not merge `staging` into
+   `main` unless the project owner explicitly authorizes that merge.
+4. Do not create additional branches unless the project owner requests one.
+5. Configure the required Git identity and follow the branch, history, and
+   recovery guidance in [Git and branch workflow](docs/development/git-main-consolidation.md).
+6. Run `npm run typecheck` and focused tests, then run `npm test`,
+   `npm run test:browser`, and relevant package or example checks before
+   proposing a change.
+7. Update relevant API, architecture, and verification documentation. Use a
+   Conventional Commit subject. Keep CI changes least-privilege and review
+   them as untrusted-public-repository code.
 
 Do not commit credentials, generated dependency directories, machine-specific
 configuration, private market data, confidential URLs, copied proprietary code,

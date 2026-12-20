@@ -1,14 +1,38 @@
-# Git identity and canonical-main workflow
+# Git identity and branch workflow
 
-OpenKline uses `main` as its only ongoing development branch. New commits must
-be authored and committed as:
+OpenKline uses two permanent branches:
+
+- `main` is the stable, owner-approved project baseline.
+- `staging` is the active development and integration branch.
+
+All ongoing implementation tasks must start from `staging`, make their changes
+directly there, and push completed commits to `origin/staging`. Keep `main`
+unchanged during ordinary development. Merge `staging` into `main` only after
+the project owner explicitly authorizes that merge. Do not create additional
+branches unless the owner requests one.
+
+## Starting work
+
+```bash
+git fetch origin
+git switch staging
+git pull --ff-only origin staging
+npm ci
+```
+
+Before committing, check `git status --short --branch` and run the relevant
+build, type, test, API, and package checks. Push completed work with
+`git push origin staging`. Do not force-push or rewrite shared history.
+
+## Git identity
+
+Use the repository owner's canonical identity for owner-authored commits:
 
 ```text
 Akira Yuzai <yuzai.akira@gmail.com>
 ```
 
-Configure a checkout before creating commits, and require Git to refuse an
-implicit machine identity:
+Configure and verify it before committing when needed:
 
 ```bash
 git config --local user.name "Akira Yuzai"
@@ -18,58 +42,24 @@ git var GIT_AUTHOR_IDENT
 git var GIT_COMMITTER_IDENT
 ```
 
-The repository `.mailmap` maps the verified `Akira` name alias that already
-uses the canonical owner email. It changes identity presentation in Git's
-reports only; it does not rewrite history or alter commit IDs. The independent
-contributor `Estanislao Falcón <estanislao_falcon8@techxtrend.org>` and GitHub's
-merge identity remain attributed and are not mapped to the owner.
+The `.mailmap` normalizes verified owner aliases in Git reports. It does not
+rewrite history or change commit IDs. Preserve contributor attribution and do
+not map an identity unless it is verified.
 
-## Pre-consolidation recovery point
+## Recovery and branch cleanup
 
-Before the main-branch consolidation, a complete bundle of all local and
-fetched remote refs was written outside the checkout:
-
-```text
-/workspace/backups/openkline-pre-main-consolidation-20261117T215911Z.bundle
-SHA-256: 79eae3015e37e4818b31c61e1550391f7f8da852b609ed02aafed1f0207293b6
-```
-
-It passed `git bundle verify`. The companion refs manifest is next to the
-bundle at `/workspace/backups/openkline-pre-main-consolidation-20261117T215911Z.refs.txt`.
-The backup is local to the owner-controlled environment and must not be copied
-to a public repository.
-
-To inspect or recover from the bundle:
+Before a future branch consolidation or deletion, confirm the worktree is
+clean and create a Git bundle outside the checkout with all refs, including
+fetched remote refs and tags. Verify the bundle before changing branches:
 
 ```bash
-git bundle verify /workspace/backups/openkline-pre-main-consolidation-20261117T215911Z.bundle
-sha256sum -c /workspace/backups/openkline-pre-main-consolidation-20261117T215911Z.bundle.sha256
-git bundle list-heads /workspace/backups/openkline-pre-main-consolidation-20261117T215911Z.bundle
-git clone /workspace/backups/openkline-pre-main-consolidation-20261117T215911Z.bundle openkline-recovered
-# Or fetch a selected ref into an existing recovery clone:
-git -C openkline-recovered fetch \
-  /workspace/backups/openkline-pre-main-consolidation-20261117T215911Z.bundle \
-  refs/heads/work:refs/heads/recovered-work
+git bundle create /path/outside/checkout/openkline-recovery.bundle --all
+git bundle verify /path/outside/checkout/openkline-recovery.bundle
 ```
 
-The bundle is the recovery point for the pre-consolidation refs, including the
-terminal implementation commit `681e5360c4e35e672874c2824a4bf5c4b8085cdb`.
-
-## Branch and history policy
-
-- Integrate `work` into `main` with a fast-forward when possible; use a normal
-  merge only when a fast-forward is impossible. Never squash, reset, rebase, or
-  force-push shared history as part of routine synchronization.
-- Preserve `origin/main` and all commit attribution. A verified alias may be
-  represented in `.mailmap`; genuine or unresolved contributors must remain
-  credited.
-- Inspect old branches with merge-base, graph counts, cherry-equivalent patch
-  checks, and a functional diff before deleting them. Delete only a branch that
-  is fully represented on the remote `main`, is not protected or required, and
-  has no unresolved unique work.
-- Keep repository visibility, licenses/notices, API baselines, packages, tags,
-  and releases unchanged unless a separate owner-approved task authorizes them.
-
-For normal development, start from a clean checkout of `main`, set its upstream
-to `origin/main`, run the relevant build/type/test gates, and inspect
-`git status --short --branch` before committing or pushing.
+Compare branch ancestry, unique commits, and file-level changes before
+integrating work. Preserve unique or uncertain work. Delete a local or remote
+branch only after confirming that its useful commits are represented on the
+intended permanent branch and that it is not protected or required. Keep tags,
+release history, visibility, licensing, publication policy, and API baselines
+unchanged unless a separate owner-approved task authorizes a change.
