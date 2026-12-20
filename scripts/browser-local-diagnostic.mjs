@@ -1,10 +1,11 @@
-import { execFileSync, spawnSync } from "node:child_process";
+import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, statSync, writeFileSync } from "node:fs";
 import { release } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { chromium, devices } from "playwright";
+import { spawnSyncToFiles } from "./spawn-to-files.mjs";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const executablePath = "/usr/bin/chromium";
@@ -131,15 +132,26 @@ const metadata = {
 };
 writeFileSync(join(options.output, "environment.json"), `${JSON.stringify(metadata, null, 2)}\n`);
 
-const result = spawnSync(playwright, command, { cwd: root, env: { ...process.env }, encoding: "utf8" });
-if (result.error) throw result.error;
-writeFileSync(join(options.output, "playwright-results.json"), result.stdout ?? "");
-writeFileSync(join(options.output, "playwright-stderr.log"), result.stderr ?? "");
+const resultsPath = join(options.output, "playwright-results.json");
+const stderrPath = join(options.output, "playwright-stderr.log");
+const result = spawnSyncToFiles(playwright, command, {
+  cwd: root,
+  env: { ...process.env },
+  stdoutPath: resultsPath,
+  stderrPath,
+});
+const testResults = readFileSync(resultsPath, "utf8");
+const testStderr = readFileSync(stderrPath, "utf8");
+const testSummary = testResultSummary(testResults);
+const commandFailed = result.error !== null || result.status !== 0;
+const reportFailed = !testSummary.parsed;
 const summary = {
   ...metadata,
-  status: result.status === 0 && browser.status === "available" ? "verified-local-diagnostic" : "failed",
+  status: !commandFailed && !reportFailed && browser.status === "available" ? "verified-local-diagnostic" : "failed",
   exitCode: result.status,
-  testResult: testResultSummary(result.stdout ?? ""),
+  signal: result.signal,
+  spawnError: result.error ? { code: result.error.code ?? null, message: result.error.message } : null,
+  testResult: testSummary,
   artifacts: {
     environment: "environment.json",
     playwrightResults: "playwright-results.json",
@@ -150,4 +162,5 @@ const summary = {
 };
 writeFileSync(join(options.output, "summary.json"), `${JSON.stringify(summary, null, 2)}\n`);
 console.log(JSON.stringify(summary, null, 2));
-if (result.status !== 0) process.exitCode = result.status ?? 1;
+if (testStderr.length > 0) process.stderr.write(testStderr);
+if (commandFailed || reportFailed) process.exitCode = result.status && result.status !== 0 ? result.status : 1;

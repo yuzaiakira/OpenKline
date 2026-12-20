@@ -1,0 +1,52 @@
+# 01 — Feature inventory
+
+## Classification key
+
+- **COMPLETE**: the scoped capability has a public or documented contract, implementation, and relevant automated coverage. Completion is limited to the scope stated in its inventory row.
+- **PARTIAL**: the core path exists and has evidence, with material scope, usability, integration, or compatibility limits.
+- **EXPERIMENTAL**: explicitly private, internal, simulated, research-oriented, or without a stable package/compatibility promise.
+- **NOT IMPLEMENTED**: no implemented capability was found for the scoped function.
+- **BLOCKED**: work or release is stopped by an owner-controlled policy or prerequisite.
+- **NOT VERIFIED**: available evidence is insufficient to make a quality or compatibility claim.
+
+The classifications below concern the actual scope stated in each row. “Complete” for a protocol contract does not claim that OpenKline supplies a market-data service or backend.
+
+## Inventory
+
+| Capability | Status | Evidence and scope limits |
+| --- | --- | --- |
+| Chart types and series | **COMPLETE** | Public `Chart` APIs and `docs/api/chart.md` cover candlestick, OHLC, hollow candlestick, Heikin-Ashi, line, area, baseline, volume, and histogram. `tests/browser/chart.spec.ts`, `tests/series.test.ts`, and `scripts/dense-ohlcv-browser-benchmark.mjs` exercise the implementations. The documented chart-type scope does not include Renko or range bars. |
+| Rendering and animation | **PARTIAL** | The browser renderer is Canvas2D (`src/renderer/canvas-renderer.ts`) with requestAnimationFrame scheduling in `src/chart.ts`; screenshots and browser benchmarks confirm rendering. There is no backend-neutral renderer port or WebGL2 implementation, and current dense-series timing has outliers. |
+| Technical indicators | **PARTIAL** | 17 built-in definitions are registered in `src/indicators/builtins.ts` (8 basic + anchored VWAP + 8 advanced), including SMA, EMA, RSI, MACD, Bollinger, ATR, stochastic, VWAP, ROC, CCI, Williams %R, OBV, MFI, ADX, Donchian and Keltner. Custom typed definitions and multi-output/pane rendering are tested. This is a useful base, not professional-library breadth; no indicator packs or hosted script library are supplied. |
+| Drawing settings and object management | **PARTIAL** | Selection, object tree, layers/groups, templates, style/property dialogs, visibility, lock, deletion and history exist across `src/drawings/`, `src/widget/controller.ts`, and Studio UI. The selected-object toolbar and properties dialog are captured; menu density and overlays still need UX work. |
+| Multi-pane charts | **COMPLETE** | `Chart.addPane`, pane scales, indicator panes, shared time navigation and pane lifecycle are public and tested. Vanilla, Studio, and Terminal captures show pane rendering. |
+| Multi-chart layouts and synchronization | **PARTIAL** | `src/synchronization.ts`, `src/workspace.ts`, Widget, Studio and Terminal support multiple charts and opt-in synchronized time/crosshair. Browser suites cover layouts and synchronization. Widget mobile layout and React fixture error show integration gaps; private Studio/Terminal are not stable packages. |
+| Market data and datafeed adapters | **COMPLETE** | The framework-independent `Datafeed` contract has deterministic in-memory and reference REST/WebSocket adapters, cancellation/reconnect semantics, and tests in `tests/datafeed.test.ts`, `tests/datafeed-adapters.test.ts`, and browser lifecycle suites. OpenKline core supplies no exchange account, API key, or hosted quote service. |
+| Themes and customization | **PARTIAL** | Chart theme/options, per-series styles, custom drawing styles, axes/scales and light/dark example states work. There is no cross-application shared design-token package; Studio, Terminal, Widget and clone styling differ. |
+| Plugin and extension systems | **PARTIAL** | `src/extensions/registry.ts`, `src/extensions/`, and chart APIs expose versioned trusted in-process plugins, indicators, drawing tools, controlled overlays/events, commands and JSON state; tests verify install/cleanup and browser examples. Plugins are not sandboxed and cannot replace the chart renderer through a renderer port. |
+| KlineScript | **EXPERIMENTAL** | Compiler, parser, semantic checker, restricted interpreter, worker wrapper, budgets, incremental calculations, examples and fuzz/unit/browser tests exist in `src/klinescript/`. It is synchronous in the core and not an OS-level sandbox; untrusted execution requires a host-controlled worker/process boundary. |
+| Market replay | **PARTIAL** | Chart-owned replay masks data and derived values causally and restores workspace state (`src/replay/`, `tests/market-replay-*`, `tests/browser/replay.spec.ts`). UI examples use deterministic local bars; this is not exchange playback or a hosted historical feed. |
+| Alerts | **PARTIAL** | Local condition evaluation, alert lifecycle and chart/Studio display are implemented and tested under `src/alerts/`. No server scheduler, cross-device delivery, email, push, or webhook service is bundled. |
+| Backtesting and strategy optimization | **PARTIAL** | Strategy definitions, engine, worker, walk-forward and optimization paths exist in `src/backtesting/`, `src/strategies/`, and `src/optimization/`; tests and benchmarks cover computations. The built-in strategy catalog is four examples, and execution is local research functionality, not brokerage execution. |
+| Portfolio backtesting | **EXPERIMENTAL** | `src/portfolio-backtesting/`, worker, panel and tests cover portfolio-level runs, with benchmark scripts. It remains a research surface without a stable package or hosted data/execution guarantees. |
+| Paper trading | **EXPERIMENTAL** | `src/paper-trading/` implements simulated balances/orders/adapters and tests. UI/docs describe simulation; no broker or real-money route is included. |
+| Order flow and volume analytics | **PARTIAL** | Trade-normalized time-and-sales, order-book reconstruction, footprint, CVD, depth, anchored VWAP and estimated OHLCV volume profile are in `src/order-flow.ts`, `src/volume-analytics.ts`, and `src/market-depth.ts`. Evidence is in tests and Studio. Data provenance depends on the consumer; demo fixtures are explicitly illustrative and do not represent exchange prints or liquidity. |
+| Screeners | **EXPERIMENTAL** | Rule, snapshot, watch and worker engines exist in `src/screener/`, with tests and an internal Studio panel. No provider-backed scanner service or stable standalone UI package exists. |
+| Trading calendars and corporate actions | **PARTIAL** | `src/trading-calendar.ts` and `src/corporate-actions.ts` model versioned calendars, sessions, split/dividend presentation, and explicit adjustments. Tests exist. No authoritative market-holiday or corporate-action feed is bundled; the Studio calendar is explicitly illustrative. |
+| React integration | **PARTIAL** | `packages/react` provides `FinancialChart`, React peer dependency, SSR-aware mount/lifecycle and tests (`tests/react.test.ts`, `tests/react-browser/`). The public adapter is narrow and usable. The inspected Next example's Load click surfaces a chart error in `react-integration-loaded-1440x900.png`; Next/Studio example code is not itself a published component kit. |
+| Vanilla JavaScript and TypeScript integration | **COMPLETE** | ESM package entry, declarations, quick start, examples and installed consumer checks exist (`src/index.ts`, `docs/api/chart.md`, `scripts/package-smoke.mjs`, `scripts/consumer-preview-smoke.mjs`). Chart construction requires browser DOM/Canvas; core data, scales and viewport modules can run without React. Release authorization is a separate blocker. |
+| Embedded Widget | **EXPERIMENTAL** | `src/widget/` has multi-chart UI, controls, persistence, watchlist, comparison, replay, events and tests. It is an internal module path, not a separately published `@openkline/widget` package; `examples/vanilla/widget-integration.html` says so. |
+| Studio | **EXPERIMENTAL** | Next.js Studio composes multi-chart workspace, indicators, drawings, replay, scripting, research and panels. Extensive tests exist, but it is a private/internal app with an unusually long control area before the chart and no separate stable package. |
+| Terminal | **EXPERIMENTAL** | `examples/nextjs-app-router/app/terminal/` is a substantial chart workspace with watchlist, panes, tabs, replay and layouts. Captures state that sample data is deterministic/simulated. It is an internal example surface, not a supported product service or stable package. |
+| Mobile interactions | **PARTIAL** | Responsive layouts, touch pointer pan/pinch, mobile panels and browser coverage exist. In the post-fix local Chromium diagnostic, nine mobile-project unexpected results/timeouts remained; physical devices, Mobile Safari and Firefox are not verified in this run. |
+| Accessibility and localization | **PARTIAL** | Chart ARIA label/role, labeled controls, locale/timezone/RTL, translation hooks and widget semantics exist. No formal WCAG conformance audit or screen-reader/keyboard sign-off was run; `tests/react-browser/contrast-audit.spec.ts` is not a full accessibility audit. |
+| Package distribution and public API boundaries | **BLOCKED** | Root `openkline` and separate `@openkline/react` package boundaries, API compatibility baseline, package checks and consumer smoke scripts exist (`docs/architecture/public-monorepo-surface.md`). Existing README and handoff identify no effective root `LICENSE`/`NOTICE`, and release is not owner-authorized. This audit does not change policy or publish. |
+| Full WebGL2 renderer | **NOT IMPLEMENTED** | No OpenKline WebGL2 backend or renderer interface was found under `src/renderer`; the current concrete renderer is Canvas2D. |
+| Built-in market data, brokerage, or hosted alert service | **NOT IMPLEMENTED** | The library consumes host-supplied data and exposes local/simulated research tools. It has no bundled hosted provider, account service, broker integration, or remote alert delivery. |
+
+## Evidence notes
+
+- Automated API, unit, browser, React, package and release checks are reported in [README](README.md) after the complete rerun.
+- Visual state evidence is external to the product tree; see [screenshot manifest](screenshot-manifest.md).
+- Benchmark claims and limitations are in [05 — Performance baseline](05-performance-baseline.md).
+- These classifications do not elevate an internal app or example to a supported package.
