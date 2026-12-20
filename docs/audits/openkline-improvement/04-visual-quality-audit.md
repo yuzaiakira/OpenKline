@@ -17,6 +17,10 @@ Ran the local static example server and Next.js app in Chromium `158.0.8127.36` 
 | VIS-09 / P2 | Terminal — `terminal-default-dark-1440x900.png`, `terminal-default-light-1440x900.png`, `terminal-layout-menu-1440x900.png` | `examples/nextjs-app-router/app/terminal/terminal-client.tsx`, `terminal.module.css` | The shell is coherent and light/dark themes are both present. The toolbar is dense with small compact icon buttons and compact numerical axes; opened layout menu overlays the chart header and watchlist. | Use consistent action grouping and hit areas, give dropdowns intentional anchor/space, and review whether axis labels remain clear on smaller laptop/tablet widths. |
 | VIS-13 / P3 | Widget and Terminal fixture panels — widget / terminal captures | `examples/vanilla/widget-integration.html`, `examples/nextjs-app-router/app/terminal/` | Both explicitly use deterministic local data; label clarity is good, but realistic feed loading, reconnect, permission and provider error states are absent from static captures. | Add stateful loading/error/reconnect examples only after a stable host data contract is selected. |
 
+## Task 03 resolution update
+
+- **Mobile compatibility remains open.** Task 02's release diagnostic recorded nine Mobile-Chromium unexpected results. Task 03's `npm run test:browser` ran the desktop Chromium project (83 passed, four mobile-only cases skipped); no mobile workflow was changed. See the Task 03 delivery report for this boundary and the unrelated Studio browser-suite failure.
+
 ## Chart-specific observations
 
 - **Candle geometry / wicks:** At desktop DPR 1 the historical Workbench and Terminal candlesticks appear consistently aligned and crisp in default states. No pixel-level retina behavior and cross-browser appearance were not measured.

@@ -1,12 +1,12 @@
 # 06 — Improvement backlog
 
-This backlog is ordered by priority. IDs are stable references for follow-up planning, not repository issue numbers. Acceptance criteria are intended to be observable in future tests, benchmark reports, or screenshots. No item below was implemented by this audit except the separate browser diagnostic harness fix noted in the report README.
+This backlog is ordered by priority. IDs are stable references for follow-up planning, not repository issue numbers. Acceptance criteria are intended to be observable in future tests, benchmark reports, or screenshots. The items record the Task 02 audit baseline; Task 03 status changes for OK-002 are recorded below.
 
 | ID | Priority | Affected modules | Dependencies | Measurable acceptance criteria |
 | --- | --- | --- | --- | --- |
 | OK-001 | P0 | `scripts/browser-local-diagnostic.mjs`, `scripts/spawn-to-files.mjs`, diagnostic tests | none | A report with at least 2 MB combined stdout/stderr is processed without `ENOBUFS`; summary includes full JSON-derived counts and stderr artifact hash; child exit status/signal/spawn error are preserved; a deliberately failing child causes a nonzero diagnostic exit. |
 | OK-002 | P0 | `examples/nextjs-app-router/app/widget-integration/widget-client.tsx`, widget API, browser tests | None; do not alter core public API unless a compatible overload is already supported. | Load selected symbol in each visible chart without a chart error; selected symbol/timeframe matches visible data; browser test verifies both chart states and no error panel after Load. |
-| OK-003 | P0 | `src/chart.ts`, `src/renderer/canvas-renderer.ts`, renderer tests | API boundary proposal; API owner review | Written renderer contract covers dimensions, DPR, scene/coordinates, panes/scales, overlays, crosshair, capabilities, lifecycle and frame invalidation; Canvas2D adapter passes parity tests; root public API export snapshot is unchanged. |
+| OK-003 | P0 | `src/chart.ts`, `src/renderer/canvas-renderer.ts`, renderer tests | API boundary proposal; API owner review | Written renderer contract covers dimensions, DPR, scene/coordinates, panes/scales, overlays, crosshair, capabilities, lifecycle and frame invalidation; Canvas2D adapter passes renderer contract tests; root public API export snapshot is unchanged. |
 | OK-004 | P1 | Studio client and CSS in `examples/nextjs-app-router/app/` | Product layout decision | At 1440×900, initial viewport shows at least one full chart pane and primary symbol/layout controls without scrolling; at 390×844, active chart plus a clear panel switcher is visible; screenshots are stable for both. |
 | OK-005 | P1 | `src/chart.ts`, `src/renderer/canvas-renderer.ts`, display conversion paths | OK-003; baseline benchmark scenarios | On the documented benchmark host, 100k Heikin-Ashi fit and navigation each complete within one 16.7 ms budget after warmup, or a staged target is accepted; `fillRect`/stroke commands scale with viewport width rather than 100k points; exact source data remains intact. |
 | OK-006 | P1 | `src/renderer/canvas-renderer.ts`, update/index paths | Baseline profiling and correctness fixtures | Five deterministic 100k historical corrections complete in ≤250 ms total (≤50 ms each); all corrections yield identical OHLCV and indicator outputs to full recomputation; chronological append remains ≤5 ms median per call. |
@@ -29,8 +29,13 @@ This backlog is ordered by priority. IDs are stable references for follow-up pla
 
 ## Suggested sequencing
 
-1. Complete OK-001, already prepared by this audit, and close OK-002 as the immediate product bug when the owner authorizes implementation.
+1. OK-001 was resolved with the Task 02 browser diagnostic harness fix. OK-002 is resolved and browser-verified by Task 03.
 2. Review and approve OK-003 before changing core renderer architecture; retain the current public API as the compatibility boundary.
 3. Fix the Studio/Widget presentation and mobile compatibility after the owner accepts the visual findings.
 4. Address dense-series and correction-update performance against recorded baselines.
 5. Treat package, license, CI and accessibility gates as explicit release decisions, not chart feature work.
+
+## Task 03 status update
+
+- **OK-002 — RESOLVED.** The Next.js example now creates the two-chart layout before loading each chart through the supported local `Datafeed` contract. The regression at `tests/react-browser/widget-integration.spec.ts` verifies actual per-chart candle counts and confirmed identities; Load, Enter, repeated requests, rapid symbol/timeframe changes, unsupported symbols, empty data, feed errors, recovery, active-chart selection, and Strict Mode cleanup pass in Chromium production. Historical captures and diagnostic output are retained in the private audit archive.
+- No Widget or core public API was changed. A separate unrelated Studio browser-suite failure is recorded in the Task 03 delivery report and was not folded into this item.

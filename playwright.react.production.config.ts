@@ -6,7 +6,7 @@ const chromiumOptions = chromiumLaunchOptions();
 export default defineConfig({
   metadata: { chromiumSelection: chromiumSelectionMetadata() },
   testDir: "tests/react-browser",
-  testMatch: /portfolio-backtesting\.spec\.ts/,
+  testMatch: /(portfolio-backtesting|widget-integration)\.spec\.ts/,
   outputDir: process.env.PLAYWRIGHT_OUTPUT_DIR ?? "artifacts/playwright-results-react-production",
   timeout: 30_000,
   expect: { timeout: 10_000 },
