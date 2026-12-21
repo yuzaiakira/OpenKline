@@ -1319,7 +1319,7 @@ test("Studio Professional Drawing Toolbar creates, cancels, dirty-tracks, and re
   let primaryId = "";
   let secondaryId = "";
 
-  await test.step("arm Trend, cancel before completion without dirtying a saved desk", async () => {
+  await test.step("persist tool history, then cancel an empty draft without dirtying the saved desk", async () => {
     await page.getByLabel("Workspace name").fill("Drawing Toolbar Primary");
     await page.getByRole("button", { name: "Save As", exact: true }).click();
     await expect(page.getByText(/saved locally/)).toBeVisible();
@@ -1330,6 +1330,23 @@ test("Studio Professional Drawing Toolbar creates, cancels, dirty-tracks, and re
     await tapStudioControl(page, toolbar.getByRole("button", { name: "Trend", exact: true }));
     await expect(toolbar.getByRole("button", { name: "Trend", exact: true })).toHaveAttribute("aria-pressed", "true");
     await expect(page.locator("[data-active-drawing-tool]")).toHaveAttribute("data-active-drawing-tool", "trend-line");
+    // Chart.startDrawing records the selected tool in persisted drawingState.recentTools.
+    // The dirty status here is real workspace content, even though no drawing exists yet.
+    await expect(saveStatus).toHaveAttribute("data-workspace-save-status", "unsaved-changes");
+    await page.getByRole("button", { name: "Save", exact: true }).click();
+    await expect(saveStatus).toHaveAttribute("data-workspace-save-status", "saved");
+    const savedToolHistory = await page.evaluate(() => {
+      const collection = JSON.parse(window.localStorage.getItem("openkline-studio-workspaces-v1") ?? "null") as {
+        workspaces: Array<{ id: string; charts: Array<{ workspace: { drawings: { drawings: unknown[] }; drawingState?: { recentTools: string[] } } }> }>;
+      };
+      const activeId = document.querySelector<HTMLSelectElement>('select[aria-label="Workspace"]')?.value;
+      return collection.workspaces.find((workspace) => workspace.id === activeId)?.charts[0]?.workspace;
+    });
+    expect(savedToolHistory?.drawingState?.recentTools[0]).toBe("trend-line");
+    expect(savedToolHistory?.drawings.drawings).toHaveLength(0);
+
+    // Re-arming the already-most-recent tool changes only transient interaction state.
+    await tapStudioControl(page, toolbar.getByRole("button", { name: "Trend", exact: true }));
     await expect(saveStatus).toHaveAttribute("data-workspace-save-status", "saved");
 
     await page.keyboard.press("Escape");

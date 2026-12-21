@@ -40,6 +40,7 @@ function chartWorkspace(drawings: WorkspaceDocument["drawings"]["drawings"] = []
     series: [],
     indicators: [],
     drawings: { version: 1, drawings },
+    drawingState: { version: 1, groups: [], templates: [], defaults: {}, favorites: [], recentTools: [], keepDrawing: false, snapMode: "none" },
     viewport: { rangeStart: 0, visibleCount: 1 },
     plugins: [],
   };
@@ -149,5 +150,46 @@ test("workspace fingerprint observes committed drawings but not selection-only i
     libraryBackingId: baseline.libraryId,
     baselineFingerprint: baseline.fingerprint,
     liveFingerprint: colorFp,
+  }), "unsaved-changes");
+});
+
+test("workspace fingerprint treats persisted recent drawing tools as saved content", () => {
+  const empty = parseStudioWorkspace({
+    version: 1,
+    id: "desk",
+    name: "Desk",
+    layout: "single",
+    charts: [
+      { panelId: "chart-1", symbol: "BTC-USD", timeframe: "1h", workspace: chartWorkspace() },
+    ],
+    synchronization: { crosshair: false, visibleRange: false, symbol: false, timeframe: false },
+    watchlists: { version: 1, selectedWatchlistId: null, lists: [] },
+  });
+  const recentTrend = {
+    ...empty,
+    charts: [{
+      ...empty.charts[0]!,
+      workspace: {
+        ...empty.charts[0]!.workspace,
+        drawingState: {
+          version: 1 as const,
+          groups: [],
+          templates: [],
+          defaults: {},
+          favorites: [],
+          recentTools: ["trend-line"],
+          keepDrawing: false,
+          snapMode: "none" as const,
+        },
+      },
+    }],
+  };
+  const baseline = createStudioWorkspaceBaseline(empty);
+
+  assert.notEqual(studioWorkspaceContentFingerprint(empty), studioWorkspaceContentFingerprint(recentTrend));
+  assert.equal(resolveStudioWorkspaceSaveStatus({
+    libraryBackingId: baseline.libraryId,
+    baselineFingerprint: baseline.fingerprint,
+    liveFingerprint: studioWorkspaceContentFingerprint(recentTrend),
   }), "unsaved-changes");
 });
