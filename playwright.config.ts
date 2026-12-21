@@ -10,6 +10,10 @@ export default defineConfig({
   outputDir: process.env.PLAYWRIGHT_OUTPUT_DIR ?? "artifacts/playwright-results-browser",
   timeout: 15_000,
   expect: { timeout: 5_000 },
+  // The Task 03.1 Chromium suite had module-load/startup failures at the
+  // 12-worker default and passed at four workers. Keep full coverage while
+  // avoiding concurrent browser/server startup pressure on local runners.
+  workers: 4,
   use: {
     baseURL: "http://127.0.0.1:4173",
     headless: true,

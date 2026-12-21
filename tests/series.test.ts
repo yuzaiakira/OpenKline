@@ -3,7 +3,7 @@ import test from "node:test";
 import { ChartModel } from "../src/core/chart-model.js";
 import { toHeikinAshi } from "../src/core/candle-series.js";
 import { PointStore, PointValidationError } from "../src/core/point-store.js";
-import { getPaneBounds, getPaneScaleRange } from "../src/renderer/canvas-renderer.js";
+import { getPaneBounds, getPaneScaleRange } from "../src/core/chart-coordinates.js";
 import { prepareCandleRenderPoints } from "../src/renderer/candle-lod.js";
 import { TimeScale } from "../src/core/scales.js";
 

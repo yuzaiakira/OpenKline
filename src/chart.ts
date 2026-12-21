@@ -2,7 +2,11 @@ import { ChartModel, type VisibleChartData } from "./core/chart-model.js";
 import { isCandleSeriesType } from "./core/candle-series.js";
 import { validateCandles } from "./core/candle-store.js";
 import { normalizePriceScaleOptions, normalizePriceScaleRange, TimeScale } from "./core/scales.js";
-import { CanvasRenderer, createPanePriceScale, getPaneBounds, getPaneScaleRange } from "./renderer/canvas-renderer.js";
+import { createChartCoordinateSystem, getPaneScaleRange, type ChartCoordinateSystem } from "./core/chart-coordinates.js";
+import type { ChartRenderer, CurrentPriceMarker, RendererInvalidation, RendererScene } from "./renderer/contract.js";
+import { CANVAS_LAYER_ORDER } from "./renderer/contract.js";
+import { createChartRenderer } from "./renderer/renderer-factory.js";
+import { createBrowserFrameClock, RenderScheduler } from "./renderer/render-scheduler.js";
 import { createDefaultIndicatorRegistry } from "./indicators/index.js";
 import { DrawingEngine } from "./drawings/engine.js";
 import { PluginRegistry } from "./extensions/registry.js";
@@ -328,8 +332,8 @@ const DARK_THEME: ChartTheme = {
   bandFillOpacity: 0.2,
 };
 
-function syncInteractionSize(canvas: HTMLCanvasElement, currentWidth: number, currentHeight: number, resize: (width: number, height: number) => void): void {
-  const bounds = canvas.getBoundingClientRect();
+function syncInteractionSize(surface: HTMLElement, currentWidth: number, currentHeight: number, resize: (width: number, height: number) => void): void {
+  const bounds = surface.getBoundingClientRect();
   const width = Math.floor(bounds.width);
   const height = Math.floor(bounds.height);
   if (width <= 0 || height <= 0 || (width === currentWidth && height === currentHeight)) return;
@@ -364,7 +368,7 @@ interface ViewportPinchGesture {
 }
 
 export class Chart {
-  private readonly canvas: HTMLCanvasElement;
+  private readonly surface: HTMLElement;
   private readonly model = new ChartModel();
   /** Canonical executable chart input; adjusted views never replace this copy. */
   private rawCandles: Candle[] = [];
@@ -403,7 +407,10 @@ export class Chart {
   private cvdPaneOwned = false;
   private cvdSeriesLatestBucketStart: number | null = null;
   private cvdSeriesStyleKey: string | null = null;
-  private readonly renderer: CanvasRenderer;
+  private readonly renderer: ChartRenderer;
+  private readonly renderScheduler: RenderScheduler;
+  private renderRevision = 0;
+  private coordinateCache: { data: VisibleChartData; key: string; coordinates: ChartCoordinateSystem } | null = null;
   private readonly indicatorRegistry = createDefaultIndicatorRegistry();
   private readonly indicators = new Map<string, ManagedChartIndicator>();
   private readonly anchoredVwaps = new Map<string, AnchoredVwapApi>();
@@ -429,7 +436,6 @@ export class Chart {
   private readonly listeners = new Map<ChartEventName, Set<ChartEventHandler<ChartEventName>>>();
   private readonly resizeObserver: ResizeObserver | null;
   private resizeFrame: number | null = null;
-  private viewportRenderFrame: number | null = null;
   private pendingObservedResize: { readonly width: number; readonly height: number } | null = null;
   private theme: ChartTheme;
   private locale: string;
@@ -441,10 +447,8 @@ export class Chart {
   private width: number;
   private height: number;
   private devicePixelRatio = 1;
+  private resizeInitialized = false;
   private crosshair: { x: number; y: number } | null = null;
-  private baseFrame: ImageData | null = null;
-  private baseFrameWidth = 0;
-  private baseFrameHeight = 0;
   private pointerGesture: ViewportPointerGesture | null = null;
   private pinchGesture: ViewportPinchGesture | null = null;
   private readonly touchPointers = new Map<number, { x: number; y: number }>();
@@ -487,16 +491,14 @@ export class Chart {
     this.width = options.width ?? container.clientWidth;
     this.height = options.height ?? container.clientHeight;
 
-    this.canvas = document.createElement("canvas");
-    this.canvas.setAttribute("role", "img");
-    this.canvas.setAttribute("aria-label", "Financial price chart");
-    this.canvas.tabIndex = 0;
-    this.canvas.style.display = "block";
-    this.canvas.style.width = "100%";
-    this.canvas.style.height = "100%";
-    this.canvas.style.touchAction = "none";
-    this.container.appendChild(this.canvas);
-    this.renderer = new CanvasRenderer(this.canvas);
+    this.renderer = createChartRenderer(container);
+    this.surface = this.renderer.mount(container, {
+      size: { width: this.width, height: this.height, devicePixelRatio: this.devicePixelRatio },
+      theme: this.theme,
+      role: "img",
+      accessibilityLabel: "Financial price chart",
+    });
+    this.renderScheduler = new RenderScheduler(createBrowserFrameClock(), (invalidations) => this.flushRender(invalidations));
     this.pluginRegistry = new PluginRegistry({
       registerIndicator: (definition) => {
         this.registerIndicator(definition);
@@ -549,7 +551,7 @@ export class Chart {
     this.refreshWorkerIndicatorsFromInput();
     this.resetLiveAlerts(candles.at(-1));
     this.emit("dataUpdated", { kind: "set", time: candles.at(-1)?.time ?? null, appendOnly: false });
-    this.render();
+    this.render("data");
   }
 
   public update(candle: Candle): void {
@@ -575,7 +577,7 @@ export class Chart {
     const alertCandle = adjustedView ? this.model.allCandles.at(-1) ?? candle : candle;
     this.evaluateLiveAlerts(alertCandle, appendOnly ? "append" : "correction");
     this.emit("dataUpdated", { kind: "update", time: candle.time, appendOnly });
-    this.render();
+    this.render("data");
   }
 
   /** Replace the bounded trade-print source used by Footprint, CVD, and Time & Sales. */
@@ -586,7 +588,7 @@ export class Chart {
     this.replaceMarketTrades(values);
     this.orderFlowRevision += 1;
     this.refreshOrderFlowPresentation();
-    this.render();
+    this.render("data");
   }
 
   /** Insert or revise one provider-normalized trade print. */
@@ -761,7 +763,7 @@ export class Chart {
     this.assertReplayStructureMutationAllowed();
     this.footprintDisplay = normalizeFootprintDisplay({ ...this.footprintDisplay, ...options });
     this.updateOrderFlowWorkspaceReference();
-    this.render();
+    this.render("layout");
   }
 
   public getFootprintOptions(): Required<FootprintDisplayOptions> {
@@ -1304,6 +1306,7 @@ export class Chart {
     this.activeDrawing = null;
     this.crosshair = null;
     this.theme = { ...parsed.chart.theme };
+    this.renderer.setTheme(this.theme);
     this.locale = parsed.chart.locale;
     this.timeZone = parsed.chart.timeZone;
     this.pricePrecision = normalizePricePrecision(parsed.chart.pricePrecision);
@@ -1961,7 +1964,7 @@ export class Chart {
     this.selectedDrawingIds.clear();
     this.selectedDrawingIds.add(drawing.id);
     this.emit("drawingSelection", { id: drawing.id });
-    this.render();
+    this.render("drawing");
     return drawing;
   }
 
@@ -1972,7 +1975,7 @@ export class Chart {
     this.selectedDrawingIds.delete(id);
     if (this.selectedDrawingId === id) this.selectedDrawingId = this.selectedDrawingIds.values().next().value ?? null;
     this.emit("drawingSelection", { id: this.selectedDrawingId });
-    this.render();
+    this.render("drawing");
   }
 
   public setDrawingStyle(id: string, style: DrawingStyle): void {
@@ -1980,7 +1983,7 @@ export class Chart {
     this.assertReplayStructureMutationAllowed();
     this.drawingEngine.setStyle(id, style);
     this.emit("drawingSelection", { id: this.selectedDrawingId });
-    this.render();
+    this.render("drawing");
   }
 
   /** Apply a validated, non-history drawing preview for settings UIs. */
@@ -1988,14 +1991,14 @@ export class Chart {
     this.assertAlive();
     this.assertReplayStructureMutationAllowed();
     this.drawingEngine.preview(id, patch);
-    this.render();
+    this.render("drawing");
   }
 
   /** Discard a non-history drawing preview. */
   public clearDrawingPreview(id: string): void {
     this.assertAlive();
     this.drawingEngine.clearPreview(id);
-    this.render();
+    this.render("drawing");
   }
 
   /** Commit a preview as one undoable drawing transaction. */
@@ -2004,7 +2007,7 @@ export class Chart {
     this.assertReplayStructureMutationAllowed();
     const changed = this.drawingEngine.commitPreview(id);
     if (changed) this.emit("drawingSelection", { id: this.selectedDrawingId });
-    this.render();
+    this.render("drawing");
     return changed;
   }
 
@@ -2012,14 +2015,14 @@ export class Chart {
     this.assertAlive();
     this.assertReplayStructureMutationAllowed();
     this.drawingEngine.setPoints(id, points);
-    this.render();
+    this.render("drawing");
   }
 
   public setDrawingText(id: string, text: string): void {
     this.assertAlive();
     this.assertReplayStructureMutationAllowed();
     this.drawingEngine.setText(id, text);
-    this.render();
+    this.render("drawing");
   }
 
   public setDrawingVisibility(id: string, visible: boolean): void {
@@ -2036,7 +2039,7 @@ export class Chart {
     this.assertReplayStructureMutationAllowed();
     this.drawingEngine.setZIndex(id, zIndex);
     this.emit("drawingSelection", { id: this.selectedDrawingId });
-    this.render();
+    this.render("drawing");
   }
 
   public getDrawings(): DrawingSnapshot[] {
@@ -2062,7 +2065,7 @@ export class Chart {
     if (id !== null) this.selectedDrawingIds.add(id);
     this.selectedDrawingId = id;
     this.emit("drawingSelection", { id });
-    this.render();
+    this.render("drawing");
   }
 
   public getSelectedDrawingId(): string | null {
@@ -2254,7 +2257,7 @@ export class Chart {
     this.assertAlive();
     this.cancelDrawing();
     this.drawingCursorMode = value;
-    this.canvas.style.cursor = cursorForDrawingMode(value);
+    this.renderer.setCursor(cursorForDrawingMode(value));
     this.render();
   }
 
@@ -2401,7 +2404,7 @@ export class Chart {
     // crosshair/eraser/pointer utility modes behind so the next pointer event
     // is arbitrated by the drawing state machine.
     this.drawingCursorMode = "cursor";
-    this.canvas.style.cursor = cursorForDrawingMode("cursor");
+    this.renderer.setCursor(cursorForDrawingMode("cursor"));
     this.drawingEngine.setToolUsage(type);
     if (options.snap === undefined) options = { ...options, snap: this.drawingEngine.getWorkspaceState().snapMode };
     this.pendingDrawing = { type, options: { ...options }, points: [] };
@@ -2430,7 +2433,7 @@ export class Chart {
       this.selectedDrawingId = null;
     }
     for (const id of [...this.selectedDrawingIds]) if (!this.getDrawings().some((drawing) => drawing.id === id)) this.selectedDrawingIds.delete(id);
-    if (changed) this.render();
+    if (changed) this.render("drawing");
     return changed;
   }
 
@@ -2441,7 +2444,7 @@ export class Chart {
       this.selectedDrawingId = null;
     }
     for (const id of [...this.selectedDrawingIds]) if (!this.getDrawings().some((drawing) => drawing.id === id)) this.selectedDrawingIds.delete(id);
-    if (changed) this.render();
+    if (changed) this.render("drawing");
     return changed;
   }
 
@@ -2869,27 +2872,23 @@ export class Chart {
     const nextWidth = Math.max(0, Math.floor(width));
     const nextHeight = Math.max(0, Math.floor(height));
     const nextDevicePixelRatio = typeof window === "undefined" ? 1 : Math.max(1, window.devicePixelRatio || 1);
-    const pixelWidth = Math.max(1, Math.floor(nextWidth * nextDevicePixelRatio));
-    const pixelHeight = Math.max(1, Math.floor(nextHeight * nextDevicePixelRatio));
-    if (this.width === nextWidth && this.height === nextHeight && this.devicePixelRatio === nextDevicePixelRatio && this.canvas.width === pixelWidth && this.canvas.height === pixelHeight) return;
+    if (this.resizeInitialized && this.width === nextWidth && this.height === nextHeight && this.devicePixelRatio === nextDevicePixelRatio) return;
     this.width = nextWidth;
     this.height = nextHeight;
     this.devicePixelRatio = nextDevicePixelRatio;
-    if (this.canvas.width !== pixelWidth) {
-      this.canvas.width = pixelWidth;
-    }
-    if (this.canvas.height !== pixelHeight) {
-      this.canvas.height = pixelHeight;
-    }
+    this.resizeInitialized = true;
+    this.coordinateCache = null;
+    this.renderer.resize({ width: nextWidth, height: nextHeight, devicePixelRatio: nextDevicePixelRatio });
     this.model.resize(this.width);
     this.emitViewportChange();
-    this.render();
+    this.render("layout");
   }
 
   public setOptions(options: ChartOptions): void {
     this.assertAlive();
     if (options.theme !== undefined) {
       this.theme = resolveTheme(options.theme);
+      this.renderer.setTheme(this.theme);
     }
     if (options.locale !== undefined) {
       this.locale = options.locale;
@@ -2910,7 +2909,7 @@ export class Chart {
       this.resize(options.width ?? this.width, options.height ?? this.height);
       return;
     }
-    this.render();
+    this.render(options.theme === undefined ? "scene" : "theme");
   }
 
   /** Configure the primary price pane without duplicating scale logic in consumers. */
@@ -3357,7 +3356,6 @@ export class Chart {
     this.rawCandlesSharedWithModel = false;
     this.corporateActionDataset = null;
     this.corporateActionWorkspaceReference = null;
-    this.baseFrame = null;
     this.pointerGesture = null;
     this.pinchGesture = null;
     this.touchPointers.clear();
@@ -3374,26 +3372,23 @@ export class Chart {
       else if (typeof window !== "undefined") window.clearTimeout(this.resizeFrame);
       this.resizeFrame = null;
     }
-    this.cancelViewportRender();
-    this.canvas.removeEventListener("pointerdown", this.handlePointerDown);
-    this.canvas.removeEventListener("pointermove", this.handlePointerMove);
-    this.canvas.removeEventListener("pointerup", this.handlePointerUp);
-    this.canvas.removeEventListener("pointercancel", this.handlePointerUp);
-    this.canvas.removeEventListener("pointerleave", this.handlePointerLeave);
-    this.canvas.removeEventListener("touchstart", this.handleTouchStart);
-    this.canvas.removeEventListener("touchend", this.handleTouchEnd);
-    this.canvas.removeEventListener("touchcancel", this.handleTouchEnd);
-    this.canvas.removeEventListener("wheel", this.handleWheel);
-    this.canvas.removeEventListener("dblclick", this.handleDoubleClick);
-    this.canvas.removeEventListener("contextmenu", this.handleContextMenu);
-    this.canvas.removeEventListener("keydown", this.handleKeyDown);
+    this.renderScheduler.dispose();
+    this.surface.removeEventListener("pointerdown", this.handlePointerDown);
+    this.surface.removeEventListener("pointermove", this.handlePointerMove);
+    this.surface.removeEventListener("pointerup", this.handlePointerUp);
+    this.surface.removeEventListener("pointercancel", this.handlePointerUp);
+    this.surface.removeEventListener("pointerleave", this.handlePointerLeave);
+    this.surface.removeEventListener("touchstart", this.handleTouchStart);
+    this.surface.removeEventListener("touchend", this.handleTouchEnd);
+    this.surface.removeEventListener("touchcancel", this.handleTouchEnd);
+    this.surface.removeEventListener("wheel", this.handleWheel);
+    this.surface.removeEventListener("dblclick", this.handleDoubleClick);
+    this.surface.removeEventListener("contextmenu", this.handleContextMenu);
+    this.surface.removeEventListener("keydown", this.handleKeyDown);
     this.touchPointers.clear();
     this.pinchGesture = null;
-    // Release GPU/backing-store pixels and renderer frame caches before detach.
+    this.coordinateCache = null;
     this.renderer.dispose();
-    this.canvas.width = 0;
-    this.canvas.height = 0;
-    this.canvas.remove();
     this.listeners.clear();
   }
 
@@ -3437,7 +3432,7 @@ export class Chart {
   }
 
   private clientPosition(clientX: number, clientY: number): { readonly x: number; readonly y: number } {
-    const bounds = this.canvas.getBoundingClientRect();
+    const bounds = this.surface.getBoundingClientRect();
     const scaleX = bounds.width > 0 ? this.width / bounds.width : 1;
     const scaleY = bounds.height > 0 ? this.height / bounds.height : 1;
     return {
@@ -3451,7 +3446,7 @@ export class Chart {
     readonly last: { left: number; right: number; top: number; bottom: number } | undefined;
   } {
     const data = this.model.getVisibleData();
-    const panes = getPaneBounds(this.width, this.height, data.panes, this.priceScale.axisPosition);
+    const panes = this.getCoordinates(data).panes;
     return {
       main: panes.find((pane) => pane.id === "main") ?? panes[0],
       last: panes.at(-1),
@@ -3460,32 +3455,32 @@ export class Chart {
 
   private updateViewportCursor(position: { readonly x: number; readonly y: number }): void {
     if (this.drawingCursorMode !== "cursor") {
-      this.canvas.style.cursor = cursorForDrawingMode(this.drawingCursorMode);
+      this.renderer.setCursor(cursorForDrawingMode(this.drawingCursorMode));
       return;
     }
     const gesture = this.pointerGesture;
     if (gesture !== null) {
-      this.canvas.style.cursor = gesture.mode === "price-scale"
+      this.renderer.setCursor(gesture.mode === "price-scale"
         ? "ns-resize"
         : gesture.mode === "time-scale"
           ? "ew-resize"
-          : "grabbing";
+          : "grabbing");
       return;
     }
     const { main, last } = this.getViewportInteractionBounds();
     if (main === undefined || last === undefined || (!this.interaction.pointerPan && !this.interaction.axisResize)) {
-      this.canvas.style.cursor = "default";
+      this.renderer.setCursor("default");
       return;
     }
     const axis = this.axisInteraction(position, main);
     if (axis === "price-scale" && this.interaction.axisResize) {
-      this.canvas.style.cursor = "ns-resize";
+      this.renderer.setCursor("ns-resize");
     } else if (axis === "time-scale" && this.interaction.axisResize) {
-      this.canvas.style.cursor = "ew-resize";
+      this.renderer.setCursor("ew-resize");
     } else if (this.interaction.pointerPan && position.x >= main.left && position.x <= main.right && position.y >= main.top && position.y <= last.bottom) {
-      this.canvas.style.cursor = "grab";
+      this.renderer.setCursor("grab");
     } else {
-      this.canvas.style.cursor = "default";
+      this.renderer.setCursor("default");
     }
   }
 
@@ -3516,7 +3511,7 @@ export class Chart {
       anchorPrice: primary.scale.priceForY(position.y),
       paneHeight: Math.max(1, main.bottom - main.top),
     };
-    this.canvas.setPointerCapture(event.pointerId);
+    this.surface.setPointerCapture(event.pointerId);
     this.updateViewportCursor(position);
     return true;
   }
@@ -3551,7 +3546,7 @@ export class Chart {
       paneHeight: Math.max(1, main.bottom - main.top),
     };
     this.pointerGesture = null;
-    this.canvas.style.cursor = "grabbing";
+    this.renderer.setCursor("grabbing");
     return true;
   }
 
@@ -3633,13 +3628,13 @@ export class Chart {
   }
 
   private readonly handlePointerDown = (event: PointerEvent): void => {
-    syncInteractionSize(this.canvas, this.width, this.height, (width, height) => this.resize(width, height));
+    syncInteractionSize(this.surface, this.width, this.height, (width, height) => this.resize(width, height));
     const position = this.pointerPosition(event);
     this.updateViewportCursor(position);
     if (event.pointerType === "touch" && this.activeDrawing === null && this.pendingDrawing === null && this.pendingAnchoredVwapId === null) {
       this.touchPointers.set(event.pointerId, position);
       if (this.touchPointers.size >= 2 && this.beginPinchGesture()) {
-        this.canvas.setPointerCapture(event.pointerId);
+        this.surface.setPointerCapture(event.pointerId);
         event.preventDefault();
         return;
       }
@@ -3656,7 +3651,7 @@ export class Chart {
         if (this.handlePendingDrawingPoint(position)) {
           this.pendingDrawingPointerId = event.pointerId;
           this.pendingDrawingFreehand = true;
-          this.canvas.setPointerCapture(event.pointerId);
+          this.surface.setPointerCapture(event.pointerId);
           event.preventDefault();
           return;
         }
@@ -3702,7 +3697,7 @@ export class Chart {
             time: drawingContext.converter.timeForX(position.x),
             price: drawingContext.converter.priceForY(position.y),
           };
-          this.canvas.setPointerCapture(event.pointerId);
+          this.surface.setPointerCapture(event.pointerId);
         }
         this.render();
         return;
@@ -3724,7 +3719,7 @@ export class Chart {
   };
 
   private readonly handleTouchStart = (event: TouchEvent): void => {
-    syncInteractionSize(this.canvas, this.width, this.height, (width, height) => this.resize(width, height));
+    syncInteractionSize(this.surface, this.width, this.height, (width, height) => this.resize(width, height));
     const touch = event.changedTouches[0];
     if (touch === undefined) return;
     const position = this.clientPosition(touch.clientX, touch.clientY);
@@ -3917,16 +3912,16 @@ export class Chart {
     }
     this.pointerGesture = null;
     this.activeDrawing = null;
-    this.canvas.style.cursor = cursorForDrawingMode(this.drawingCursorMode);
-    if (this.canvas.hasPointerCapture(event.pointerId)) {
-      this.canvas.releasePointerCapture(event.pointerId);
+    this.renderer.setCursor(cursorForDrawingMode(this.drawingCursorMode));
+    if (this.surface.hasPointerCapture(event.pointerId)) {
+      this.surface.releasePointerCapture(event.pointerId);
     }
     this.updateViewportCursor(position);
   };
 
   private readonly handlePointerLeave = (): void => {
     if (this.pointerGesture === null && this.pinchGesture === null) {
-      this.canvas.style.cursor = "default";
+      this.renderer.setCursor("default");
       this.crosshair = null;
       if (this.interaction.crosshair) this.emitCrosshair(null, null);
       this.renderCrosshairFrame();
@@ -3997,7 +3992,7 @@ export class Chart {
       }
       if (this.pointerGesture !== null) {
         this.pointerGesture = null;
-        this.canvas.style.cursor = "crosshair";
+        this.renderer.setCursor("crosshair");
         event.preventDefault();
         return;
       }
@@ -4017,24 +4012,25 @@ export class Chart {
   };
 
   private attachInteractions(): void {
-    this.canvas.addEventListener("pointerdown", this.handlePointerDown);
-    this.canvas.addEventListener("pointermove", this.handlePointerMove);
-    this.canvas.addEventListener("pointerup", this.handlePointerUp);
-    this.canvas.addEventListener("pointercancel", this.handlePointerUp);
-    this.canvas.addEventListener("pointerleave", this.handlePointerLeave);
-    this.canvas.addEventListener("touchstart", this.handleTouchStart, { passive: false });
-    this.canvas.addEventListener("touchend", this.handleTouchEnd);
-    this.canvas.addEventListener("touchcancel", this.handleTouchEnd);
-    this.canvas.addEventListener("wheel", this.handleWheel, { passive: false });
-    this.canvas.addEventListener("dblclick", this.handleDoubleClick);
-    this.canvas.addEventListener("contextmenu", this.handleContextMenu);
-    this.canvas.addEventListener("keydown", this.handleKeyDown);
+    this.surface.addEventListener("pointerdown", this.handlePointerDown);
+    this.surface.addEventListener("pointermove", this.handlePointerMove);
+    this.surface.addEventListener("pointerup", this.handlePointerUp);
+    this.surface.addEventListener("pointercancel", this.handlePointerUp);
+    this.surface.addEventListener("pointerleave", this.handlePointerLeave);
+    this.surface.addEventListener("touchstart", this.handleTouchStart, { passive: false });
+    this.surface.addEventListener("touchend", this.handleTouchEnd);
+    this.surface.addEventListener("touchcancel", this.handleTouchEnd);
+    this.surface.addEventListener("wheel", this.handleWheel, { passive: false });
+    this.surface.addEventListener("dblclick", this.handleDoubleClick);
+    this.surface.addEventListener("contextmenu", this.handleContextMenu);
+    this.surface.addEventListener("keydown", this.handleKeyDown);
   }
 
   private emitCrosshair(x: number | null, y: number | null, timeOverride?: number): void {
     const data = this.model.getVisibleData();
     const event: CrosshairMoveEvent = { time: null, price: null, formattedPrice: null, x: x ?? 0, y: y ?? 0, series: [] };
-    const bounds = getPaneBounds(this.width, this.height, data.panes, this.priceScale.axisPosition);
+    const coordinates = this.getCoordinates(data);
+    const bounds = coordinates.panes;
     const firstPane = bounds[0];
     const activePane = bounds.find((pane) => y !== null && y >= pane.top && y <= pane.bottom);
     if (timeOverride !== undefined && Number.isFinite(timeOverride)) {
@@ -4058,13 +4054,9 @@ export class Chart {
       && data.viewportStartTime !== null
       && data.viewportEndTime !== null
     ) {
-      const paneData = data.panes.find((pane) => pane.id === activePane.id);
-      const scale = createPanePriceScale(
-        paneData?.series ?? [],
-        activePane,
-        activePane.id === "main" ? this.getResolvedPriceScaleConfiguration() : undefined,
-      );
-      const timeScale = this.createViewportTimeScale(data, { start: firstPane.left, end: firstPane.right });
+      const scale = coordinates.priceScale(activePane.id);
+      const timeScale = coordinates.timeScale;
+      if (scale === undefined || timeScale === null) return;
       event.time = Math.round(timeScale.timeForX(x));
       event.price = scale.priceForY(y);
       event.formattedPrice = scale.formatPrice(event.price, this.pricePrecision);
@@ -4096,103 +4088,56 @@ export class Chart {
     handlers?.forEach((handler) => handler(event as never));
   }
 
-  private render(): void {
-    this.cancelViewportRender();
+  private render(invalidation: RendererInvalidation = "scene"): void {
+    this.renderScheduler.request(invalidation, "sync");
+  }
+
+  private flushRender(invalidations: readonly RendererInvalidation[]): void {
+    if (this.destroyed) return;
+    if (invalidations.every((invalidation) => invalidation === "crosshair")) {
+      this.renderer.renderOverlay({ revision: this.renderRevision, crosshair: this.crosshair });
+      return;
+    }
     const visibleData = this.model.getVisibleData();
+    const coordinates = this.getCoordinates(visibleData);
     this.updateCanvasAccessibility(visibleData);
     const drawingContext = this.getDrawingContext();
-    this.renderer.render(
-      visibleData,
-      { width: this.width, height: this.height, devicePixelRatio: this.devicePixelRatio },
-      this.theme,
-      {
+    const scene: RendererScene = {
+      revision: ++this.renderRevision,
+      data: visibleData,
+      coordinates,
+      clipPanes: coordinates.panes,
+      currentPriceMarker: this.getCurrentPriceMarker(visibleData),
+      theme: this.theme,
+      options: {
         locale: this.locale,
         timeZone: this.timeZone,
         pricePrecision: this.pricePrecision,
         direction: this.direction,
         priceScale: this.getResolvedPriceScaleConfiguration(),
       },
-      null,
-        drawingContext === null ? [] : this.drawingEngine.getRenderItems(drawingContext.converter, drawingContext.bounds, (drawing) => this.isDrawingVisibleInChart(drawing)),
-      this.selectedDrawingId,
-      this.getPluginOverlayItems(),
-      [...this.selectedDrawingIds],
-    );
-    this.baseFrame = null;
-    this.baseFrameWidth = 0;
-    this.baseFrameHeight = 0;
-    if (this.crosshair !== null) {
-      this.captureBaseFrame();
-      this.renderer.renderCrosshair(this.crosshair);
-    }
+      drawings: drawingContext === null ? [] : this.drawingEngine.getRenderItems(drawingContext.converter, drawingContext.bounds, (drawing) => this.isDrawingVisibleInChart(drawing)),
+      selectedDrawingId: this.selectedDrawingId,
+      selectedDrawingIds: [...this.selectedDrawingIds],
+      overlays: this.getPluginOverlayItems(),
+      layerOrder: CANVAS_LAYER_ORDER,
+    };
+    this.renderer.render({ revision: scene.revision, invalidations, scene, crosshair: this.crosshair });
   }
 
   private renderCrosshairFrame(): void {
-    // A pending viewport frame owns the next full render. It reads the latest
-    // crosshair value, so flushing here would turn rapid pan/zoom plus pointer
-    // movement back into redundant synchronous full renders.
-    if (this.viewportRenderFrame !== null) return;
-    if (this.crosshair === null && this.baseFrame === null) return;
-    if (this.baseFrame === null) this.captureBaseFrame();
-    if (this.baseFrame !== null && this.baseFrameWidth === this.canvas.width && this.baseFrameHeight === this.canvas.height) {
-      const context = this.canvas.getContext("2d");
-      if (context !== null) {
-        context.putImageData(this.baseFrame, 0, 0);
-        this.renderer.renderCrosshair(this.crosshair);
-        return;
-      }
-    }
-    this.render();
-  }
-
-  private captureBaseFrame(): void {
-    const context = this.canvas.getContext("2d");
-    if (context === null || this.canvas.width <= 0 || this.canvas.height <= 0) {
-      this.baseFrame = null;
-      this.baseFrameWidth = 0;
-      this.baseFrameHeight = 0;
-      return;
-    }
-    try {
-      this.baseFrame = context.getImageData(0, 0, this.canvas.width, this.canvas.height);
-      this.baseFrameWidth = this.canvas.width;
-      this.baseFrameHeight = this.canvas.height;
-    } catch {
-      // A non-readable rendering surface falls back to the normal full render.
-      this.baseFrame = null;
-      this.baseFrameWidth = 0;
-      this.baseFrameHeight = 0;
-    }
+    if (!this.destroyed) this.renderScheduler.request("crosshair", "sync");
   }
 
   /** Coalesce high-frequency viewport changes while keeping model state synchronous. */
   private scheduleViewportRender(): void {
-    if (this.destroyed || this.viewportRenderFrame !== null) return;
-    if (typeof window === "undefined") {
-      this.render();
-      return;
-    }
-    const renderFrame = (): void => {
-      this.viewportRenderFrame = null;
-      if (!this.destroyed) this.render();
-    };
-    this.viewportRenderFrame = typeof window.requestAnimationFrame === "function"
-      ? window.requestAnimationFrame(renderFrame)
-      : window.setTimeout(renderFrame, 0);
-  }
-
-  private cancelViewportRender(): void {
-    if (this.viewportRenderFrame === null) return;
-    if (typeof window !== "undefined" && typeof window.cancelAnimationFrame === "function") window.cancelAnimationFrame(this.viewportRenderFrame);
-    else if (typeof window !== "undefined") window.clearTimeout(this.viewportRenderFrame);
-    this.viewportRenderFrame = null;
+    if (!this.destroyed) this.renderScheduler.request("viewport", "frame");
   }
 
   /** Keep the Canvas2D chart discoverable to assistive technology without exposing internal stores. */
   private updateCanvasAccessibility(data: VisibleChartData): void {
     if (data.times.length === 0) {
-      this.canvas.setAttribute(
-        "aria-label",
+      this.renderer.setAccessibilityLabel(
         data.viewportStartTime === null || data.viewportEndTime === null
           ? "Financial price chart; no data loaded"
           : "Financial price chart; blank viewport outside the loaded data",
@@ -4206,8 +4151,7 @@ export class Chart {
     const latestClose = latest === undefined
       ? ""
       : `; latest close ${latest.close.toLocaleString(this.locale, { maximumFractionDigits: this.pricePrecision })}`;
-    this.canvas.setAttribute(
-      "aria-label",
+    this.renderer.setAccessibilityLabel(
       `Financial price chart; ${unit}${latestClose}; ${visibleSeries} visible series; ${Math.max(1, visiblePanes)} panes`,
     );
   }
@@ -4695,19 +4639,16 @@ export class Chart {
 
   private getPluginRenderContext(): PluginRenderContext | null {
     const data = this.model.getVisibleData();
-    if (data.viewportStartTime === null || data.viewportEndTime === null) return null;
-    const paneBounds = getPaneBounds(this.width, this.height, data.panes, this.priceScale.axisPosition);
+    const coordinates = this.getCoordinates(data);
+    const paneBounds = coordinates.panes;
+    const timeScale = coordinates.timeScale;
+    if (data.viewportStartTime === null || data.viewportEndTime === null || timeScale === null) return null;
     const firstPane = paneBounds[0];
     if (firstPane === undefined) return null;
-    const timeScale = this.createViewportTimeScale(data, { start: firstPane.left, end: firstPane.right });
     const paneContexts = new Map<string, PluginPaneRenderContext>();
     for (const pane of paneBounds) {
-      const paneData = data.panes.find((candidate) => candidate.id === pane.id);
-      const priceScale = createPanePriceScale(
-        paneData?.series ?? [],
-        pane,
-        pane.id === "main" ? this.getResolvedPriceScaleConfiguration() : undefined,
-      );
+      const priceScale = coordinates.priceScale(pane.id);
+      if (priceScale === undefined) continue;
       paneContexts.set(pane.id, {
         ...pane,
         xForTime: (time) => timeScale.xForTime(time),
@@ -4796,7 +4737,7 @@ export class Chart {
   private axisInteraction(position: { readonly x: number; readonly y: number }, bounds: { readonly left: number; readonly right: number; readonly top: number; readonly bottom: number }): "price-scale" | "time-scale" | null {
     const inPriceGutter = (position.x >= 0 && position.x < bounds.left) || (position.x > bounds.right && position.x <= this.width);
     if (inPriceGutter && position.y >= bounds.top && position.y <= bounds.bottom) return "price-scale";
-    const lastPane = getPaneBounds(this.width, this.height, this.model.getVisibleData().panes, this.priceScale.axisPosition).at(-1);
+    const lastPane = this.getCoordinates().panes.at(-1);
     if (lastPane !== undefined && position.y >= lastPane.bottom && position.x >= bounds.left && position.x <= bounds.right) return "time-scale";
     return null;
   }
@@ -4843,26 +4784,49 @@ export class Chart {
 
   private getPrimaryScaleContext(): { bounds: { left: number; right: number; top: number; bottom: number }; timeScale: TimeScale; scale: import("./core/scales.js").PriceScale } | null {
     const data = this.model.getVisibleData();
-    if (data.viewportStartTime === null || data.viewportEndTime === null) return null;
-    const paneBounds = getPaneBounds(this.width, this.height, data.panes, this.priceScale.axisPosition);
-    const bounds = paneBounds.find((pane) => pane.id === "main") ?? paneBounds[0];
-    if (bounds === undefined) return null;
-    const series = data.panes.find((pane) => pane.id === bounds.id)?.series ?? data.series;
+    const coordinates = this.getCoordinates(data);
+    const bounds = coordinates.pane("main") ?? coordinates.panes[0];
+    const timeScale = coordinates.timeScale;
+    const scale = coordinates.priceScale(bounds?.id ?? "main");
+    if (bounds === undefined || timeScale === null || scale === undefined) return null;
     return {
       bounds,
-      timeScale: this.createViewportTimeScale(data, { start: bounds.left, end: bounds.right }),
-      scale: createPanePriceScale(series, bounds, this.getResolvedPriceScaleConfiguration()),
+      timeScale,
+      scale,
     };
   }
 
-  private createViewportTimeScale(
-    data: VisibleChartData,
-    pixels: { readonly start: number; readonly end: number },
-  ): TimeScale {
-    if (data.viewportStartTime === null || data.viewportEndTime === null) {
-      throw new Error("A viewport time domain is required");
+  private getCoordinates(data: VisibleChartData = this.model.getVisibleData()): ChartCoordinateSystem {
+    const priceScale = this.getResolvedPriceScaleConfiguration();
+    const key = JSON.stringify([this.width, this.height, this.devicePixelRatio, this.direction, priceScale]);
+    if (this.coordinateCache?.data === data && this.coordinateCache.key === key) return this.coordinateCache.coordinates;
+    const coordinates = createChartCoordinateSystem(data, {
+      width: this.width,
+      height: this.height,
+      devicePixelRatio: this.devicePixelRatio,
+    }, { direction: this.direction, priceScale });
+    this.coordinateCache = { data, key, coordinates };
+    return coordinates;
+  }
+
+  private getCurrentPriceMarker(data: VisibleChartData): CurrentPriceMarker | null {
+    const mainPane = data.panes.find((pane) => pane.id === "main");
+    const series = mainPane?.series.find((item) => item.style.visible !== false && isCandleSeriesType(item.type));
+    if (series === undefined) return null;
+    let candle: Candle | undefined;
+    for (const point of series.data) {
+      if ("open" in point && "high" in point && "low" in point && "close" in point) candle = point;
     }
-    return new TimeScale([data.viewportStartTime, data.viewportEndTime], pixels, this.direction);
+    if (candle === undefined) return null;
+    return {
+      paneId: series.paneId,
+      time: candle.time,
+      open: candle.open,
+      close: candle.close,
+      ...(series.scaleReferencePrice === undefined ? {} : { scaleReferencePrice: series.scaleReferencePrice }),
+      ...(series.style.upColor === undefined ? {} : { upColor: series.style.upColor }),
+      ...(series.style.downColor === undefined ? {} : { downColor: series.style.downColor }),
+    };
   }
 
   private replaceRawCandles(candles: readonly Candle[]): void {

@@ -1,6 +1,6 @@
 # 06 — Improvement backlog
 
-This backlog is ordered by priority. IDs are stable references for follow-up planning, not repository issue numbers. Acceptance criteria are intended to be observable in future tests, benchmark reports, or screenshots. The items record the Task 02 audit baseline; Task 03 status changes for OK-002 are recorded below.
+This backlog is ordered by priority. IDs are stable references for follow-up planning, not repository issue numbers. Acceptance criteria are intended to be observable in future tests, benchmark reports, or screenshots. The items record the Task 02 audit baseline; later Task 03 and Task 04 status changes are recorded below.
 
 | ID | Priority | Affected modules | Dependencies | Measurable acceptance criteria |
 | --- | --- | --- | --- | --- |
@@ -30,7 +30,7 @@ This backlog is ordered by priority. IDs are stable references for follow-up pla
 ## Suggested sequencing
 
 1. OK-001 was resolved with the Task 02 browser diagnostic harness fix. OK-002 is resolved and browser-verified by Task 03.
-2. Review and approve OK-003 before changing core renderer architecture; retain the current public API as the compatibility boundary.
+2. **OK-003 — RESOLVED in Task 04.** The internal renderer port and Canvas2D composition boundary are implemented and covered by focused unit/browser tests; the public API remains unchanged.
 3. Fix the Studio/Widget presentation and mobile compatibility after the owner accepts the visual findings.
 4. Address dense-series and correction-update performance against recorded baselines.
 5. Treat package, license, CI and accessibility gates as explicit release decisions, not chart feature work.
@@ -39,3 +39,9 @@ This backlog is ordered by priority. IDs are stable references for follow-up pla
 
 - **OK-002 — RESOLVED.** The Next.js example now creates the two-chart layout before loading each chart through the supported local `Datafeed` contract. The regression at `tests/react-browser/widget-integration.spec.ts` verifies actual per-chart candle counts and confirmed identities; Load, Enter, repeated requests, rapid symbol/timeframe changes, unsupported symbols, empty data, feed errors, recovery, active-chart selection, and Strict Mode cleanup pass in Chromium production. Historical captures and diagnostic output are retained in the private audit archive.
 - No Widget or core public API was changed. A separate unrelated Studio browser-suite failure is recorded in the Task 03 delivery report and was not folded into this item.
+
+## Task 04 status update
+
+- **OK-003 — RESOLVED.** `Chart` now depends on the internal `ChartRenderer` contract and the renderer factory composition boundary. Canvas2D remains the default. Shared coordinates, revisioned scene inputs, a per-chart scheduler, and a test renderer seam are covered by renderer unit/browser tests. API snapshot and package-consumer checks passed. Browser screenshots from the same deterministic Chromium states matched the starting baseline pixel-for-pixel at desktop and narrow viewport sizes.
+- **OK-008 — PARTIAL.** The default Chromium suite now runs at four workers, based on the Task 03.1 finding of 12 startup/module-load failures at 12 workers and a clean desktop run at four. Task 04 Chromium verification passed 84 tests with four existing skips. Compatibility projects were attempted: Firefox, WebKit, and mobile Safari could not launch because their Playwright browser executables are absent on the host; mobile Chrome retained the nine Task 02 failures. No coverage was removed, no retries or timeouts were increased, and no new skips were added. Provisioned-browser compatibility and two clean multi-browser runs remain outstanding.
+- OK-005, OK-006, and OK-022 remain separate performance backlog items. Task 04 recorded matched baseline/current renderer benchmark observations but did not change calculation, Heikin-Ashi, dense-indicator, or historical-correction algorithms.

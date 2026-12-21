@@ -1,139 +1,133 @@
-import { PriceScale, TimeScale } from "../core/scales.js";
-import { isCandleSeriesType } from "../core/candle-series.js";
-import type { VisibleChartData, VisiblePaneData } from "../core/chart-model.js";
 import type { SeriesSnapshot } from "../core/series-store.js";
-import type { AxisLabelFormat, ChartDirection, ChartTheme, Candle, PriceScaleConfiguration, PriceScalePosition, SeriesPoint } from "../types.js";
-import type { DrawingRenderItem, DrawingStyle } from "../drawings/types.js";
-import type { PluginOverlayRenderItem } from "../extensions/types.js";
+import type { PriceScale, TimeScale } from "../core/scales.js";
+import type { AxisLabelFormat, ChartTheme, Candle, SeriesPoint } from "../types.js";
 import { prepareCandleRenderPoints, type CandleRenderPoint } from "./candle-lod.js";
+import type { PaneBounds } from "../core/chart-coordinates.js";
+import type { ChartCoordinateSystem } from "../core/chart-coordinates.js";
+import type { ChartRenderer, CurrentPriceMarker, RendererDataSnapshot, RendererFrame, RendererOverlayFrame, RenderOptions } from "./contract.js";
+import { CanvasAnnotationPainter } from "./canvas-annotation-painter.js";
+import { normalizeLineWidth, normalizeOpacity } from "./canvas-paint-utils.js";
 
-export interface RenderSize {
-  width: number;
-  height: number;
-  devicePixelRatio: number;
-}
-
-export interface RenderOptions {
-  locale: string;
-  timeZone: string;
-  pricePrecision: number;
-  direction: ChartDirection;
-  priceScale: PriceScaleConfiguration;
-}
-
-export interface PaneBounds {
-  id: string;
-  left: number;
-  right: number;
-  top: number;
-  bottom: number;
-}
-
-export interface PlotBounds extends PaneBounds {
-  volumeTop: number;
-  volumeBottom: number;
-}
-
-export function getPaneBounds(width: number, height: number, panes: readonly VisiblePaneData[], axisPosition: PriceScalePosition = "left"): PaneBounds[] {
-  const layout = panes.length === 0 ? [{ id: "main", preferredHeight: null, minHeight: 80, series: [] }] : panes;
-  const left = axisPosition === "right" ? 12 : 68;
-  const right = Math.max(left + 1, width - (axisPosition === "right" ? 68 : 12));
-  const top = 14;
-  const bottom = Math.max(top + 1, height - 30);
-  const gap = layout.length > 1 ? 8 : 0;
-  const available = Math.max(1, bottom - top - gap * (layout.length - 1));
-  const main = layout.find((pane) => pane.id === "main") ?? layout[0]!;
-  const nonMain = layout.filter((pane) => pane.id !== main.id);
-  const minimumMain = main.minHeight ?? 80;
-  const requestedNonMain = nonMain.reduce((sum, pane) => sum + Math.max(pane.preferredHeight ?? 140, pane.minHeight ?? 60), 0);
-  const requestedTotal = minimumMain + requestedNonMain;
-  const scale = requestedTotal > available ? available / Math.max(1, requestedTotal) : 1;
-  const mainHeight = scale === 1
-    ? Math.max(minimumMain, available - requestedNonMain)
-    : minimumMain * scale;
-  const heights = new Map<string, number>([[main.id, mainHeight]]);
-  for (const pane of nonMain) {
-    heights.set(pane.id, Math.max(pane.preferredHeight ?? 140, pane.minHeight ?? 60) * scale);
-  }
-
-  const bounds: PaneBounds[] = [];
-  let cursor = top;
-  for (const pane of layout) {
-    const paneHeight = Math.max(1, heights.get(pane.id) ?? available / layout.length);
-    bounds.push({ id: pane.id, left, right, top: cursor, bottom: cursor + paneHeight });
-    cursor += paneHeight + gap;
-  }
-  return bounds;
-}
-
-/** Backwards-compatible main/volume bounds helper for interaction consumers. */
-export function getPlotBounds(width: number, height: number, hasVolume = false): PlotBounds {
-  const panes: VisiblePaneData[] = [
-    { id: "main", preferredHeight: null, minHeight: 80, series: [] },
-    ...(hasVolume ? [{ id: "volume", preferredHeight: 120, minHeight: 60, series: [] }] : []),
-  ];
-  const bounds = getPaneBounds(width, height, panes);
-  const main = bounds[0] ?? { id: "main", left: 68, right: width - 12, top: 14, bottom: height - 30 };
-  const volume = bounds.find((pane) => pane.id === "volume");
-  return { ...main, volumeTop: volume?.top ?? main.bottom, volumeBottom: volume?.bottom ?? main.bottom };
-}
-
-export class CanvasRenderer {
+export class CanvasRenderer implements ChartRenderer {
+  public readonly capabilities = {
+    backend: "canvas2d",
+    seriesTypes: ["candlestick", "ohlc", "hollow-candlestick", "heikin-ashi", "line", "area", "baseline", "volume", "histogram"],
+    panes: true,
+    drawings: true,
+    pluginOverlays: true,
+    crosshair: true,
+    tooltips: true,
+    devicePixelRatio: true,
+    partialCrosshair: true,
+  } as const;
   private readonly candleRenderCache = new WeakMap<readonly Candle[], { key: string; points: CandleRenderPoint[] }>();
+  private readonly annotations = new CanvasAnnotationPainter(() => this.disposed);
   private overlayState: {
-    data: VisibleChartData;
-    size: RenderSize;
+    revision: number;
+    data: RendererDataSnapshot;
+    size: { width: number; height: number; devicePixelRatio: number };
     theme: ChartTheme;
     options: RenderOptions;
-    panes: PaneBounds[];
-    timeScale: TimeScale;
-    scales: Map<string, PriceScale>;
+    coordinates: ChartCoordinateSystem;
   } | null = null;
+  private canvas: HTMLCanvasElement | null = null;
+  private baseFrame: ImageData | null = null;
+  private baseFrameWidth = 0;
+  private baseFrameHeight = 0;
+  private theme: ChartTheme | null = null;
   private disposed = false;
 
-  public constructor(private readonly canvas: HTMLCanvasElement) {}
+  public mount(host: HTMLElement, options: { size: { width: number; height: number; devicePixelRatio: number }; theme: ChartTheme; role: "img"; accessibilityLabel: string }): HTMLElement {
+    if (this.disposed) throw new Error("Cannot mount a disposed renderer");
+    if (this.canvas !== null) throw new Error("Renderer is already mounted");
+    const canvas = document.createElement("canvas");
+    canvas.setAttribute("role", options.role);
+    canvas.setAttribute("aria-label", options.accessibilityLabel);
+    canvas.tabIndex = 0;
+    canvas.style.display = "block";
+    canvas.style.width = "100%";
+    canvas.style.height = "100%";
+    canvas.style.touchAction = "none";
+    host.appendChild(canvas);
+    this.canvas = canvas;
+    this.theme = options.theme;
+    this.resize(options.size);
+    return canvas;
+  }
+
+  public resize(size: { width: number; height: number; devicePixelRatio: number }): void {
+    const canvas = this.canvas;
+    if (canvas === null || this.disposed) return;
+    const pixelWidth = Math.max(1, Math.floor(size.width * size.devicePixelRatio));
+    const pixelHeight = Math.max(1, Math.floor(size.height * size.devicePixelRatio));
+    if (canvas.width !== pixelWidth) canvas.width = pixelWidth;
+    if (canvas.height !== pixelHeight) canvas.height = pixelHeight;
+    this.baseFrame = null;
+  }
+
+  public setTheme(theme: ChartTheme): void {
+    this.theme = theme;
+  }
+
+  public setAccessibilityLabel(label: string): void {
+    this.canvas?.setAttribute("aria-label", label);
+  }
+
+  public setCursor(cursor: string): void {
+    if (this.canvas !== null) this.canvas.style.cursor = cursor;
+  }
 
   /** Drop retained frame state and release the canvas backing store. */
   public dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
+    this.annotations.dispose();
     this.overlayState = null;
-    this.canvas.width = 0;
-    this.canvas.height = 0;
+    this.baseFrame = null;
+    this.baseFrameWidth = 0;
+    this.baseFrameHeight = 0;
+    if (this.canvas !== null) {
+      this.canvas.width = 0;
+      this.canvas.height = 0;
+      this.canvas.remove();
+      this.canvas = null;
+    }
   }
 
-  public render(
-    data: VisibleChartData,
-    size: RenderSize,
-    theme: ChartTheme,
-    options: RenderOptions,
-    crosshair: { x: number; y: number } | null,
-    drawings: readonly DrawingRenderItem[] = [],
-    selectedDrawingId: string | null = null,
-    overlays: readonly PluginOverlayRenderItem[] = [],
-    selectedDrawingIds: readonly string[] = [],
-  ): void {
-    if (this.disposed) return;
-    const context = this.canvas.getContext("2d");
+  public render(frame: RendererFrame): void {
+    const canvas = this.canvas;
+    if (this.disposed || canvas === null) return;
+    const { scene, crosshair } = frame;
+    this.annotations.beginFrame(frame.revision);
+    const { data, options } = scene;
+    const theme = this.theme ?? scene.theme;
+    const { width, height, devicePixelRatio } = scene.coordinates.size;
+    const context = canvas.getContext("2d");
     if (context === null) throw new Error("CanvasRenderingContext2D is unavailable");
-    const { width, height, devicePixelRatio } = size;
     context.setTransform(devicePixelRatio, 0, 0, devicePixelRatio, 0, 0);
     context.clearRect(0, 0, width, height);
     context.fillStyle = theme.background;
     context.fillRect(0, 0, width, height);
     if (data.viewportStartTime === null || data.viewportEndTime === null || width <= 0 || height <= 0) {
       this.overlayState = null;
+      this.baseFrame = null;
       return;
     }
 
-    const panes = getPaneBounds(width, height, data.panes, options.priceScale.axisPosition);
-    const timeScale = new TimeScale([data.viewportStartTime, data.viewportEndTime], { start: panes[0]?.left ?? 68, end: panes[0]?.right ?? width - 12 }, options.direction);
-    const scales = new Map<string, PriceScale>();
+    const coordinates = scene.coordinates;
+    const panes = scene.clipPanes;
+    const timeScale = coordinates.timeScale;
+    if (timeScale === null) {
+      this.overlayState = null;
+      this.baseFrame = null;
+      return;
+    }
+    const scales = coordinates.priceScales;
     for (const pane of panes) {
       const paneData = data.panes.find((candidate) => candidate.id === pane.id);
       const series = paneData?.series ?? [];
-      const scale = createPanePriceScale(series, pane, pane.id === "main" ? options.priceScale : undefined);
-      scales.set(pane.id, scale);
+      const scale = scales.get(pane.id);
+      if (scale === undefined) continue;
       const axisLabelFormat = series.find((item) => item.style.axisLabelFormat !== undefined)?.style.axisLabelFormat;
       this.drawGrid(context, pane, scale, timeScale, theme, options, axisLabelFormat);
       context.save();
@@ -167,40 +161,83 @@ export class CanvasRenderer {
       if (pane.id !== panes[panes.length - 1]?.id) this.drawPaneDivider(context, pane, theme);
     }
     const mainPane = panes.find((pane) => pane.id === "main") ?? panes[0];
-    const mainData = data.panes.find((pane) => pane.id === mainPane?.id);
-    if (mainPane !== undefined && mainData !== undefined) {
-      const scale = scales.get(mainPane.id) ?? createPanePriceScale(mainData.series, mainPane, options.priceScale);
-      this.drawCurrentPriceMarker(context, mainData.series, mainPane, scale, theme, options);
+    const currentPriceMarker = scene.currentPriceMarker;
+    if (mainPane !== undefined && currentPriceMarker !== null) {
+      const markerPane = coordinates.pane(currentPriceMarker.paneId);
+      const scale = coordinates.priceScale(currentPriceMarker.paneId);
+      if (markerPane !== undefined && scale !== undefined) this.drawCurrentPriceMarker(context, currentPriceMarker, markerPane, scale, theme, options);
     }
-    if (mainPane !== undefined && mainData !== undefined && drawings.length > 0) {
-      const scale = scales.get(mainPane.id) ?? createPanePriceScale(mainData.series, mainPane, options.priceScale);
+    const mainData = data.panes.find((pane) => pane.id === mainPane?.id);
+    if (mainPane !== undefined && mainData !== undefined && scene.drawings.length > 0) {
+      const scale = scales.get(mainPane.id);
+      if (scale === undefined) return;
       const converter = {
         xForTime: (time: number) => timeScale.xForTime(time),
         yForPrice: (price: number) => scale.yForPrice(price),
         timeForX: (x: number) => timeScale.timeForX(x),
         priceForY: (y: number) => scale.priceForY(y),
       };
-      this.drawDrawings(context, drawings, converter, mainPane, theme, selectedDrawingId, selectedDrawingIds);
+      this.annotations.drawDrawings(context, scene.drawings, converter, mainPane, theme, scene.selectedDrawingId, scene.selectedDrawingIds);
     }
-    if (mainPane !== undefined && overlays.length > 0) {
+    if (mainPane !== undefined && scene.overlays.length > 0) {
       const lastPane = panes[panes.length - 1] ?? mainPane;
-      this.drawPluginOverlays(context, overlays, mainPane, lastPane, theme);
+      this.annotations.drawPluginOverlays(context, scene.overlays, mainPane, lastPane, theme);
     }
     const lastPane = panes[panes.length - 1];
     if (lastPane !== undefined) this.drawTimeLabels(context, timeScale, lastPane.bottom, theme, options);
-    this.overlayState = { data, size, theme, options, panes, timeScale, scales };
-    if (crosshair !== null) this.renderCrosshair(crosshair);
+    this.overlayState = { revision: frame.revision, data, size: coordinates.size, theme, options, coordinates };
+    this.baseFrame = null;
+    if (crosshair !== null) {
+      this.captureBaseFrame();
+      this.drawCrosshairOverlay(crosshair);
+    }
   }
 
   /** Draw only the transient crosshair layer over an already rendered frame. */
-  public renderCrosshair(crosshair: { x: number; y: number } | null): void {
-    if (crosshair === null || this.overlayState === null) return;
-    const { data, size, theme, options, panes, timeScale, scales } = this.overlayState;
-    const context = this.canvas.getContext("2d");
+  public renderOverlay(frame: RendererOverlayFrame): void {
+    const canvas = this.canvas;
+    if (this.disposed || canvas === null || this.overlayState === null) return;
+    if (frame.revision < this.overlayState.revision) return;
+    if (this.baseFrame === null || this.baseFrameWidth !== canvas.width || this.baseFrameHeight !== canvas.height) this.captureBaseFrame();
+    if (this.baseFrame === null) return;
+    const context = canvas.getContext("2d");
+    if (context === null) return;
+    context.putImageData(this.baseFrame, 0, 0);
+    if (frame.crosshair !== null) this.drawCrosshairOverlay(frame.crosshair);
+  }
+
+  private drawCrosshairOverlay(crosshair: { x: number; y: number }): void {
+    const canvas = this.canvas;
+    const state = this.overlayState;
+    if (canvas === null || state === null) return;
+    const { data, size, theme, options, coordinates } = state;
+    const timeScale = coordinates.timeScale;
+    if (timeScale === null) return;
+    const context = canvas.getContext("2d");
     if (context === null) throw new Error("CanvasRenderingContext2D is unavailable");
     context.setTransform(size.devicePixelRatio, 0, 0, size.devicePixelRatio, 0, 0);
-    this.drawCrosshair(context, crosshair, panes, theme);
-    this.drawTooltip(context, data, timeScale, crosshair, panes, scales, theme, options);
+    this.drawCrosshair(context, crosshair, coordinates.panes, theme);
+    this.drawTooltip(context, data, timeScale, crosshair, coordinates.panes, coordinates.priceScales, theme, options);
+  }
+
+  private captureBaseFrame(): void {
+    const canvas = this.canvas;
+    const context = canvas?.getContext("2d");
+    if (canvas === null || context === null || context === undefined || canvas.width <= 0 || canvas.height <= 0) {
+      this.baseFrame = null;
+      this.baseFrameWidth = 0;
+      this.baseFrameHeight = 0;
+      return;
+    }
+    try {
+      this.baseFrame = context.getImageData(0, 0, canvas.width, canvas.height);
+      this.baseFrameWidth = canvas.width;
+      this.baseFrameHeight = canvas.height;
+    } catch {
+      this.baseFrame = null;
+      this.baseFrameWidth = 0;
+      this.baseFrameHeight = 0;
+    }
   }
 
   private drawGrid(context: CanvasRenderingContext2D, pane: PaneBounds, scale: PriceScale, timeScale: TimeScale, theme: ChartTheme, options: RenderOptions, axisLabelFormat: AxisLabelFormat | undefined): void {
@@ -501,262 +538,20 @@ export class CanvasRenderer {
     context.stroke();
   }
 
-  private drawDrawings(
-    context: CanvasRenderingContext2D,
-    drawings: readonly DrawingRenderItem[],
-    converter: { xForTime(time: number): number; yForPrice(price: number): number },
-    pane: PaneBounds,
-    theme: ChartTheme,
-    selectedDrawingId: string | null,
-    selectedDrawingIds: readonly string[] = [],
-  ): void {
-    context.save();
-    context.beginPath();
-    context.rect(pane.left, pane.top, pane.right - pane.left, pane.bottom - pane.top);
-    context.clip();
-    for (const item of drawings) {
-      const style = item.snapshot.style;
-      const color = style.color ?? theme.crosshair;
-      context.strokeStyle = color;
-      context.fillStyle = style.fillColor ?? color;
-      context.lineWidth = normalizeLineWidth(style.lineWidth ?? 1.5);
-      context.globalAlpha = normalizeOpacity(style.opacity ?? 0.9);
-      context.setLineDash(lineDash(style.lineStyle ?? style.borderStyle));
-      for (const geometry of item.geometries) {
-        if (geometry.kind === "line") {
-          const geometryStyle = geometry.style;
-          if (geometryStyle !== undefined) {
-            context.strokeStyle = geometryStyle.color ?? color;
-            context.lineWidth = normalizeLineWidth(geometryStyle.lineWidth ?? style.lineWidth ?? 1.5);
-            context.globalAlpha = normalizeOpacity(geometryStyle.opacity ?? style.opacity ?? 0.9);
-            context.setLineDash(lineDash(geometryStyle.lineStyle ?? style.lineStyle ?? style.borderStyle));
-          }
-          const line = extendDrawingLine(geometry.from, geometry.to, style, pane);
-          context.beginPath();
-          context.moveTo(line.from.x, line.from.y);
-          context.lineTo(line.to.x, line.to.y);
-          context.stroke();
-          if (geometry.label !== undefined && style.showPrice !== false) {
-            context.fillStyle = geometryStyle?.color ?? style.textColor ?? color;
-            context.font = drawingTextFont(style, 11);
-            context.textAlign = "left";
-            context.textBaseline = "bottom";
-            context.fillText(geometry.label, line.from.x + 4, line.from.y - 3);
-          }
-          if (style.showTime === true && item.snapshot.points[0] !== undefined) {
-            context.fillStyle = geometryStyle?.color ?? style.textColor ?? color;
-            context.font = drawingTextFont(style, 10);
-            context.textAlign = "left";
-            context.textBaseline = "top";
-            context.fillText(new Date(item.snapshot.points[0].time).toISOString().slice(0, 16).replace("T", " "), line.from.x + 4, line.from.y + 3);
-          }
-          if (geometryStyle !== undefined) {
-            context.strokeStyle = color;
-            context.lineWidth = normalizeLineWidth(style.lineWidth ?? 1.5);
-            context.globalAlpha = normalizeOpacity(style.opacity ?? 0.9);
-            context.setLineDash(lineDash(style.lineStyle ?? style.borderStyle));
-          }
-        } else if (geometry.kind === "rectangle") {
-          context.strokeRect(geometry.left, geometry.top, geometry.width, geometry.height);
-          if (style.fillColor !== undefined) {
-            context.save();
-            context.globalAlpha = normalizeOpacity(style.fillOpacity ?? 0.14);
-            context.fillRect(geometry.left, geometry.top, geometry.width, geometry.height);
-            context.restore();
-          }
-        } else if (geometry.kind === "polyline") {
-          if (geometry.points.length === 0) continue;
-          context.beginPath();
-          context.moveTo(geometry.points[0]!.x, geometry.points[0]!.y);
-          for (const point of geometry.points.slice(1)) context.lineTo(point.x, point.y);
-          if (geometry.closed === true) context.closePath();
-          if (style.fillColor !== undefined && geometry.closed === true) {
-            context.save();
-            context.globalAlpha = normalizeOpacity(style.fillOpacity ?? 0.14);
-            context.fill();
-            context.restore();
-          }
-          context.stroke();
-        } else if (geometry.kind === "ellipse") {
-          context.beginPath();
-          context.ellipse(geometry.cx, geometry.cy, Math.max(0.5, geometry.rx), Math.max(0.5, geometry.ry), 0, 0, Math.PI * 2);
-          if (style.fillColor !== undefined) {
-            context.save();
-            context.globalAlpha = normalizeOpacity(style.fillOpacity ?? 0.14);
-            context.fill();
-            context.restore();
-          }
-          context.stroke();
-        } else if (geometry.kind === "arc") {
-          context.beginPath();
-          context.arc(geometry.cx, geometry.cy, Math.max(0.5, geometry.radius), geometry.startAngle, geometry.endAngle);
-          context.stroke();
-        } else if (geometry.kind === "polygon") {
-          if (geometry.points.length === 0) continue;
-          context.beginPath();
-          context.moveTo(geometry.points[0]!.x, geometry.points[0]!.y);
-          for (const point of geometry.points.slice(1)) context.lineTo(point.x, point.y);
-          context.closePath();
-          if (geometry.fill !== false || style.fillColor !== undefined) {
-            context.save();
-            context.globalAlpha = normalizeOpacity(style.fillOpacity ?? 0.14);
-            context.fill();
-            context.restore();
-          }
-          context.stroke();
-        } else if (geometry.kind === "sector") {
-          context.beginPath();
-          context.moveTo(geometry.cx, geometry.cy);
-          context.arc(geometry.cx, geometry.cy, Math.max(0.5, geometry.radius), geometry.startAngle, geometry.endAngle);
-          context.closePath();
-          context.save();
-          context.globalAlpha = normalizeOpacity(style.fillOpacity ?? 0.14);
-          context.fill();
-          context.restore();
-          context.stroke();
-        } else if (geometry.kind === "quadratic") {
-          context.beginPath();
-          context.moveTo(geometry.from.x, geometry.from.y);
-          context.quadraticCurveTo(geometry.control.x, geometry.control.y, geometry.to.x, geometry.to.y);
-          context.stroke();
-        } else if (geometry.kind === "cubic") {
-          context.beginPath();
-          context.moveTo(geometry.from.x, geometry.from.y);
-          context.bezierCurveTo(geometry.control1.x, geometry.control1.y, geometry.control2.x, geometry.control2.y, geometry.to.x, geometry.to.y);
-          context.stroke();
-        } else if (geometry.kind === "histogram") {
-          context.save();
-          context.globalAlpha = normalizeOpacity(style.fillOpacity ?? style.opacity ?? 0.75);
-          context.fillRect(geometry.x, geometry.y, geometry.width, geometry.height);
-          context.restore();
-          if (geometry.label !== undefined) {
-            context.fillStyle = style.textColor ?? color;
-            context.font = "10px system-ui, sans-serif";
-            context.fillText(geometry.label, geometry.x + 3, geometry.y + 12);
-          }
-        } else if (geometry.kind === "table") {
-          context.strokeRect(geometry.x, geometry.y, geometry.width, geometry.height);
-          const rowCount = Math.max(1, geometry.rows.length);
-          const columnCount = Math.max(1, geometry.rows.reduce((max, row) => Math.max(max, row.length), 0));
-          const rowHeight = geometry.height / rowCount;
-          const columnWidth = geometry.width / columnCount;
-          context.beginPath();
-          for (let row = 1; row < rowCount; row += 1) {
-            context.moveTo(geometry.x, geometry.y + row * rowHeight);
-            context.lineTo(geometry.x + geometry.width, geometry.y + row * rowHeight);
-          }
-          for (let column = 1; column < columnCount; column += 1) {
-            context.moveTo(geometry.x + column * columnWidth, geometry.y);
-            context.lineTo(geometry.x + column * columnWidth, geometry.y + geometry.height);
-          }
-          context.stroke();
-          context.fillStyle = style.textColor ?? color;
-          context.font = drawingTextFont(style, 11);
-          context.textBaseline = "middle";
-          for (let row = 0; row < geometry.rows.length; row += 1) {
-            for (let column = 0; column < (geometry.rows[row]?.length ?? 0); column += 1) {
-              context.fillText(geometry.rows[row]![column] ?? "", geometry.x + column * columnWidth + 4, geometry.y + row * rowHeight + rowHeight / 2);
-            }
-          }
-        } else if (geometry.kind === "image") {
-          context.strokeRect(geometry.x, geometry.y, geometry.width, geometry.height);
-          // Rendering remains deterministic in SSR/test environments. Browsers can opt in to
-          // loading the source without making the drawing engine depend on DOM globals.
-          const ImageCtor = typeof Image === "undefined" ? undefined : Image;
-          if (ImageCtor !== undefined && geometry.source.length > 0) {
-            const image = new ImageCtor();
-            image.onload = () => {
-              if (!this.disposed) context.drawImage(image, geometry.x, geometry.y, geometry.width, geometry.height);
-            };
-            image.src = geometry.source;
-          }
-        } else {
-          context.fillStyle = style.textColor ?? color;
-          context.font = drawingTextFont(style, 13);
-          context.textAlign = style.textStyle?.horizontalAlign ?? "left";
-          context.textBaseline = style.textStyle?.verticalAlign === "middle" ? "middle" : style.textStyle?.verticalAlign === "bottom" ? "bottom" : "top";
-          context.fillText(geometry.text, geometry.x, geometry.y);
-        }
-      }
-      if (item.snapshot.id === selectedDrawingId || selectedDrawingIds.includes(item.snapshot.id)) {
-        context.fillStyle = style.textColor ?? color;
-        for (const point of item.snapshot.points) {
-          context.beginPath();
-          context.arc(converter.xForTime(point.time), converter.yForPrice(point.price), 4, 0, Math.PI * 2);
-          context.fill();
-        }
-      }
-    }
-    context.globalAlpha = 1;
-    context.setLineDash([]);
-    context.restore();
-  }
-
-  private drawPluginOverlays(
-    context: CanvasRenderingContext2D,
-    overlays: readonly PluginOverlayRenderItem[],
-    firstPane: PaneBounds,
-    lastPane: PaneBounds,
-    theme: ChartTheme,
-  ): void {
-    context.save();
-    context.beginPath();
-    context.rect(firstPane.left, firstPane.top, firstPane.right - firstPane.left, lastPane.bottom - firstPane.top);
-    context.clip();
-    for (const overlay of overlays) {
-      for (const command of overlay.commands) {
-        context.globalAlpha = normalizeOpacity(command.alpha ?? 1);
-        if (command.kind === "line") {
-          context.setLineDash(command.dash === undefined ? [] : [...command.dash]);
-          context.strokeStyle = command.color ?? theme.crosshair;
-          context.lineWidth = normalizeLineWidth(command.lineWidth ?? 1.5);
-          context.beginPath();
-          context.moveTo(command.from.x, command.from.y);
-          context.lineTo(command.to.x, command.to.y);
-          context.stroke();
-        } else if (command.kind === "rectangle") {
-          context.setLineDash([]);
-          context.strokeStyle = command.color ?? theme.crosshair;
-          context.fillStyle = command.fillColor ?? "transparent";
-          context.lineWidth = normalizeLineWidth(command.lineWidth ?? 1.5);
-          if (command.fillColor !== undefined) context.fillRect(command.left, command.top, command.width, command.height);
-          context.strokeRect(command.left, command.top, command.width, command.height);
-        } else {
-          context.setLineDash([]);
-          context.fillStyle = command.color ?? theme.text;
-          context.font = command.font ?? "12px system-ui, sans-serif";
-          context.textAlign = "left";
-          context.textBaseline = "top";
-          context.fillText(command.text, command.x, command.y);
-        }
-      }
-    }
-    context.globalAlpha = 1;
-    context.setLineDash([]);
-    context.restore();
-  }
-
   private drawCurrentPriceMarker(
     context: CanvasRenderingContext2D,
-    series: readonly SeriesSnapshot[],
+    marker: CurrentPriceMarker,
     pane: PaneBounds,
     scale: PriceScale,
     theme: ChartTheme,
     options: RenderOptions,
   ): void {
-    const primary = series.find((item) => item.style.visible !== false && isCandleSeriesType(item.type) && item.data.some(isCandle));
-    if (primary === undefined) return;
-    let lastCandle: Candle | undefined;
-    for (const point of primary.data) {
-      if (isCandle(point)) lastCandle = point;
-    }
-    if (lastCandle === undefined) return;
-    const y = yForSeriesValue(scale, lastCandle.close, primary.scaleReferencePrice);
+    const y = yForSeriesValue(scale, marker.close, marker.scaleReferencePrice);
     if (!Number.isFinite(y) || y < pane.top - 1 || y > pane.bottom + 1) return;
 
     const axisOnRight = options.priceScale.axisPosition === "right";
-    const color = lastCandle.close >= lastCandle.open ? primary.style.upColor ?? theme.upCandle : primary.style.downColor ?? theme.downCandle;
-    const label = scale.formatPrice(displayValueForSeries(scale, lastCandle.close, primary.scaleReferencePrice), options.pricePrecision);
+    const color = marker.close >= marker.open ? marker.upColor ?? theme.upCandle : marker.downColor ?? theme.downCandle;
+    const label = scale.formatPrice(displayValueForSeries(scale, marker.close, marker.scaleReferencePrice), options.pricePrecision);
     context.save();
     context.font = "11px system-ui, sans-serif";
     context.textBaseline = "middle";
@@ -825,7 +620,7 @@ export class CanvasRenderer {
     context.restore();
   }
 
-  private drawTooltip(context: CanvasRenderingContext2D, data: VisibleChartData, timeScale: TimeScale, crosshair: { x: number; y: number }, panes: readonly PaneBounds[], scales: ReadonlyMap<string, PriceScale>, theme: ChartTheme, options: RenderOptions): void {
+  private drawTooltip(context: CanvasRenderingContext2D, data: RendererDataSnapshot, timeScale: TimeScale, crosshair: { x: number; y: number }, panes: readonly PaneBounds[], scales: ReadonlyMap<string, PriceScale>, theme: ChartTheme, options: RenderOptions): void {
     const time = nearestTime(data.times, timeScale.timeForX(crosshair.x));
     if (time === null) return;
     const formatter = new Intl.DateTimeFormat(options.locale, { dateStyle: "short", timeStyle: "short", timeZone: options.timeZone });
@@ -861,28 +656,6 @@ export class CanvasRenderer {
 }
 
 /** Shared pane scale factory used by rendering and chart interaction contexts. */
-export function createPanePriceScale(
-  series: readonly SeriesSnapshot[],
-  pane: PaneBounds,
-  configuration?: PriceScaleConfiguration,
-): PriceScale {
-  const priceSeries = configuration === undefined
-    ? series
-    : series.filter((item) => item.type !== "volume" && item.type !== "histogram");
-  const scaleSeries = configuration?.scalePriceChartOnly === true
-    ? priceSeries.filter((item) => item.type === "candlestick" || item.type === "ohlc" || item.type === "hollow-candlestick" || item.type === "heikin-ashi")
-    : priceSeries;
-  const derivedRange = getPaneRange(scaleSeries.length > 0 ? scaleSeries : priceSeries, configuration?.scalePriceChartOnly === true, configuration);
-  const range = configuration?.autoScale === false && configuration.range !== undefined
-    ? configuration.range
-    : derivedRange;
-  return new PriceScale(range.min, range.max, { start: pane.top, end: pane.bottom }, configuration ?? {});
-}
-
-export function getPriceRange(series: readonly SeriesSnapshot[]): { min: number; max: number } {
-  return getPaneRange(series.filter((item) => item.type !== "volume" && item.type !== "histogram"));
-}
-
 function yForSeriesValue(scale: PriceScale, value: number, scaleReferencePrice: number | undefined): number {
   if (scaleReferencePrice !== undefined && (scale.mode === "percentage" || scale.mode === "indexed")) {
     const normalized = scale.mode === "percentage"
@@ -901,52 +674,6 @@ function displayValueForSeries(scale: PriceScale, value: number, scaleReferenceP
     return scale.priceForScaleValue(normalized);
   }
   return value;
-}
-
-export function getPaneScaleRange(series: readonly SeriesSnapshot[], configuration?: PriceScaleConfiguration): { min: number; max: number } {
-  const priceSeries = configuration === undefined
-    ? series
-    : series.filter((item) => item.type !== "volume" && item.type !== "histogram");
-  const scaleSeries = configuration?.scalePriceChartOnly === true
-    ? priceSeries.filter((item) => item.type === "candlestick" || item.type === "ohlc" || item.type === "hollow-candlestick" || item.type === "heikin-ashi")
-    : priceSeries;
-  return getPaneRange(scaleSeries.length > 0 ? scaleSeries : priceSeries, configuration?.scalePriceChartOnly === true, configuration);
-}
-
-function getPaneRange(series: readonly SeriesSnapshot[], includeHidden = false, configuration?: PriceScaleConfiguration): { min: number; max: number } {
-  let min = Number.POSITIVE_INFINITY;
-  let max = Number.NEGATIVE_INFINITY;
-  for (const item of series) {
-    if (!includeHidden && item.style.visible === false) continue;
-    if (item.type === "baseline" && item.style.baseline !== undefined && Number.isFinite(item.style.baseline)) {
-      const baseline = comparableRawValue(item.style.baseline, item.scaleReferencePrice, configuration);
-      min = Math.min(min, baseline);
-      max = Math.max(max, baseline);
-    }
-    for (const point of item.data) {
-      if (isCandle(point)) {
-        min = Math.min(min, comparableRawValue(point.low, item.scaleReferencePrice, configuration));
-        max = Math.max(max, comparableRawValue(point.high, item.scaleReferencePrice, configuration));
-      } else {
-        min = Math.min(min, comparableRawValue(point.value, item.scaleReferencePrice, configuration));
-        max = Math.max(max, comparableRawValue(point.value, item.scaleReferencePrice, configuration));
-      }
-    }
-  }
-  if (!Number.isFinite(min) || !Number.isFinite(max)) return { min: 0, max: 1 };
-  if (min === max) return { min: min - 0.5, max: max + 0.5 };
-  return { min, max };
-}
-
-function comparableRawValue(value: number, seriesReferencePrice: number | undefined, configuration: PriceScaleConfiguration | undefined): number {
-  if (seriesReferencePrice === undefined || configuration?.referencePrice === undefined || (configuration.mode !== "percentage" && configuration.mode !== "indexed")) return value;
-  if (!Number.isFinite(seriesReferencePrice) || seriesReferencePrice <= 0 || !Number.isFinite(configuration.referencePrice) || configuration.referencePrice <= 0) return value;
-  const normalized = configuration.mode === "percentage"
-    ? ((value / seriesReferencePrice) - 1) * 100
-    : (value / seriesReferencePrice) * 100;
-  return configuration.mode === "percentage"
-    ? (normalized / 100 + 1) * configuration.referencePrice
-    : normalized / 100 * configuration.referencePrice;
 }
 
 function getBodyWidth(xs: readonly number[]): number {
@@ -971,56 +698,6 @@ function formatCompactAxisLabel(value: number): string {
   if (absolute >= 1_000_000) return `${sign}${(absolute / 1_000_000).toFixed(2)}M`;
   if (absolute >= 1_000) return `${sign}${(absolute / 1_000).toFixed(2)}K`;
   return `${sign}${absolute.toFixed(2)}`;
-}
-
-function normalizeLineWidth(value: number): number {
-  return Number.isFinite(value) ? Math.max(1, Math.min(8, value)) : 2;
-}
-
-function normalizeOpacity(value: number): number {
-  return Number.isFinite(value) ? Math.min(1, Math.max(0, value)) : 0.16;
-}
-
-function drawingTextFont(style: DrawingStyle, fallbackSize: number): string {
-  const textStyle = style.textStyle;
-  const italic = textStyle?.italic === true ? "italic " : "";
-  const weight = textStyle?.fontWeight ?? (textStyle?.bold === true ? "bold" : "normal");
-  const size = textStyle?.fontSize ?? fallbackSize;
-  const family = textStyle?.fontFamily ?? "system-ui, sans-serif";
-  return `${italic}${weight} ${size}px ${family}`;
-}
-
-function extendDrawingLine(
-  from: { readonly x: number; readonly y: number },
-  to: { readonly x: number; readonly y: number },
-  style: DrawingStyle,
-  pane: PaneBounds,
-): { from: { x: number; y: number }; to: { x: number; y: number } } {
-  if (style.extendLeft !== true && style.extendRight !== true) return { from, to };
-  const dx = to.x - from.x;
-  const dy = to.y - from.y;
-  if (Math.abs(dx) < 1e-9) {
-    return {
-      from: style.extendLeft === true || style.extendRight === true ? { x: from.x, y: pane.top } : from,
-      to: style.extendLeft === true || style.extendRight === true ? { x: from.x, y: pane.bottom } : to,
-    };
-  }
-  const atX = (x: number) => ({ x, y: from.y + (x - from.x) * dy / dx });
-  const left = atX(pane.left);
-  const right = atX(pane.right);
-  const increasing = from.x <= to.x;
-  const start = increasing ? from : to;
-  const end = increasing ? to : from;
-  const nextStart = style.extendLeft === true ? left : start;
-  const nextEnd = style.extendRight === true ? right : end;
-  return increasing ? { from: nextStart, to: nextEnd } : { from: nextEnd, to: nextStart };
-}
-
-function lineDash(style: "solid" | "dashed" | "dotted" | "dash-dot" | undefined): number[] {
-  if (style === "dashed") return [8, 5];
-  if (style === "dotted") return [2, 4];
-  if (style === "dash-dot") return [8, 4, 2, 4];
-  return [];
 }
 
 function clampScaleY(value: number, pane: PaneBounds): number {

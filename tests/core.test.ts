@@ -3,7 +3,7 @@ import test from "node:test";
 import { CandleStore, CandleValidationError } from "../src/core/candle-store.js";
 import { ChartModel } from "../src/core/chart-model.js";
 import { formatTimeTick, normalizePriceScaleOptions, PriceScale, TimeScale } from "../src/core/scales.js";
-import { getPaneScaleRange } from "../src/renderer/canvas-renderer.js";
+import { getPaneScaleRange } from "../src/core/chart-coordinates.js";
 import type { Candle } from "../src/types.js";
 
 const candles: Candle[] = [
@@ -277,7 +277,7 @@ test("ChartModel permits unrestricted blank time space and preserves manual navi
 });
 
 test("mobile-height multi-pane layouts keep the primary drawing pane above volume/RSI", async () => {
-  const { getPaneBounds } = await import("../src/renderer/canvas-renderer.js");
+  const { getPaneBounds } = await import("../src/core/chart-coordinates.js");
   const panes = [
     { id: "main", preferredHeight: null, minHeight: 120, series: [] },
     { id: "volume", preferredHeight: 120, minHeight: 60, series: [] },
@@ -296,7 +296,7 @@ test("mobile-height multi-pane layouts keep the primary drawing pane above volum
 });
 
 test("price-axis position is optional and keeps the legacy left-gutter default", async () => {
-  const { getPaneBounds } = await import("../src/renderer/canvas-renderer.js");
+  const { getPaneBounds } = await import("../src/core/chart-coordinates.js");
   const panes = [{ id: "main", preferredHeight: null, minHeight: 80, series: [] }];
   const legacy = getPaneBounds(400, 240, panes);
   const right = getPaneBounds(400, 240, panes, "right");
