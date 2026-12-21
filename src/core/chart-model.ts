@@ -1,6 +1,15 @@
 import { PaneLayout, type PaneConfig } from "./pane-layout.js";
 import { isCandleSeriesType } from "./candle-series.js";
-import { SeriesCollection, type SeriesData, type SeriesSnapshot } from "./series-store.js";
+import {
+  SeriesCollection,
+  getSeriesCollectionDataView,
+  getSeriesCollectionTimePointsView,
+  setSeriesCollectionData,
+  adoptSeriesCollectionData,
+  updateSeriesCollectionPoint,
+  type SeriesData,
+  type SeriesSnapshot,
+} from "./series-store.js";
 import type { Candle, PaneOptions, SeriesOptions, SeriesPoint, SeriesType } from "../types.js";
 
 export interface VisiblePaneData {
@@ -32,7 +41,7 @@ export class ChartModel {
   private followLatest = true;
   private primaryCandleId: string | null = null;
   private replayCutoffTime: number | null = null;
-  private timeAxisCache: number[] | null = null;
+  private timeAxisCache: readonly number[] | null = null;
   private visibleDataCache: VisibleChartData | null = null;
 
   public addSeries(type: SeriesType, options: SeriesOptions = {}): string {
@@ -41,7 +50,7 @@ export class ChartModel {
     if (isCandleSeriesType(type) && this.primaryCandleId === null) {
       this.primaryCandleId = id;
     }
-    this.invalidateTimeAxis();
+    this.invalidateVisibleData();
     return id;
   }
 
@@ -131,19 +140,33 @@ export class ChartModel {
   public setSeriesData(id: string, data: SeriesData): void {
     const hadTimePoints = this.collection.getTimePointCount(this.replayCutoffTime) > 0;
     const wasAtLatest = this.followLatest && this.isAtLatest();
-    this.collection.setData(id, data);
+    const timeAxisChanged = setSeriesCollectionData(this.collection, id, data);
     if (!hadTimePoints) this.resetToLatest();
     else this.preserveViewportAfterDataChange(wasAtLatest);
-    this.invalidateTimeAxis();
+    if (timeAxisChanged) this.invalidateTimeAxis();
+    else this.invalidateVisibleData();
+  }
+
+  /** @internal Adopt a newly allocated, validated indicator projection. */
+  // @ts-ignore -- module-local adapter accesses this private method by structural cast below.
+  private setOwnedSeriesData(id: string, data: SeriesPoint[]): void {
+    const hadTimePoints = this.collection.getTimePointCount(this.replayCutoffTime) > 0;
+    const wasAtLatest = this.followLatest && this.isAtLatest();
+    const timeAxisChanged = adoptSeriesCollectionData(this.collection, id, data as SeriesData);
+    if (!hadTimePoints) this.resetToLatest();
+    else this.preserveViewportAfterDataChange(wasAtLatest);
+    if (timeAxisChanged) this.invalidateTimeAxis();
+    else this.invalidateVisibleData();
   }
 
   public updateSeries(id: string, point: SeriesPoint): void {
     const hadTimePoints = this.collection.getTimePointCount(this.replayCutoffTime) > 0;
     const wasAtLatest = this.followLatest && this.isAtLatest();
-    this.collection.update(id, point);
+    const timeAxisChanged = updateSeriesCollectionPoint(this.collection, id, point);
     if (!hadTimePoints) this.resetToLatest();
     else this.preserveViewportAfterDataChange(wasAtLatest);
-    this.invalidateTimeAxis();
+    if (timeAxisChanged) this.invalidateTimeAxis();
+    else this.invalidateVisibleData();
   }
 
   public setSeriesStyle(id: string, style: SeriesOptions["style"]): void {
@@ -360,6 +383,12 @@ export class ChartModel {
     return this.primaryCandleId === null ? [] : this.collection.get(this.primaryCandleId, this.replayCutoffTime).data as Candle[];
   }
 
+  /** @internal Read the owned raw candle source without allocating a defensive clone. */
+  // @ts-ignore -- module-local adapter accesses this private getter by structural cast below.
+  private get allCandlesView(): readonly Candle[] {
+    return this.primaryCandleId === null ? [] : getSeriesCollectionDataView(this.collection, this.primaryCandleId, this.replayCutoffTime) as readonly Candle[];
+  }
+
   public getLatestCandleTime(): number | undefined {
     return this.primaryCandleId === null
       ? undefined
@@ -410,7 +439,7 @@ export class ChartModel {
   }
 
   private getTimeAxis(): readonly number[] {
-    if (this.timeAxisCache === null) this.timeAxisCache = this.collection.getTimePoints();
+    if (this.timeAxisCache === null) this.timeAxisCache = getSeriesCollectionTimePointsView(this.collection);
     return this.timeAxisCache;
   }
 
@@ -460,6 +489,22 @@ export class ChartModel {
     const rightTime = times[right]!;
     return left + (time - leftTime) / (rightTime - leftTime || 1);
   }
+}
+
+interface ChartModelInternal {
+  get allCandlesView(): readonly Candle[];
+  setOwnedSeriesData(id: string, data: SeriesPoint[]): void;
+}
+
+function chartModelInternal(model: ChartModel): ChartModelInternal {
+  return model as unknown as ChartModelInternal;
+}
+
+/** @internal Read model-owned candle storage without the public defensive clone. */
+export function getChartModelCandleView(model: ChartModel): readonly Candle[] { return chartModelInternal(model).allCandlesView; }
+/** @internal Adopt a built-in indicator's newly allocated point output. */
+export function setChartModelOwnedSeriesData(model: ChartModel, id: string, data: SeriesPoint[]): void {
+  chartModelInternal(model).setOwnedSeriesData(id, data);
 }
 
 const MAX_VISIBLE_COUNT = 1_000_000;

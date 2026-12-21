@@ -1,4 +1,6 @@
-import type { CoordinateSize } from "../../core/chart-coordinates.js";
+import type { CoordinateSize, PaneBounds } from "../../core/chart-coordinates.js";
+import type { PriceScale, TimeScale } from "../../core/scales.js";
+import type { SeriesSnapshot } from "../../core/series-store.js";
 import type { ChartTheme } from "../../types.js";
 import type { ChartRenderer, RendererCapabilities, RendererFrame, RendererMountOptions, RendererOverlayFrame } from "../contract.js";
 import { appendPaneSeriesGeometry, WebGlGeometryWriter } from "./webgl2-series-geometry.js";
@@ -33,8 +35,19 @@ export interface WebGlRendererDiagnostics {
   readonly uploadedBytes: number;
   readonly resourceSetCount: number;
   readonly resourceReleaseCount: number;
+  readonly geometryBuildCount: number;
+  readonly geometryCacheHits: number;
   readonly activeContexts: number;
   readonly contextLimit: number;
+}
+
+interface PaneGeometryCache {
+  readonly timeScale: TimeScale;
+  readonly scale: PriceScale;
+  readonly pane: PaneBounds;
+  readonly theme: ChartTheme;
+  readonly writer: WebGlGeometryWriter;
+  readonly vertices: Float32Array;
 }
 
 export interface WebGl2RendererCallbacks {
@@ -76,8 +89,10 @@ export class WebGl2Renderer implements ChartRenderer {
   private uploadedBytes = 0;
   private resourceSetCount = 0;
   private resourceReleaseCount = 0;
+  private geometryBuildCount = 0;
+  private geometryCacheHits = 0;
   private sceneRevision = 0;
-  private readonly geometry = new WebGlGeometryWriter();
+  private readonly paneGeometryCache = new WeakMap<readonly SeriesSnapshot[], PaneGeometryCache>();
   private readonly lostHandler = (event: Event): void => {
     event.preventDefault();
     if (this.disposed) return;
@@ -89,8 +104,8 @@ export class WebGl2Renderer implements ChartRenderer {
     try {
       this.initializeResources();
       this.status = "ready";
-      if (this.latestFrame !== null) this.render(this.latestFrame);
-      this.callbacks.onContextRestored?.();
+      if (this.callbacks.onContextRestored !== undefined) this.callbacks.onContextRestored();
+      else if (this.latestFrame !== null) this.render(this.latestFrame);
     } catch (error) {
       this.callbacks.onFailure?.(`WebGL2 resource restoration failed: ${errorMessage(error)}`);
     }
@@ -186,9 +201,7 @@ export class WebGl2Renderer implements ChartRenderer {
         const paneData = scene.data.panes.find((candidate) => candidate.id === pane.id);
         const scale = scene.coordinates.priceScale(pane.id);
         if (paneData === undefined || scale === undefined) continue;
-        this.geometry.reset();
-        appendPaneSeriesGeometry(this.geometry, paneData.series, timeScale, scale, pane, this.theme ?? scene.theme);
-        const vertices = this.geometry.view;
+        const vertices = this.getPaneGeometry(paneData.series, timeScale, scale, pane, this.theme ?? scene.theme);
         if (vertices.length === 0) continue;
         const x = Math.max(0, Math.floor(pane.left * ratioX));
         const y = Math.max(0, Math.floor(canvas.height - pane.bottom * ratioY));
@@ -196,7 +209,7 @@ export class WebGl2Renderer implements ChartRenderer {
         const top = Math.min(canvas.height, Math.ceil(canvas.height - pane.top * ratioY));
         gl.scissor(x, y, Math.max(0, right - x), Math.max(0, top - y));
         this.upload(vertices);
-        gl.drawArrays(gl.TRIANGLES, 0, this.geometry.vertexCount);
+        gl.drawArrays(gl.TRIANGLES, 0, vertices.length / 6);
         this.drawCalls += 1;
       }
       gl.disable(gl.SCISSOR_TEST);
@@ -238,6 +251,8 @@ export class WebGl2Renderer implements ChartRenderer {
       uploadedBytes: this.uploadedBytes,
       resourceSetCount: this.resourceSetCount,
       resourceReleaseCount: this.resourceReleaseCount,
+      geometryBuildCount: this.geometryBuildCount,
+      geometryCacheHits: this.geometryCacheHits,
       activeContexts: webGlContextPool.active,
       contextLimit: webGlContextPool.limit,
     };
@@ -311,6 +326,27 @@ export class WebGl2Renderer implements ChartRenderer {
     }
     gl.bufferSubData(gl.ARRAY_BUFFER, 0, vertices);
     this.uploadedBytes += bytes;
+  }
+
+  private getPaneGeometry(
+    series: readonly SeriesSnapshot[],
+    timeScale: TimeScale,
+    scale: PriceScale,
+    pane: PaneBounds,
+    theme: ChartTheme,
+  ): Float32Array {
+    const cached = this.paneGeometryCache.get(series);
+    if (cached !== undefined && cached.timeScale === timeScale && cached.scale === scale && cached.pane === pane && cached.theme === theme) {
+      this.geometryCacheHits += 1;
+      return cached.vertices;
+    }
+    const writer = cached?.writer ?? new WebGlGeometryWriter();
+    writer.reset();
+    appendPaneSeriesGeometry(writer, series, timeScale, scale, pane, theme);
+    const vertices = writer.view;
+    this.paneGeometryCache.set(series, { timeScale, scale, pane, theme, writer, vertices });
+    this.geometryBuildCount += 1;
+    return vertices;
   }
 
   private releaseCanvasAndSlot(): void {

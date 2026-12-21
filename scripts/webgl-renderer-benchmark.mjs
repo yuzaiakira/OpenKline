@@ -50,6 +50,30 @@ try {
       }
       return stats(samples);
     };
+    const measureSynchronousAndFrame = async (action, repetitions = 20) => {
+      for (let index = 0; index < 3; index += 1) { action(index); await nextFrame(); }
+      const synchronousSamples = [];
+      const frameSamples = [];
+      for (let index = 0; index < repetitions; index += 1) {
+        const start = performance.now();
+        action(index);
+        synchronousSamples.push(performance.now() - start);
+        await nextFrame();
+        frameSamples.push(performance.now() - start);
+      }
+      return { synchronousOperation: stats(synchronousSamples), inputToNextRaf: stats(frameSamples) };
+    };
+    const measureSynchronousBatch = async (action, repetitions = 10) => {
+      for (let index = 0; index < 2; index += 1) { action(index); await nextFrame(); }
+      const samples = [];
+      for (let index = 0; index < repetitions; index += 1) {
+        const start = performance.now();
+        action(index);
+        samples.push(performance.now() - start);
+        await nextFrame();
+      }
+      return stats(samples);
+    };
     const createBars = (count) => Array.from({ length: count }, (_, index) => {
       const close = 100 + Math.sin(index / 23) * 4 + index / count;
       return { time: Date.UTC(2026, 0, 1) + index * 60_000, open: close - 0.5, high: close + 1, low: close - 1, close, volume: 1_000 + index };
@@ -75,6 +99,8 @@ try {
         host.style.cssText = "width: 1200px; height: 620px";
         document.body.append(host);
         globalThis.gc?.();
+        await nextFrame();
+        globalThis.gc?.();
         const heapBefore = performance.memory?.usedJSHeapSize ?? null;
         const creationStart = performance.now();
         let chart = mode === "canvas2d"
@@ -94,13 +120,25 @@ try {
           createAndFirstSceneMs: Number(createAndFirstSceneMs.toFixed(3)),
           panAndZoomInputToNextRaf: await measureFrame((index) => { chart.pan(index % 2 === 0 ? 1 : -1); chart.zoom(index % 2 === 0 ? 1.01 : 0.99, 0.5); }),
           crosshairInputToNextRaf: await measureFrame((index) => chart.setCrosshairAtTime(visibleTimes[Math.floor(visibleTimes.length * (index + 1) / 22)].time)),
-          appendInputToNextRaf: await measureFrame((index) => {
+          appendUpdate: await measureSynchronousAndFrame((index) => {
             appendTime += 60_000;
             chart.update({ ...last, time: appendTime, close: last.close + index / 1_000, high: last.high + index / 1_000 });
           }),
-          historicalCorrectionInputToNextRaf: await measureFrame((index) => chart.update({ ...middle, close: middle.close + index / 10_000, high: middle.high + index / 10_000 }), 10),
+          historicalCorrectionUpdate: await measureSynchronousAndFrame((index) => chart.update({ ...middle, close: middle.close + index / 10_000, high: middle.high + index / 10_000 }), 10),
+          ...(count === 100_000 ? {
+            fiveHistoricalCorrectionsSynchronous: await measureSynchronousBatch((sample) => {
+              for (let correction = 0; correction < 5; correction += 1) {
+                const source = bars[Math.floor(bars.length / 2) + correction];
+                const delta = (sample + correction + 1) / 100_000;
+                chart.update({ ...source, close: source.close + delta, high: source.high + delta });
+              }
+            }),
+          } : {}),
         };
         const diagnostics = getInternalRendererControl(host)?.diagnostics ?? null;
+        globalThis.gc?.();
+        await nextFrame();
+        globalThis.gc?.();
         const heapBeforeDestroy = performance.memory?.usedJSHeapSize ?? null;
         const destroyStart = performance.now();
         chart.destroy();
@@ -109,6 +147,9 @@ try {
         bars = [];
         host.remove();
         const destroyMs = performance.now() - destroyStart;
+        await nextFrame();
+        globalThis.gc?.();
+        await nextFrame();
         globalThis.gc?.();
         const heapAfterDestroy = performance.memory?.usedJSHeapSize ?? null;
         sizeRuns.push({
@@ -181,18 +222,115 @@ try {
       hosts.forEach((host) => host.remove());
       fourChartResults.push({ mode, charts: 4, candlesEach: count, panInputToNextRaf: samples, actualBackends: controls.map((item) => item?.actualBackend ?? "canvas2d"), activeContextsAfterDestroy: webGlContextPool.active });
     }
+
+    const indicatorResults = [];
+    const indicatorDefinitions = [
+      { id: "SMA", parameters: { period: 20 }, paneIndex: 0 },
+      { id: "EMA", parameters: { period: 20 }, paneIndex: 1 },
+      { id: "RSI", parameters: { period: 14 }, paneIndex: 2 },
+      { id: "MACD", parameters: { fastPeriod: 12, slowPeriod: 26, signalPeriod: 9 }, paneIndex: 3 },
+      { id: "BOLLINGER_BANDS", parameters: { period: 20, standardDeviations: 2 }, paneIndex: 0 },
+      { id: "ATR", parameters: { period: 14 }, paneIndex: 1 },
+      { id: "STOCHASTIC", parameters: { kPeriod: 14, dPeriod: 3 }, paneIndex: 2 },
+      { id: "VWAP", parameters: { session: "utc-day" }, paneIndex: 3 },
+      { id: "ANCHORED_VWAP", parameters: { anchorTime: 0, priceSource: "typical" }, paneIndex: 0 },
+      { id: "ROC", parameters: { period: 12 }, paneIndex: 1 },
+      { id: "CCI", parameters: { period: 20, constant: 0.015 }, paneIndex: 2 },
+      { id: "WILLIAMS_R", parameters: { period: 14 }, paneIndex: 3 },
+      { id: "OBV", parameters: {}, paneIndex: 0 },
+      { id: "MFI", parameters: { period: 14 }, paneIndex: 1 },
+      { id: "ADX", parameters: { period: 14 }, paneIndex: 2 },
+      { id: "DONCHIAN_CHANNELS", parameters: { period: 20 }, paneIndex: 3 },
+      { id: "KELTNER_CHANNELS", parameters: { period: 20, multiplier: 2 }, paneIndex: 0 },
+    ];
+    for (const mode of ["canvas2d", "webgl2"]) {
+      for (const count of sizes.filter((size) => size <= 100_000)) {
+        let bars = createBars(count);
+        const host = document.createElement("div");
+        host.style.cssText = "width: 920px; height: 560px";
+        document.body.append(host);
+        let chart = mode === "canvas2d"
+          ? createChart(host, { autoSize: false, width: 920, height: 560, timeZone: "UTC" })
+          : withRendererModeOverride(host, "webgl2", () => createChart(host, { autoSize: false, width: 920, height: 560, timeZone: "UTC" }));
+        globalThis.gc?.();
+        await nextFrame();
+        globalThis.gc?.();
+        const heapBefore = performance.memory?.usedJSHeapSize ?? null;
+        chart.setData(bars);
+        chart.setVisibleTimeRange({ from: bars[0].time, to: bars.at(-1).time });
+        const paneIds = ["main"];
+        const addSamples = [];
+        const perIndicator = [];
+        let lastAddCompletedAt = performance.now();
+        let firstIndicatorFrameNextRafMs = null;
+        for (const [index, definition] of indicatorDefinitions.entries()) {
+          const parameters = definition.id === "ANCHORED_VWAP"
+            ? { ...definition.parameters, anchorTime: bars[0].time }
+            : definition.parameters;
+          const pane = definition.paneIndex === 0
+            ? "main"
+            : paneIds[definition.paneIndex] ?? "new";
+          const started = performance.now();
+          const added = chart.addIndicator(definition.id, { id: `perf-${mode}-${count}-${index}`, pane, parameters });
+          if (definition.paneIndex > 0 && paneIds[definition.paneIndex] === undefined) paneIds[definition.paneIndex] = added.paneId;
+          const elapsedMs = performance.now() - started;
+          addSamples.push(elapsedMs);
+          perIndicator.push({ id: definition.id, elapsedMs: Number(elapsedMs.toFixed(3)) });
+          lastAddCompletedAt = performance.now();
+          if (index === 0) {
+            const firstPaintStartedAt = performance.now();
+            await nextFrame();
+            firstIndicatorFrameNextRafMs = Number((performance.now() - firstPaintStartedAt).toFixed(3));
+          }
+        }
+        const totalAddMs = addSamples.reduce((sum, value) => sum + value, 0);
+        const allIndicatorsPaintStartedAt = performance.now();
+        await nextFrame();
+        const allIndicatorsFrameNextRafMs = performance.now() - allIndicatorsPaintStartedAt;
+        const diagnostics = getInternalRendererControl(host)?.diagnostics ?? null;
+        globalThis.gc?.();
+        await nextFrame();
+        globalThis.gc?.();
+        indicatorResults.push({
+          mode,
+          candles: count,
+          indicators: indicatorDefinitions.length,
+          panes: paneIds.length,
+          totalAddMs: Number(totalAddMs.toFixed(3)),
+          perAddMs: stats(addSamples),
+          perIndicator,
+          firstIndicatorFrameNextRafMs,
+          allIndicatorsFrameNextRafMs: Number(allIndicatorsFrameNextRafMs.toFixed(3)),
+          lastAddToFrameWaitMs: Number(Math.max(0, performance.now() - lastAddCompletedAt).toFixed(3)),
+          actualBackend: diagnostics?.actualBackend ?? "canvas2d",
+          heapBefore,
+          heapBeforeDestroy: performance.memory?.usedJSHeapSize ?? null,
+        });
+        chart.destroy();
+        chart = null;
+        bars = [];
+        host.remove();
+        await nextFrame();
+        globalThis.gc?.();
+        await nextFrame();
+        globalThis.gc?.();
+        indicatorResults[indicatorResults.length - 1].heapAfterDestroy = performance.memory?.usedJSHeapSize ?? null;
+      }
+    }
     return {
       browser: navigator.userAgent,
       browserEngine: browserName,
       rendererClass: backendInfo.classification,
       rendererVendorClass: backendInfo.vendorClass ?? "not available",
       webgl2Available: backendInfo.available,
+      explicitGarbageCollectionAvailable: typeof globalThis.gc === "function",
       dpr: devicePixelRatio,
       frameMetric: "action-to-next-requestAnimationFrame callback; this is not GPU completion time",
       repetition: { warmup: 3, measuredSamples: 20, correctionSamples: 10 },
       modes: modeRuns,
       fourChartResults,
       drawingHeavyResults,
+      indicatorResults,
       leakedPageCanvases: document.querySelectorAll("canvas").length,
     };
   }, { browserName, sizes: benchmarkSizes });

@@ -301,6 +301,95 @@ test("per-page WebGL context budget falls back only the excess chart and release
   expect(result.allHostsClean).toBe(true);
 });
 
+test("permanent WebGL failure falls back with the current theme", async ({ page }) => {
+  await page.goto("/examples/vanilla/index.html");
+  const result = await page.evaluate(async () => {
+    const { createChart } = await import("../../dist/src/index.js");
+    const { withRendererModeOverride, getInternalRendererControl } = await import("../../dist/src/renderer/renderer-factory.js");
+    const host = document.createElement("div");
+    host.style.cssText = "width: 480px; height: 280px";
+    document.body.append(host);
+    const chart = withRendererModeOverride(host, "webgl2", () => createChart(host, { autoSize: false, width: 480, height: 280 }));
+    chart.setData(Array.from({ length: 8 }, (_, index) => ({ time: 1_700_000_000_000 + index * 60_000, open: 100, high: 104 + index, low: 98, close: 102 + index })));
+    chart.setOptions({ theme: { background: "#123456" } });
+    const gpuCanvas = host.querySelectorAll("canvas")[1]!;
+    const gl = gpuCanvas.getContext("webgl2")!;
+    gl.bufferSubData = () => { throw new Error("forced permanent GPU rendering failure"); };
+    chart.pan(1);
+    await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+    const diagnostics = getInternalRendererControl(host)!.diagnostics;
+    const fallbackCanvas = host.querySelector("canvas")!;
+    const pixel = fallbackCanvas.getContext("2d")!.getImageData(2, 2, 1, 1).data;
+    chart.destroy();
+    return { diagnostics, background: [pixel[0], pixel[1], pixel[2]] };
+  });
+  expect(result.diagnostics.actualBackend).toBe("canvas2d-fallback");
+  expect(result.background).toEqual([18, 52, 86]);
+});
+
+test("context recovery uses the latest crosshair and performs one complete WebGL render", async ({ page }) => {
+  await page.goto("/examples/vanilla/index.html");
+  const result = await page.evaluate(async () => {
+    const { createChart } = await import("../../dist/src/index.js");
+    const { withRendererModeOverride, getInternalRendererControl } = await import("../../dist/src/renderer/renderer-factory.js");
+    const host = document.createElement("div");
+    host.style.cssText = "width: 560px; height: 320px";
+    document.body.append(host);
+    const chart = withRendererModeOverride(host, "webgl2", () => createChart(host, { autoSize: false, width: 560, height: 320 }));
+    const data = Array.from({ length: 8 }, (_, index) => ({ time: 1_700_000_000_000 + index * 60_000, open: 100, high: 104 + index, low: 98, close: 102 + index }));
+    chart.setData(data);
+    chart.setOptions({ theme: { crosshair: "#ff00ff" } });
+    const control = getInternalRendererControl(host)!;
+    const foreground = host.querySelectorAll("canvas")[2]!;
+    const crosshairColumn = (): number => {
+      const context = foreground.getContext("2d")!;
+      const pixels = context.getImageData(0, 0, foreground.width, foreground.height).data;
+      const counts = new Uint32Array(foreground.width);
+      for (let y = 0; y < foreground.height; y += 1) {
+        for (let x = 0; x < foreground.width; x += 1) {
+          const offset = (y * foreground.width + x) * 4;
+          if ((pixels[offset] ?? 0) === 255 && (pixels[offset + 1] ?? 0) === 0 && (pixels[offset + 2] ?? 0) === 255 && (pixels[offset + 3] ?? 0) > 0) counts[x] = (counts[x] ?? 0) + 1;
+        }
+      }
+      let bestX = -1;
+      let bestCount = 0;
+      counts.forEach((count, x) => { if (count > bestCount) { bestX = x; bestCount = count; } });
+      return bestCount > 4 ? bestX : -1;
+    };
+    chart.setCrosshairAtTime(data[1]!.time);
+    const lost = control.loseContext();
+    const lostAt = performance.now();
+    while (control.diagnostics.contextStatus !== "lost" && performance.now() - lostAt < 3_000) await new Promise<void>((resolve) => setTimeout(resolve, 10));
+    const updatedData = data.map((candle, index) => ({ ...candle, close: candle.close + index + 10, high: candle.high + index + 10 }));
+    chart.setData(updatedData);
+    await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+    chart.setCrosshairAtTime(data[6]!.time);
+    await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+    chart.addDrawing("horizontal-line", { id: "recovery-latest-drawing", points: [{ time: data[5]!.time, price: updatedData[5]!.close }] });
+    await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+    const expectedCrosshairX = crosshairColumn();
+    const renderCountBeforeRestore = control.diagnostics.webgl?.renderCount ?? 0;
+    const latestSceneRevision = control.diagnostics.sceneRevision;
+    const restoreRequested = control.restoreContext();
+    const restoredAt = performance.now();
+    while (control.diagnostics.contextStatus !== "ready" && control.diagnostics.actualBackend !== "canvas2d-fallback" && performance.now() - restoredAt < 5_000) await new Promise<void>((resolve) => setTimeout(resolve, 10));
+    await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+    const recoveredCrosshairX = crosshairColumn();
+    const restoredDiagnostics = control.diagnostics.webgl;
+    const renderCountAfterRestore = restoredDiagnostics?.renderCount ?? 0;
+    chart.destroy();
+    return { lost, restoreRequested, expectedCrosshairX, recoveredCrosshairX, latestSceneRevision, restoredSceneRevision: control.diagnostics.sceneRevision, renderDelta: renderCountAfterRestore - renderCountBeforeRestore, drawCallsAfterRestore: restoredDiagnostics?.drawCalls ?? 0, backend: control.diagnostics.actualBackend };
+  });
+  expect(result.lost).toBe(true);
+  expect(result.restoreRequested).toBe(true);
+  expect(result.backend).toBe("webgl2-hybrid");
+  expect(result.expectedCrosshairX).toBeGreaterThanOrEqual(0);
+  expect(result.renderDelta).toBe(1);
+  expect(result.drawCallsAfterRestore).toBeGreaterThan(0);
+  expect(result.recoveredCrosshairX).toBe(result.expectedCrosshairX);
+  expect(result.restoredSceneRevision).toBe(result.latestSceneRevision);
+});
+
 test("destroying a chart while its WebGL context is lost cancels recovery and releases the context slot", async ({ page }) => {
   await page.goto("/examples/vanilla/index.html");
   const result = await page.evaluate(async () => {
@@ -326,6 +415,30 @@ test("destroying a chart while its WebGL context is lost cancels recovery and re
   expect(result.hostClean).toBe(true);
   expect(result.canvasCount).toBe(0);
   expect(result.activeContexts).toBe(0);
+});
+
+test("drawing-only edits render the foreground without rebuilding or uploading series geometry", async ({ page }) => {
+  await page.goto("/examples/vanilla/index.html");
+  const result = await page.evaluate(async () => {
+    const { createChart } = await import("../../dist/src/index.js");
+    const { withRendererModeOverride, getInternalRendererControl } = await import("../../dist/src/renderer/renderer-factory.js");
+    const host = document.createElement("div");
+    host.style.cssText = "width: 560px; height: 320px";
+    document.body.append(host);
+    const chart = withRendererModeOverride(host, "webgl2", () => createChart(host, { autoSize: false, width: 560, height: 320 }));
+    chart.setData(Array.from({ length: 1_000 }, (_, index) => ({ time: 1_700_000_000_000 + index * 60_000, open: 100 + index / 1_000, high: 102 + index / 1_000, low: 98 + index / 1_000, close: 101 + index / 1_000 })));
+    chart.setVisibleTimeRange({ from: 1_700_000_000_000, to: 1_700_059_940_000 });
+    await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+    const control = getInternalRendererControl(host)!;
+    const before = control.diagnostics.webgl!;
+    chart.addDrawing("horizontal-line", { id: "drawing-only-invalidation", points: [{ time: 1_700_030_000_000, price: 100 }] });
+    const after = control.diagnostics.webgl!;
+    chart.destroy();
+    return { before, after };
+  });
+  expect(result.after.renderCount).toBe(result.before.renderCount);
+  expect(result.after.geometryBuildCount).toBe(result.before.geometryBuildCount);
+  expect(result.after.uploadedBytes).toBe(result.before.uploadedBytes);
 });
 
 test("WebGL2 resize applies DPR and direct renderer disposal releases owned resources", async ({ page }) => {

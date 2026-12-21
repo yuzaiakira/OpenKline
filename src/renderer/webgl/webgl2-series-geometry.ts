@@ -1,8 +1,9 @@
 import type { PriceScale, TimeScale } from "../../core/scales.js";
 import type { PaneBounds } from "../../core/chart-coordinates.js";
 import type { SeriesSnapshot } from "../../core/series-store.js";
+import { getSeriesSnapshotSource } from "../../core/series-store.js";
 import type { Candle, ChartTheme, SeriesPoint } from "../../types.js";
-import { prepareCandleRenderPoints } from "../candle-lod.js";
+import { prepareCandleRenderPoints, preparePointBandRenderPairs, preparePointRenderPoints, type CandleLodSource, type PointLodSource, type PointRenderPoint } from "../candle-lod.js";
 
 const STRIDE = 6;
 const MAX_ABS_CSS_COORDINATE = 10_000_000;
@@ -91,7 +92,7 @@ export function appendPaneSeriesGeometry(
   pane: PaneBounds,
   theme: ChartTheme,
 ): void {
-  appendBandGeometry(writer, series, timeScale, scale, theme);
+  appendBandGeometry(writer, series, timeScale, scale, pane, theme);
   for (const item of series) {
     if (item.style.visible === false) continue;
     if (item.type === "candlestick" || item.type === "heikin-ashi" || item.type === "ohlc" || item.type === "hollow-candlestick") {
@@ -107,8 +108,8 @@ export function appendPaneSeriesGeometry(
 }
 
 function appendCandles(writer: WebGlGeometryWriter, item: SeriesSnapshot, timeScale: TimeScale, scale: PriceScale, pane: PaneBounds, theme: ChartTheme): void {
-  const candles = item.data.filter(isCandle);
-  const points = prepareCandleRenderPoints(candles, timeScale, pane, item.type !== "heikin-ashi");
+  const candles = item.data as readonly Candle[];
+  const points = prepareCandleRenderPoints(candles, timeScale, pane, true, getSeriesSnapshotSource(item) as unknown as CandleLodSource | undefined);
   const xs = points.map((point) => point.x);
   const bodyWidth = bodyWidthFor(xs);
   const tickWidth = Math.max(1, bodyWidth / 2);
@@ -146,7 +147,7 @@ function appendCandles(writer: WebGlGeometryWriter, item: SeriesSnapshot, timeSc
 }
 
 function appendLineSeries(writer: WebGlGeometryWriter, item: SeriesSnapshot, timeScale: TimeScale, scale: PriceScale, pane: PaneBounds, theme: ChartTheme): void {
-  const points = downsample(item.data.filter(isPoint), timeScale, pane);
+  const points = preparePointRenderPoints(item.data as readonly Exclude<SeriesPoint, Candle>[], timeScale, pane, undefined, getSeriesSnapshotSource(item) as unknown as PointLodSource | undefined);
   const color = item.style.color ?? theme.upCandle;
   const lineWidth = boundedWidth(item.style.lineWidth ?? 2);
   if (item.type === "area") {
@@ -155,20 +156,20 @@ function appendLineSeries(writer: WebGlGeometryWriter, item: SeriesSnapshot, tim
     for (let index = 0; index + 1 < points.length; index += 1) {
       const first = points[index]!;
       const second = points[index + 1]!;
-      const x1 = timeScale.xForTime(first.time);
-      const x2 = timeScale.xForTime(second.time);
-      const y1 = yForSeriesValue(scale, first.value, item.scaleReferencePrice);
-      const y2 = yForSeriesValue(scale, second.value, item.scaleReferencePrice);
+      const x1 = first.x;
+      const x2 = second.x;
+      const y1 = yForSeriesValue(scale, first.point.value, item.scaleReferencePrice);
+      const y2 = yForSeriesValue(scale, second.point.value, item.scaleReferencePrice);
       writer.addQuad(x1, y1, x2, y2, x2, baseline, x1, baseline, fill, 0.2);
     }
   }
-  appendLine(writer, points, timeScale, scale, item.scaleReferencePrice, color, lineWidth);
+  appendLine(writer, points, scale, item.scaleReferencePrice, color, lineWidth);
 }
 
 function appendBaseline(writer: WebGlGeometryWriter, item: SeriesSnapshot, timeScale: TimeScale, scale: PriceScale, pane: PaneBounds, theme: ChartTheme): void {
-  const points = downsample(item.data.filter(isPoint), timeScale, pane);
-  if (points.length === 0) return;
   const baseline = item.style.baseline ?? 0;
+  const points = preparePointRenderPoints(item.data as readonly Exclude<SeriesPoint, Candle>[], timeScale, pane, baseline, getSeriesSnapshotSource(item) as unknown as PointLodSource | undefined);
+  if (points.length === 0) return;
   const baselineY = clamp(yForSeriesValue(scale, baseline, item.scaleReferencePrice), pane);
   const aboveColor = item.style.aboveColor ?? item.style.color ?? theme.upCandle;
   const belowColor = item.style.belowColor ?? item.style.color ?? theme.downCandle;
@@ -177,10 +178,10 @@ function appendBaseline(writer: WebGlGeometryWriter, item: SeriesSnapshot, timeS
   const aboveAlpha = item.style.aboveFillOpacity ?? item.style.fillOpacity ?? 0.16;
   const belowAlpha = item.style.belowFillOpacity ?? item.style.fillOpacity ?? 0.16;
   for (let index = 0; index + 1 < points.length; index += 1) {
-    const first = points[index]!;
-    const second = points[index + 1]!;
-    const x1 = timeScale.xForTime(first.time);
-    const x2 = timeScale.xForTime(second.time);
+    const first = points[index]!.point;
+    const second = points[index + 1]!.point;
+    const x1 = points[index]!.x;
+    const x2 = points[index + 1]!.x;
     const y1 = yForSeriesValue(scale, first.value, item.scaleReferencePrice);
     const y2 = yForSeriesValue(scale, second.value, item.scaleReferencePrice);
     const offset1 = first.value - baseline;
@@ -206,23 +207,23 @@ function appendBaseline(writer: WebGlGeometryWriter, item: SeriesSnapshot, timeS
 }
 
 function appendHistogram(writer: WebGlGeometryWriter, item: SeriesSnapshot, timeScale: TimeScale, scale: PriceScale, pane: PaneBounds, theme: ChartTheme): void {
-  const points = item.data.filter(isPoint);
-  const xs = points.map((point) => timeScale.xForTime(point.time));
+  const points = preparePointRenderPoints(item.data as readonly Exclude<SeriesPoint, Candle>[], timeScale, pane, undefined, getSeriesSnapshotSource(item) as unknown as PointLodSource | undefined, "bucket-extrema");
+  const xs = points.map((point) => point.x);
   const width = bodyWidthFor(xs);
   const baseline = clamp(scale.yForPrice(0), pane);
   for (let index = 0; index < points.length; index += 1) {
-    const point = points[index]!;
+    const point = points[index]!.point;
     const y = scale.yForPrice(point.value);
     if (!Number.isFinite(y)) continue;
     const color = "color" in point && point.color !== undefined
       ? point.color
       : point.value >= 0 ? item.style.upColor ?? item.style.color ?? theme.volumeUp : item.style.downColor ?? item.style.color ?? theme.volumeDown;
-    const x = xs[index]!;
+    const x = points[index]!.x;
     writer.addRect(x - width / 2, Math.min(y, baseline), x + width / 2, Math.max(y, baseline) + 1, color);
   }
 }
 
-function appendBandGeometry(writer: WebGlGeometryWriter, series: readonly SeriesSnapshot[], timeScale: TimeScale, scale: PriceScale, theme: ChartTheme): void {
+function appendBandGeometry(writer: WebGlGeometryWriter, series: readonly SeriesSnapshot[], timeScale: TimeScale, scale: PriceScale, pane: PaneBounds, theme: ChartTheme): void {
   const groups = new Map<string, { upper?: SeriesSnapshot; lower?: SeriesSnapshot }>();
   for (const item of series) {
     if (item.band === undefined) continue;
@@ -234,56 +235,39 @@ function appendBandGeometry(writer: WebGlGeometryWriter, series: readonly Series
     const upper = group.upper;
     const lower = group.lower;
     if (upper === undefined || lower === undefined || upper.style.visible === false || lower.style.visible === false) continue;
-    const lowerValues = new Map(lower.data.filter(isPoint).map((point) => [point.time, point.value]));
-    const pairs = upper.data.filter(isPoint).flatMap((point) => {
-      const low = lowerValues.get(point.time);
-      return low === undefined ? [] : [{ time: point.time, high: point.value, low }];
-    });
+    const pairs = preparePointBandRenderPairs(
+      upper.data as readonly Exclude<SeriesPoint, Candle>[],
+      lower.data as readonly Exclude<SeriesPoint, Candle>[],
+      timeScale,
+      pane,
+      getSeriesSnapshotSource(upper) as unknown as PointLodSource | undefined,
+      getSeriesSnapshotSource(lower) as unknown as PointLodSource | undefined,
+    );
     const fill = upper.style.fillColor ?? lower.style.fillColor ?? theme.bandFill ?? upper.style.color ?? theme.upCandle;
     const opacity = upper.style.fillOpacity ?? lower.style.fillOpacity ?? theme.bandFillOpacity ?? 0.16;
     for (let index = 0; index + 1 < pairs.length; index += 1) {
       const first = pairs[index]!;
       const second = pairs[index + 1]!;
       writer.addQuad(
-        timeScale.xForTime(first.time), yForSeriesValue(scale, first.high, upper.scaleReferencePrice),
-        timeScale.xForTime(second.time), yForSeriesValue(scale, second.high, upper.scaleReferencePrice),
-        timeScale.xForTime(second.time), yForSeriesValue(scale, second.low, lower.scaleReferencePrice),
-        timeScale.xForTime(first.time), yForSeriesValue(scale, first.low, lower.scaleReferencePrice), fill, opacity,
+        first.x, yForSeriesValue(scale, first.upper.value, upper.scaleReferencePrice),
+        second.x, yForSeriesValue(scale, second.upper.value, upper.scaleReferencePrice),
+        second.x, yForSeriesValue(scale, second.lower.value, lower.scaleReferencePrice),
+        first.x, yForSeriesValue(scale, first.lower.value, lower.scaleReferencePrice), fill, opacity,
       );
     }
   }
 }
 
-function appendLine(writer: WebGlGeometryWriter, points: readonly Exclude<SeriesPoint, Candle>[], timeScale: TimeScale, scale: PriceScale, reference: number | undefined, color: string, width: number): void {
-  let previous: Exclude<SeriesPoint, Candle> | undefined;
-  for (const point of points) {
-    const x = timeScale.xForTime(point.time);
+function appendLine(writer: WebGlGeometryWriter, points: readonly PointRenderPoint<Exclude<SeriesPoint, Candle>>[], scale: PriceScale, reference: number | undefined, color: string, width: number): void {
+  let previous: PointRenderPoint<Exclude<SeriesPoint, Candle>> | undefined;
+  for (const item of points) {
+    const point = item.point;
+    const x = item.x;
     const y = yForSeriesValue(scale, point.value, reference);
     if (!Number.isFinite(x) || !Number.isFinite(y)) { previous = undefined; continue; }
-    if (previous !== undefined) writer.addSegment(timeScale.xForTime(previous.time), yForSeriesValue(scale, previous.value, reference), x, y, width, color);
-    previous = point;
+    if (previous !== undefined) writer.addSegment(previous.x, yForSeriesValue(scale, previous.point.value, reference), x, y, width, color);
+    previous = item;
   }
-}
-
-function downsample(points: readonly Exclude<SeriesPoint, Candle>[], timeScale: TimeScale, pane: PaneBounds): readonly Exclude<SeriesPoint, Candle>[] {
-  const limit = Math.max(512, Math.min(4_096, Math.floor((pane.right - pane.left) * 4)));
-  if (points.length <= limit) return points;
-  const buckets = new Map<number, { first: number; last: number; low: number; high: number; min: number; max: number }>();
-  const width = Math.max(1, pane.right - pane.left);
-  for (let index = 0; index < points.length; index += 1) {
-    const point = points[index]!;
-    const bucketId = Math.max(0, Math.min(Math.ceil(width) - 1, Math.floor(timeScale.xForTime(point.time) - pane.left)));
-    const bucket = buckets.get(bucketId);
-    if (bucket === undefined) buckets.set(bucketId, { first: index, last: index, low: index, high: index, min: point.value, max: point.value });
-    else {
-      bucket.last = index;
-      if (point.value < bucket.min) { bucket.min = point.value; bucket.low = index; }
-      if (point.value > bucket.max) { bucket.max = point.value; bucket.high = index; }
-    }
-  }
-  const selected = new Set<number>();
-  for (const bucket of buckets.values()) { selected.add(bucket.first); selected.add(bucket.low); selected.add(bucket.high); selected.add(bucket.last); }
-  return [...selected].sort((a, b) => a - b).map((index) => points[index]!);
 }
 
 function yForSeriesValue(scale: PriceScale, value: number, reference: number | undefined): number {
@@ -306,9 +290,6 @@ function bodyWidthFor(xs: readonly number[]): number {
 function boundedWidth(width: number): number { return Math.max(0.5, Math.min(12, Number.isFinite(width) ? width : 1)); }
 function boundCssCoordinate(value: number): number { return Math.max(-MAX_ABS_CSS_COORDINATE, Math.min(MAX_ABS_CSS_COORDINATE, value)); }
 function clamp(value: number, pane: PaneBounds): number { return Number.isFinite(value) ? Math.max(pane.top, Math.min(pane.bottom, value)) : pane.bottom; }
-function isCandle(point: SeriesPoint): point is Candle { return "open" in point && "high" in point && "low" in point && "close" in point; }
-function isPoint(point: SeriesPoint): point is Exclude<SeriesPoint, Candle> { return !isCandle(point); }
-
 function parseColor(css: string): readonly [number, number, number, number] {
   const cached = parsedColors.get(css);
   if (cached !== undefined) return cached;

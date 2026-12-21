@@ -3,8 +3,10 @@ import test from "node:test";
 import { ChartModel } from "../src/core/chart-model.js";
 import { toHeikinAshi } from "../src/core/candle-series.js";
 import { PointStore, PointValidationError } from "../src/core/point-store.js";
+import { CandleStore, getCandleStoreRangeExtremaByTime } from "../src/core/candle-store.js";
+import { getSeriesCollectionDataView, getSeriesCollectionTimePointsView, getSeriesSnapshotRange, getSeriesSnapshotSource, setSeriesCollectionData, updateSeriesCollectionPoint, SeriesCollection } from "../src/core/series-store.js";
 import { getPaneBounds, getPaneScaleRange } from "../src/core/chart-coordinates.js";
-import { prepareCandleRenderPoints } from "../src/renderer/candle-lod.js";
+import { prepareCandleRenderPoints, preparePointBandRenderPairs, preparePointRenderPoints, type CandleLodSource, type PointLodSource } from "../src/renderer/candle-lod.js";
 import { TimeScale } from "../src/core/scales.js";
 
 test("ChartModel shares one viewport across candle, line, area, and volume series", () => {
@@ -105,6 +107,163 @@ test("dense candle display aggregation preserves extrema and exact source detail
   assert.equal(exact.at(-1)?.candle, candles.at(-1));
 });
 
+test("indexed candle LOD reuses source blocks and incorporates append or correction revisions", () => {
+  const candles = Array.from({ length: 10_000 }, (_, index) => ({
+    time: 1_700_000_000_000 + index * 60_000,
+    open: 100 + index / 1_000,
+    high: 102 + (index === 5_555 ? 100 : index / 1_000),
+    low: 98 - (index === 7_777 ? 100 : index / 1_000),
+    close: 101 + index / 1_000,
+    volume: index,
+  }));
+  const collection = new SeriesCollection();
+  const id = collection.add("candlestick", { id: "indexed-lod" });
+  collection.setData(id, candles);
+  const visible = collection.getVisible(candles[0]!.time, candles.at(-1)!.time + 1, null, false)[0]!;
+  const source = getSeriesSnapshotSource(visible)!;
+  const timeScale = new TimeScale(candles.map((candle) => candle.time), { start: 0, end: 100 });
+  const dense = prepareCandleRenderPoints(visible.data as typeof candles, timeScale, { left: 0, right: 100 }, true, source as unknown as CandleLodSource);
+  assert.ok(dense.length <= 100);
+  assert.equal(Math.max(...dense.map((item) => item.candle.high)), candles[5_555]!.high);
+  assert.equal(Math.min(...dense.map((item) => item.candle.low)), candles[7_777]!.low);
+
+  const appended = { time: candles.at(-1)!.time + 60_000, open: 110, high: 400, low: 109, close: 399, volume: 5 };
+  collection.update(id, appended);
+  const next = collection.getVisible(candles[0]!.time, appended.time + 1, null, false)[0]!;
+  const nextSource = getSeriesSnapshotSource(next)!;
+  const appendScale = new TimeScale(next.data.map((point) => point.time), { start: 0, end: 100 });
+  const afterAppend = prepareCandleRenderPoints(next.data as typeof candles, appendScale, { left: 0, right: 100 }, true, nextSource as unknown as CandleLodSource);
+  assert.ok(afterAppend.some((item) => item.candle.high === appended.high), "incremental LOD index includes a new appended extreme");
+
+  const correction = { ...candles[5_555]!, high: 500 };
+  collection.update(id, correction);
+  const corrected = collection.getVisible(candles[0]!.time, appended.time + 1, null, false)[0]!;
+  const correctedSource = getSeriesSnapshotSource(corrected)!;
+  const correctionScale = new TimeScale(corrected.data.map((point) => point.time), { start: 0, end: 100 });
+  const afterCorrection = prepareCandleRenderPoints(corrected.data as typeof candles, correctionScale, { left: 0, right: 100 }, true, correctedSource as unknown as CandleLodSource);
+  assert.ok(afterCorrection.some((item) => item.candle.high === correction.high), "historical corrections refresh the changed block extrema");
+});
+
+test("dense point LOD keeps ordered extrema and baseline crossings without changing source points", () => {
+  const points = Array.from({ length: 2_000 }, (_, index) => ({
+    time: 1_700_000_000_000 + index * 60_000,
+    value: index % 20 === 4 ? 1_000 : index % 20 === 10 ? -1_000 : (index % 2 === 0 ? 1 : -1),
+  }));
+  const original = structuredClone(points);
+  const timeScale = new TimeScale(points.map((point) => point.time), { start: 0, end: 100 });
+  const rendered = preparePointRenderPoints(points, timeScale, { left: 0, right: 100 }, 0);
+  const sourceIndices = rendered.map(({ point }) => (point.time - points[0]!.time) / 60_000);
+
+  assert.ok(rendered.length < points.length / 2, "paint geometry scales with pixel detail at dense zoom levels");
+  assert.ok(sourceIndices.every((index, cursor) => cursor === 0 || sourceIndices[cursor - 1]! < index), "selected samples retain unique chronological order");
+  assert.ok(rendered.some(({ point }) => point.value === 1_000), "positive display extrema survive aggregation");
+  assert.ok(rendered.some(({ point }) => point.value === -1_000), "negative display extrema survive aggregation");
+  assert.ok(rendered.some(({ point }, index) => {
+    if (index === 0) return false;
+    const previousIndex = sourceIndices[index - 1]!;
+    const currentIndex = sourceIndices[index]!;
+    return currentIndex === previousIndex + 1
+      && (points[previousIndex]!.value < 0) !== (point.value < 0);
+  }), "at least the first and last crossing pairs in each dense pixel bucket remain available");
+  assert.deepEqual(points, original, "display aggregation does not mutate indicator or market data");
+});
+
+test("indexed point LOD reuses per-series extrema and updates after data revisions", () => {
+  const points = Array.from({ length: 10_000 }, (_, index) => ({
+    time: 1_700_000_000_000 + index * 60_000,
+    value: index === 4_321 ? 10_000 : index === 8_765 ? -10_000 : Math.sin(index / 20),
+  }));
+  const collection = new SeriesCollection();
+  const id = collection.add("line", { id: "indexed-point-lod" });
+  collection.setData(id, points);
+  const visible = collection.getVisible(points[0]!.time, points.at(-1)!.time + 1, null, false)[0]!;
+  const source = getSeriesSnapshotSource(visible)!;
+  const scale = new TimeScale(points.map((point) => point.time), { start: 0, end: 100 });
+  const dense = preparePointRenderPoints(visible.data as typeof points, scale, { left: 0, right: 100 }, undefined, source as unknown as PointLodSource);
+  assert.ok(dense.length < 500);
+  assert.ok(dense.some((item) => item.point.value === 10_000));
+  assert.ok(dense.some((item) => item.point.value === -10_000));
+
+  const appended = { time: points.at(-1)!.time + 60_000, value: 20_000 };
+  collection.update(id, appended);
+  const next = collection.getVisible(points[0]!.time, appended.time + 1, null, false)[0]!;
+  const nextSource = getSeriesSnapshotSource(next)!;
+  const appendScale = new TimeScale(next.data.map((point) => point.time), { start: 0, end: 100 });
+  const afterAppend = preparePointRenderPoints(next.data as typeof points, appendScale, { left: 0, right: 100 }, undefined, nextSource as unknown as PointLodSource);
+  assert.ok(afterAppend.some((item) => item.point.value === 20_000));
+
+  const correction = { ...points[4_321]!, value: 30_000 };
+  collection.update(id, correction);
+  const corrected = collection.getVisible(points[0]!.time, appended.time + 1, null, false)[0]!;
+  const correctedSource = getSeriesSnapshotSource(corrected)!;
+  const correctedScale = new TimeScale(corrected.data.map((point) => point.time), { start: 0, end: 100 });
+  const afterCorrection = preparePointRenderPoints(corrected.data as typeof points, correctedScale, { left: 0, right: 100 }, undefined, correctedSource as unknown as PointLodSource);
+  assert.ok(afterCorrection.some((item) => item.point.value === 30_000));
+});
+
+test("dense point LOD preserves per-point color transitions and refreshes them after corrections", () => {
+  const points = Array.from({ length: 5_000 }, (_, index) => ({
+    time: 1_700_000_000_000 + index * 60_000,
+    value: 10,
+    ...(index === 2_500 ? { color: "#ff00aa" } : {}),
+  }));
+  const scale = new TimeScale(points.map((point) => point.time), { start: 0, end: 100 });
+  const direct = preparePointRenderPoints(points, scale, { left: 0, right: 100 });
+  const directIndices = new Set(direct.map(({ point }) => (point.time - points[0]!.time) / 60_000));
+  assert.ok(directIndices.has(2_499) && directIndices.has(2_500) && directIndices.has(2_501), "the custom-color run and its boundaries remain visible");
+
+  const collection = new SeriesCollection();
+  const id = collection.add("volume", { id: "colored-volume" });
+  collection.setData(id, points);
+  const visible = collection.getVisible(points[0]!.time, points.at(-1)!.time + 1, null, false)[0]!;
+  const source = getSeriesSnapshotSource(visible)!;
+  const indexed = preparePointRenderPoints(visible.data as typeof points, scale, { left: 0, right: 100 }, undefined, source as unknown as PointLodSource);
+  assert.ok(indexed.some(({ point }) => point.color === "#ff00aa"));
+
+  collection.update(id, { time: points[2_500]!.time, value: 10 });
+  const corrected = collection.getVisible(points[0]!.time, points.at(-1)!.time + 1, null, false)[0]!;
+  const correctedSource = getSeriesSnapshotSource(corrected)!;
+  const correctedPoints = preparePointRenderPoints(corrected.data as typeof points, scale, { left: 0, right: 100 }, undefined, correctedSource as unknown as PointLodSource);
+  assert.ok(correctedPoints.every(({ point }) => point.color !== "#ff00aa"), "replacing the custom-colored point removes stale LOD style boundaries");
+});
+
+test("dense histogram LOD keeps each color's edges and extrema per pixel bucket", () => {
+  const points = Array.from({ length: 10_000 }, (_, index) => ({
+    time: 1_700_000_000_000 + index * 60_000,
+    value: index === 2_501 ? 25_000 : index === 7_502 ? -30_000 : (index % 2 === 0 ? 2 : -2),
+    color: index % 2 === 0 ? "#22c55e" : "#ef4444",
+  }));
+  const collection = new SeriesCollection();
+  const id = collection.add("volume", { id: "dense-colored-volume" });
+  collection.setData(id, points);
+  const visible = collection.getVisible(points[0]!.time, points.at(-1)!.time + 1, null, false)[0]!;
+  const source = getSeriesSnapshotSource(visible)!;
+  const scale = new TimeScale(points.map((point) => point.time), { start: 0, end: 100 });
+  const rendered = preparePointRenderPoints(
+    visible.data as typeof points,
+    scale,
+    { left: 0, right: 100 },
+    undefined,
+    source as unknown as PointLodSource,
+    "bucket-extrema",
+  );
+  assert.ok(rendered.length < points.length / 5, "alternating per-bar colors no longer disable display LOD");
+  assert.ok(rendered.some(({ point }) => point.color === "#22c55e"));
+  assert.ok(rendered.some(({ point }) => point.color === "#ef4444"));
+  assert.ok(rendered.some(({ point }) => point.value === 25_000));
+  assert.ok(rendered.some(({ point }) => point.value === -30_000));
+});
+
+test("band LOD keeps paired upper and lower extrema at their original timestamps", () => {
+  const upper = Array.from({ length: 2_000 }, (_, index) => ({ time: index, value: index === 789 ? 10_000 : 100 + Math.sin(index / 20) }));
+  const lower = Array.from({ length: 2_000 }, (_, index) => ({ time: index, value: index === 1_234 ? -10_000 : 90 + Math.cos(index / 25) }));
+  const scale = new TimeScale(upper.map((point) => point.time), { start: 0, end: 100 });
+  const pairs = preparePointBandRenderPairs(upper, lower, scale, { left: 0, right: 100 });
+  assert.ok(pairs.length < 1_000);
+  assert.ok(pairs.some((pair) => pair.upper.time === 789 && pair.upper.value === 10_000 && pair.lower.time === 789));
+  assert.ok(pairs.some((pair) => pair.lower.time === 1_234 && pair.lower.value === -10_000 && pair.upper.time === 1_234));
+});
+
 test("ChartModel replay cutoff masks every series while retaining protected source data", () => {
   const model = new ChartModel();
   model.resize(800);
@@ -151,6 +310,62 @@ test("ChartModel reads the latest candle time without cloning the full history",
   assert.equal(model.getLatestCandleTime(), 5);
   model.setReplayCutoff(Number.NEGATIVE_INFINITY);
   assert.equal(model.getLatestCandleTime(), undefined);
+});
+
+test("store range summaries stay exact after append, latest replacement, and historical insertion", () => {
+  const candles = new CandleStore();
+  const source = Array.from({ length: 600 }, (_, index) => ({
+    time: index * 10,
+    open: 100 + index,
+    high: 101 + index,
+    low: 99 + index,
+    close: 100 + index,
+  }));
+  candles.setData(source);
+  assert.deepEqual(getCandleStoreRangeExtremaByTime(candles, 700, 4_500), {
+    min: Math.min(...source.slice(70, 450).map((item) => item.low)),
+    max: Math.max(...source.slice(70, 450).map((item) => item.high)),
+  });
+  candles.update({ time: 5_990, open: 100, high: 500, low: 1, close: 200 });
+  assert.deepEqual(getCandleStoreRangeExtremaByTime(candles, 5_000, 6_000), { min: 1, max: 699 });
+  candles.update({ time: 6_000, open: 200, high: 900, low: 0.5, close: 400 });
+  assert.deepEqual(getCandleStoreRangeExtremaByTime(candles, 5_990, 6_001), { min: 0.5, max: 900 });
+  candles.update({ time: 5_995, open: 300, high: 800, low: 0.25, close: 500 });
+  assert.deepEqual(getCandleStoreRangeExtremaByTime(candles, 5_990, 6_001), { min: 0.25, max: 900 });
+
+  const collection = new SeriesCollection();
+  const line = collection.add("line", { id: "range-line" });
+  const points = Array.from({ length: 600 }, (_, index) => ({ time: index * 10, value: index }));
+  collection.setData(line, points);
+  assert.deepEqual(getSeriesSnapshotRange(collection.get(line)), { min: 0, max: 599 });
+  collection.update(line, { time: 5_990, value: -50 });
+  assert.deepEqual(getSeriesSnapshotRange(collection.get(line)), { min: -50, max: 598 });
+  collection.update(line, { time: 6_000, value: 700 });
+  assert.deepEqual(getSeriesSnapshotRange(collection.get(line)), { min: -50, max: 700 });
+});
+
+test("shared time-axis view stays stable for replacements and appends and invalidates on historical insertions", () => {
+  const collection = new SeriesCollection();
+  const price = collection.add("candlestick", { id: "axis-price" });
+  const candles = [
+    { time: 10, open: 1, high: 2, low: 0, close: 1 },
+    { time: 20, open: 1, high: 3, low: 0, close: 2 },
+    { time: 30, open: 2, high: 4, low: 1, close: 3 },
+  ];
+  collection.setData(price, candles);
+  const axis = getSeriesCollectionTimePointsView(collection);
+  assert.equal(collection.getTimePointsRange(0, candles.length), axis, "a full-range snapshot reuses the stable axis array");
+  assert.equal(collection.getVisible(10, 31, null, false)[0]?.data, getSeriesCollectionDataView(collection, price), "a full-range chart snapshot reuses its store-owned data array");
+  const line = collection.add("line", { id: "axis-line" });
+  assert.equal(getSeriesCollectionTimePointsView(collection), axis, "adding an empty series does not replace the shared axis");
+  assert.equal(setSeriesCollectionData(collection, line, candles.map((candle) => ({ time: candle.time, value: candle.close }))), false, "adding only existing timestamps does not invalidate the axis");
+  assert.equal(getSeriesCollectionTimePointsView(collection), axis);
+  assert.equal(updateSeriesCollectionPoint(collection, line, { time: 30, value: 5 }), false, "replacement keeps the axis unchanged");
+  assert.equal(updateSeriesCollectionPoint(collection, price, { time: 40, open: 3, high: 5, low: 2, close: 4 }), false, "chronological append extends the existing axis in place");
+  assert.deepEqual(axis, [10, 20, 30, 40]);
+  assert.equal(updateSeriesCollectionPoint(collection, price, { time: 15, open: 1, high: 2, low: 0, close: 1 }), true, "historical insertion requires a refreshed sorted axis");
+  assert.notEqual(getSeriesCollectionTimePointsView(collection), axis);
+  assert.deepEqual(getSeriesCollectionTimePointsView(collection), [10, 15, 20, 30, 40]);
 });
 
 test("PointStore rejects malformed and duplicate time/value data", () => {

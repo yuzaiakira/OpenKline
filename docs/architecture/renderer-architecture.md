@@ -1,6 +1,6 @@
 # Renderer Architecture
 
-Status: internal Canvas2D renderer boundary, shared scene/coordinates and WebGL2 hybrid backend implemented on `staging` in Task 05. Canvas2D remains the public default; renderer mode selection is internal.
+Status: internal renderer boundary, shared scene/coordinates, WebGL2 hybrid backend and display/data-pipeline optimizations implemented on `staging` through Task 06. Canvas2D remains the public default; renderer mode selection is internal.
 
 ## Previous structure
 
@@ -96,7 +96,7 @@ CanvasRenderer creates and sizes each layer canvas. In hybrid mode the three can
 | Candlestick | Wick and body quads; shared candle LOD | Style colors are per direction; normal candle line width retains the Canvas2D fixed one-pixel behavior. |
 | Hollow candlestick | Wick, outlined up body and filled down body | Uses the same candle LOD and style color precedence. |
 | OHLC | Batched wick and open/close tick segments | Uses existing candle LOD and configured line width. |
-| Heikin-Ashi | Derived candle snapshot, no extra financial recomputation | Existing no-aggregation display behavior is retained. |
+| Heikin-Ashi | Derived candle snapshot, no extra financial recomputation | Shared display-only candle LOD preserves visible OHLC extrema. |
 | Line | Batched thick segments; pixel-bucket extrema reduction for dense data | Non-finite projections break segments. |
 | Area | Segments plus translucent fill to the zero baseline | Canvas2D still supplies axis text/labels. |
 | Baseline | Above/below fill, crossing split, line and baseline | Uses shared raw/display scale transformation. |
@@ -139,4 +139,47 @@ Crosshair-only updates stayed at roughly one browser frame in both modes and did
 
 There are no new public renderer exports, constructor arguments, mandatory framework dependencies, or protected API snapshot changes. Core remains framework-independent; React, Widget, Studio, Terminal and vanilla consumers continue to call the same `createChart` API. Existing Canvas2D is still the default.
 
-Only crosshair has a separate invalidation path. Pan/zoom and data changes rebuild projected geometry and upload the visible series batch; there is no incremental GPU data cache for unchanged visible data across viewport frames. One GPU draw call is issued per non-empty pane, so very large pane/series counts increase submissions. A WebGL1-only browser is not supported by this backend and falls back to Canvas2D. Firefox/WebKit/mobile coverage depends on installed browser binaries and WebGL drivers; software WebGL evidence must not be represented as physical GPU performance. Physical Android/iOS device behavior has not been verified by this desktop browser run.
+Crosshair-only updates stay on the Canvas2D foreground path; drawing-only invalidations repaint foreground annotations without rebuilding the GPU series batch. Pan/zoom and data changes rebuild projected geometry and upload the visible series batch; there is no incremental GPU data cache for unchanged visible data across viewport frames. One GPU draw call is issued per non-empty pane, so very large pane/series counts increase submissions. A WebGL1-only browser is not supported by this backend and falls back to Canvas2D. Firefox/WebKit/mobile coverage depends on installed browser binaries and WebGL drivers; software WebGL evidence must not be represented as physical GPU performance. Physical Android/iOS device behavior has not been verified by this desktop browser run.
+
+## Task 06 data, indicator and display pipeline
+
+The authoritative stores remain the source of truth. `CandleStore` and `PointStore` now expose internal readonly views and mutation revisions for renderer/calculation consumers, plus fixed-size range summaries used by time-range queries. Chronological append and latest-point replacement update the backing store and affected summary block in place; historical insertion/correction invalidates the affected summaries and preserves sorted, validated public semantics. The shared series time axis reuses its cached union for chronological appends/replacements that cannot change earlier ordering. Public getters still return defensive data where they did before; internal callers use the view seam to avoid a second full clone.
+
+The built-in indicator engine keeps per-indicator input revision/configuration and incremental state for append and replacement of the latest candle. Rolling windows update their bounded state; recursive indicators carry the preceding accumulator. A correction at an earlier candle invalidates and recomputes the full affected recursive output rather than assuming that its effect ends after a fixed number of points. Indicator-configuration changes and custom/KlineScript calculations continue through the full reference calculation path. The outputs remain synchronous, and tests compare incremental appends/replacements and corrections with the reference full computation, including warm-up and sparse-value behavior.
+
+`src/renderer/candle-lod.ts` supplies display-only pixel-bucket reduction to Canvas2D and WebGL2. Candle buckets retain open/close and high/low extrema in chronological order; line-like series keep first/last/minimum/maximum values and break at gaps; histogram/volume buckets retain per-style extrema so positive/negative values and color changes are not merged away; paired band inputs use matching bucket boundaries. The render projections do not alter store data, indicator arrays, timestamps, drawings, replay state or APIs. The viewport still determines the level of detail, so zooming back in returns to detailed points. Renderer geometry remains in the shared CSS-pixel coordinate system.
+
+The WebGL renderer continues to prepare geometry for viewport/data/style/layout changes, using retained typed-array capacity and batched pane uploads. This task did not add projected-geometry reuse across different viewport transforms; such reuse would require matching source revision, scales, pane bounds, DPR and styles. Drawing-only invalidations avoid WebGL series rebuild/upload, and crosshair-only updates retain the foreground-only path. Drawing projection and hit testing still scale with the drawing collection; no spatial index was added because measured pan frames are close to, but do not consistently meet, the 16.7 ms target.
+
+### Task 06 benchmark evidence
+
+Baseline and final WebGL benchmark runs used the same Linux x64 host (AMD Ryzen 9 7900X3D, 24 logical CPUs), Node v24.22.1, headless Chromium 158, 1200×620 CSS-pixel viewport, DPR 1, three warmups, 20 pan/zoom samples and 10 correction samples. Chromium reported software WebGL/SwiftShader. The metric is synchronous update duration or input-to-next-`requestAnimationFrame`; it is not completed GPU work. Baseline and final benchmark scripts include the same 10k/100k interaction scenarios; the final run adds 1m candles and separates synchronous mutation from next-frame latency. The historical Task 05 Firefox/AMD run is preserved above and is not mixed into this controlled same-browser comparison.
+
+| Mode and scenario | Baseline p50/p95 | Task 06 p50/p95 | Notes |
+| --- | ---: | ---: | --- |
+| Canvas2D 100k create + first scene | 333.9 ms | 79.5 ms | Same deterministic candle fixture. |
+| WebGL2 100k create + first scene | 276.2 ms | 91.8 ms | Software WebGL; geometry preparation still costs CPU time. |
+| Canvas2D 100k pan/zoom → next frame | 35.1/37.2 ms | 30.0/33.5 ms | Improvement, still above one 16.7 ms frame. |
+| WebGL2 100k pan/zoom → next frame | 19.6/21.2 ms | 16.9/18.2 ms | Near one frame; not completed GPU timing. |
+| Canvas2D 100k all 17 indicators | 7,075.5 ms | 1,248.0 ms | Calculation plus render scheduling; the 1 s target is still missed. |
+| WebGL2 100k all 17 indicators | 6,115.5 ms | 1,679.4 ms | Hybrid/software path; slower than Canvas2D in this run. |
+| Canvas2D 100k first indicator frame | 25.5 ms | 15.9 ms | Next-frame metric after first calculation/add. |
+| WebGL2 100k first indicator frame | 189.3 ms | 16.7 ms | Next-frame metric after first calculation/add. |
+| Canvas2D 100k five historical corrections | not isolated in baseline | 474.6/489.3 ms | Final p50/p95 total, including recomputation and synchronous render; exceeds 250 ms. |
+| WebGL2 100k five historical corrections | not isolated in baseline | 357.3/371.0 ms | Final p50/p95 total; still exceeds 250 ms. |
+| Canvas2D 1m create + first scene | not measured | 996.4 ms | Dataset loaded and remained interactive. |
+| WebGL2 1m create + first scene | not measured | 1,066.3 ms | Software WebGL; no hardware acceleration claim. |
+| Canvas2D 1m pan/zoom → next frame | not measured | 56.1/59.4 ms | Exceeds one frame. |
+| WebGL2 1m pan/zoom → next frame | not measured | 32.8/36.2 ms | Exceeds one frame. |
+
+The 100k chart-level append medians were 32.4 ms Canvas2D and 12.5 ms WebGL2 for the benchmark chart, which includes EMA and RSI updates; this is not a standalone store-only append measurement and misses the 5 ms objective. The all-indicator run's last-add-to-frame measurements were 81.9 ms Canvas2D and 143.5 ms software WebGL2. The 100k dense Canvas2D benchmark reached roughly 33 ms fit/navigation for Heikin-Ashi and candle styles. Histogram/volume `fillRect` commands fell from approximately 99k to 3.4k during navigation while preserving per-color extrema, but this run remained bounded by its frame-wait instrumentation and does not establish a sub-16.7 ms frame. In the verified final run with 1,000 drawings, pan p50/p95 was 16.6/17.1 ms Canvas2D and 16.5/45.2 ms software WebGL2 (the latter had a noisy tail). Four-chart pan was 16.7/17.0 ms Canvas2D and 16.7/17.1 ms software WebGL2. These are measured observations, not a general GPU speed claim.
+
+The lifecycle run performed 20 repeated create/destroy cycles at one, two and four panels. Page canvases and active context registrations returned to zero after every final teardown; dispose p50/p95 was approximately 2.7/3.6 ms, 4.5/5.4 ms and 9.9/11.1 ms. JavaScript heap readings were equal before and after destruction in the collected records and are inconclusive about retained heap; WebGL memory is not exposed by these measurements. The million-candle run completed but temporarily used about 1.8 GB process RSS. The final verified WebGL benchmark log is `/tmp/openkline-task06-webgl-verified-final.log`; no explicit GPU timer-query result or physical-device measurement is claimed.
+
+The paired visual evidence is outside the repository under `/tmp/openkline-task06/visuals-final/manifest.json` (22 scenarios, 43 captures). It includes every listed chart style in light/dark themes, DPR 2 with RTL/right-axis, narrow RTL multi-pane volume, unavailable-WebGL fallback and context restoration. Matching Canvas2D captures against the Task 05 deterministic set were pixel-identical; cross-backend WebGL raster output has expected antialiasing differences, with no missing layer or alignment defect in the reviewed captures. Browser evidence is Chromium plus Firefox; WebKit and Mobile Safari launch were blocked by missing `libicu74` and `libflite1`, and no physical Android/iOS device was tested.
+
+### Remaining performance limits
+
+- Five 100k historical corrections and adding all 17 indicators over 100k still miss their target. Correct historical updates invalidate recursive results to the end of the series. Follow-up work should profile batched correction APIs and shared intermediate indicator computations without changing synchronous semantics or indicator values.
+- One-million-candle loading succeeds but costs about one second for Canvas2D and more for software WebGL2; 1m pan/zoom remains well over 16.7 ms. The current visible geometry builder still scans the visible source span and has no GPU-side LOD cache.
+- A 1,000-drawing pan p95 is near or above the frame target and hit testing has no spatial candidate index. Indicator calculations remain CPU-side in both backends.

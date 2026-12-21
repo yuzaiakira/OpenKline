@@ -6,7 +6,9 @@ import {
   IndicatorValidationError,
   type Candle,
   type IndicatorDefinition,
+  type IndicatorResult,
 } from "../src/index.js";
+import { shareIndicatorInputView } from "../src/indicators/engine.js";
 
 const registry = createDefaultIndicatorRegistry();
 
@@ -25,6 +27,29 @@ function values(indicatorId: string, parameters: Record<string, unknown>, input:
   const result = registry.create(indicatorId, parameters);
   result.setInput(input);
   return result.getResult().outputs.find((output) => output.id === outputId)?.points.map((point) => point.value) ?? [];
+}
+
+function assertIndicatorResultsClose(actual: IndicatorResult, expected: IndicatorResult, label: string): void {
+  assert.equal(actual.indicatorId, expected.indicatorId, `${label} indicator id`);
+  assert.deepEqual(actual.parameters, expected.parameters, `${label} parameters`);
+  assert.equal(actual.outputs.length, expected.outputs.length, `${label} output count`);
+  actual.outputs.forEach((output, outputIndex) => {
+    const reference = expected.outputs[outputIndex];
+    assert.ok(reference, `${label} output ${outputIndex} exists`);
+    assert.equal(output.id, reference.id, `${label} output id`);
+    assert.equal(output.points.length, reference.points.length, `${label} output point count`);
+    output.points.forEach((point, pointIndex) => {
+      const expectedPoint = reference.points[pointIndex];
+      assert.ok(expectedPoint, `${label} point ${pointIndex} exists`);
+      assert.equal(point.time, expectedPoint.time, `${label} point ${pointIndex} timestamp`);
+      if (point.value === null || expectedPoint.value === null) {
+        assert.equal(point.value, expectedPoint.value, `${label} point ${pointIndex} null state`);
+      } else {
+        const tolerance = 1e-10 * Math.max(1, Math.abs(point.value), Math.abs(expectedPoint.value));
+        assert.ok(Math.abs(point.value - expectedPoint.value) <= tolerance, `${label} point ${pointIndex}: ${point.value} differs from ${expectedPoint.value}`);
+      }
+    });
+  });
 }
 
 test("SMA and EMA use explicit warm-up values and deterministic reference results", () => {
@@ -186,6 +211,118 @@ test("advanced indicators handle append and correction paths like a fresh calcul
   const expected = registry.create("OBV", {});
   expected.setInput([input[0]!, input[1]!, input[2]!, { ...input[3]!, open: 119.75, high: 121, low: 119, close: 120 }, ...input.slice(4)]);
   assert.deepEqual(corrected.getResult(), expected.getResult());
+});
+
+test("every built-in indicator append path matches full recomputation across warm-up and steady state", () => {
+  const input = candles(Array.from({ length: 28 }, (_, index) => 80 + Math.sin(index / 2.4) * 7 + index * 0.3));
+  const definitions: Array<[string, Record<string, unknown>]> = [
+    ["SMA", { period: 5 }],
+    ["EMA", { period: 5 }],
+    ["RSI", { period: 5 }],
+    ["MACD", { fastPeriod: 3, slowPeriod: 7, signalPeriod: 3 }],
+    ["BOLLINGER_BANDS", { period: 5, standardDeviations: 2 }],
+    ["ATR", { period: 5 }],
+    ["STOCHASTIC", { kPeriod: 5, dPeriod: 3 }],
+    ["VWAP", { session: "none" }],
+    ["ANCHORED_VWAP", { anchorTime: input[0]!.time, priceSource: "typical" }],
+    ["ROC", { period: 5 }],
+    ["CCI", { period: 5, constant: 0.015 }],
+    ["WILLIAMS_R", { period: 5 }],
+    ["OBV", {}],
+    ["MFI", { period: 5 }],
+    ["ADX", { period: 5 }],
+    ["DONCHIAN_CHANNELS", { period: 5 }],
+    ["KELTNER_CHANNELS", { period: 5, multiplier: 2 }],
+  ];
+  const appended = [
+    { ...candles([91])[0]!, time: input.at(-1)!.time + 60_000 },
+    { ...candles([92])[0]!, time: input.at(-1)!.time + 120_000 },
+  ];
+  for (const [id, parameters] of definitions) {
+    const updated = registry.create(id, parameters);
+    updated.setInput(input);
+    appended.forEach((candle) => updated.update(candle));
+    const reference = registry.create(id, parameters);
+    reference.setInput([...input, ...appended]);
+    assertIndicatorResultsClose(updated.getResult(), reference.getResult(), id);
+    updated.dispose();
+    reference.dispose();
+  }
+});
+
+test("every built-in indicator replaces the latest candle incrementally without changing reference output", () => {
+  const input = candles(Array.from({ length: 28 }, (_, index) => 82 + Math.cos(index / 2.2) * 5 + index * 0.25));
+  const definitions: Array<[string, Record<string, unknown>]> = [
+    ["SMA", { period: 5 }], ["EMA", { period: 5 }], ["RSI", { period: 5 }],
+    ["MACD", { fastPeriod: 3, slowPeriod: 7, signalPeriod: 3 }],
+    ["BOLLINGER_BANDS", { period: 5, standardDeviations: 2 }], ["ATR", { period: 5 }],
+    ["STOCHASTIC", { kPeriod: 5, dPeriod: 3 }], ["VWAP", { session: "none" }],
+    ["ANCHORED_VWAP", { anchorTime: input[0]!.time, priceSource: "close" }],
+    ["ROC", { period: 5 }], ["CCI", { period: 5, constant: 0.015 }],
+    ["WILLIAMS_R", { period: 5 }], ["OBV", {}], ["MFI", { period: 5 }],
+    ["ADX", { period: 5 }], ["DONCHIAN_CHANNELS", { period: 5 }], ["KELTNER_CHANNELS", { period: 5, multiplier: 2 }],
+  ];
+  for (const [id, parameters] of definitions) {
+    const updated = registry.create(id, parameters);
+    updated.setInput(input);
+    const firstReplacement = { ...input.at(-1)!, close: input.at(-1)!.close + 2, high: input.at(-1)!.high + 2 };
+    updated.update(firstReplacement);
+    const secondReplacement = { ...firstReplacement, close: firstReplacement.close - 0.75, low: firstReplacement.low - 0.75 };
+    updated.update(secondReplacement);
+    const reference = registry.create(id, parameters);
+    reference.setInput([...input.slice(0, -1), secondReplacement]);
+    assertIndicatorResultsClose(updated.getResult(), reference.getResult(), `${id} latest replacement`);
+    updated.dispose();
+    reference.dispose();
+  }
+});
+
+test("shared chart input snapshots keep all built-in append, replacement, and historical correction results exact", () => {
+  const original = candles(Array.from({ length: 28 }, (_, index) => 82 + Math.sin(index / 2.2) * 5 + index * 0.25));
+  const definitions: Array<[string, Record<string, unknown>]> = [
+    ["SMA", { period: 5 }], ["EMA", { period: 5 }], ["RSI", { period: 5 }],
+    ["MACD", { fastPeriod: 3, slowPeriod: 7, signalPeriod: 3 }],
+    ["BOLLINGER_BANDS", { period: 5, standardDeviations: 2 }], ["ATR", { period: 5 }],
+    ["STOCHASTIC", { kPeriod: 5, dPeriod: 3 }], ["VWAP", { session: "none" }],
+    ["ANCHORED_VWAP", { anchorTime: original[0]!.time, priceSource: "close" }],
+    ["ROC", { period: 5 }], ["CCI", { period: 5, constant: 0.015 }],
+    ["WILLIAMS_R", { period: 5 }], ["OBV", {}], ["MFI", { period: 5 }],
+    ["ADX", { period: 5 }], ["DONCHIAN_CHANNELS", { period: 5 }], ["KELTNER_CHANNELS", { period: 5, multiplier: 2 }],
+  ];
+  for (const [id, parameters] of definitions) {
+    const shared = [...original];
+    const updated = registry.create(id, parameters);
+    updated.setInput(shareIndicatorInputView(shared));
+    const appended = { ...candles([96])[0]!, time: original.at(-1)!.time + 60_000 };
+    shared.push(appended);
+    updated.update(appended);
+    const replacement = { ...appended, close: appended.close - 1, high: appended.high + 1 };
+    shared[shared.length - 1] = replacement;
+    updated.update(replacement);
+    const historical = { ...shared[9]!, close: shared[9]!.close + 1.25, high: shared[9]!.high + 1.25 };
+    shared[9] = historical;
+    updated.update(historical);
+    const reference = registry.create(id, parameters);
+    reference.setInput(shared);
+    assertIndicatorResultsClose(updated.getResult(), reference.getResult(), `${id} shared append/replacement/correction`);
+    updated.dispose();
+    reference.dispose();
+  }
+});
+
+test("anchored VWAP append keeps its sparse pre-anchor output and starts at the inclusive anchor", () => {
+  const input = candles([10, 11, 12]);
+  const anchor = input.at(-1)!.time + 120_000;
+  const updated = registry.create("ANCHORED_VWAP", { anchorTime: anchor, priceSource: "close" });
+  updated.setInput(input);
+  const beforeAnchor = { ...candles([13])[0]!, time: anchor - 60_000 };
+  updated.update(beforeAnchor);
+  assert.deepEqual(updated.getResult().outputs[0]?.points, []);
+  const atAnchor = { ...candles([14])[0]!, time: anchor };
+  updated.update(atAnchor);
+  const reference = registry.create("ANCHORED_VWAP", { anchorTime: anchor, priceSource: "close" });
+  reference.setInput([...input, beforeAnchor, atAnchor]);
+  assert.deepEqual(updated.getResult(), reference.getResult());
 });
 
 test("registry supports independent custom indicators and disposal", () => {

@@ -1,6 +1,20 @@
-import { CandleStore } from "./candle-store.js";
+import {
+  CandleStore,
+  getCandleStoreMutation,
+  getCandleStoreRangeExtremaByTime,
+  getCandleStoreRevision,
+  getCandleStoreView,
+} from "./candle-store.js";
 import { isCandleSeriesType, toHeikinAshi } from "./candle-series.js";
-import { PointStore, type TimeValuePoint } from "./point-store.js";
+import {
+  PointStore,
+  adoptPointStoreData,
+  getPointStoreMutation,
+  getPointStoreRangeExtremaByTime,
+  getPointStoreRevision,
+  getPointStoreView,
+  type TimeValuePoint,
+} from "./point-store.js";
 import type {
   Candle,
   SeriesBand,
@@ -23,6 +37,27 @@ export interface SeriesSnapshot {
   data: SeriesPoint[];
 }
 
+export interface SeriesSnapshotSource {
+  readonly identity: object;
+  readonly revision: number;
+  readonly data: readonly SeriesPoint[];
+  readonly startIndex: number;
+  readonly lastMutation: Readonly<{ revision: number; index: number; kind: "reset" | "append" | "replace" | "insert" }>;
+}
+
+const snapshotSources = new WeakMap<SeriesSnapshot, SeriesSnapshotSource>();
+const snapshotRanges = new WeakMap<SeriesSnapshot, { readonly min: number; readonly max: number }>();
+
+/** @internal Backing-store revision information for renderer-owned caches. */
+export function getSeriesSnapshotSource(snapshot: SeriesSnapshot): SeriesSnapshotSource | undefined {
+  return snapshotSources.get(snapshot);
+}
+
+/** @internal Exact range for coordinate preparation; omitted from snapshot shape. */
+export function getSeriesSnapshotRange(snapshot: SeriesSnapshot): { readonly min: number; readonly max: number } | undefined {
+  return snapshotRanges.get(snapshot);
+}
+
 interface StoredSeries {
   id: string;
   type: SeriesType;
@@ -34,8 +69,13 @@ interface StoredSeries {
   store: CandleStore | PointStore;
 }
 
+interface CandleRangeBlock { readonly min: number; readonly max: number }
+const heikinAshiRangeBlocks = new WeakMap<readonly Candle[], readonly CandleRangeBlock[]>();
+const RANGE_BLOCK_SIZE = 256;
+
 export class SeriesCollection {
   private readonly series = new Map<string, StoredSeries>();
+  private readonly heikinAshiCache = new WeakMap<CandleStore, { revision: number; cutoffTime: number | null; data: Candle[] }>();
   private nextId = 1;
   private timesCache: number[] | null = null;
   private timesSetCache: Set<number> | null = null;
@@ -55,7 +95,6 @@ export class SeriesCollection {
       ...(options.scaleReferencePrice === undefined ? {} : { scaleReferencePrice: validateScaleReferencePrice(options.scaleReferencePrice) }),
       store: isCandleSeriesType(type) ? new CandleStore() : new PointStore(),
     });
-    this.invalidateTimes();
     return id;
   }
 
@@ -72,7 +111,12 @@ export class SeriesCollection {
   }
 
   public setData(id: string, data: SeriesData): void {
+    this.setDataWithAxisChange(id, data);
+  }
+
+  private setDataWithAxisChange(id: string, data: SeriesData): boolean {
     const series = this.require(id);
+    const preservesAxis = this.canAddSeriesTimesWithoutChangingUnion(series, data);
     if (isCandleSeriesType(series.type)) {
       if (data.length > 0 && !isCandleData(data)) {
         throw new Error(`Series ${id} requires OHLCV candle data`);
@@ -84,21 +128,46 @@ export class SeriesCollection {
       }
       (series.store as PointStore).setData(data as readonly TimeValuePoint[]);
     }
-    this.invalidateTimes();
+    if (!preservesAxis) this.invalidateTimes();
+    return !preservesAxis;
   }
 
   /** Adopt a chart-owned validated snapshot for the primary render source. */
   public adoptData(id: string, data: SeriesData): void {
+    this.adoptDataWithAxisChange(id, data);
+  }
+
+  private adoptDataWithAxisChange(id: string, data: SeriesData): boolean {
     const series = this.require(id);
+    const preservesAxis = this.canAddSeriesTimesWithoutChangingUnion(series, data);
     if (isCandleSeriesType(series.type)) {
       (series.store as CandleStore).adoptData(data as Candle[]);
     } else {
-      (series.store as PointStore).setData(data as readonly TimeValuePoint[]);
+      adoptPointStoreData(series.store as PointStore, data as TimeValuePoint[]);
     }
-    this.invalidateTimes();
+    if (!preservesAxis) this.invalidateTimes();
+    return !preservesAxis;
+  }
+
+  /** @internal Read the store-owned source without copying for internal calculations. */
+  // @ts-ignore -- module-local adapter accesses this private method by structural cast below.
+  private getDataView(id: string, cutoffTime: number | null = null): readonly SeriesPoint[] {
+    const series = this.require(id);
+    if (series.store instanceof CandleStore) {
+      if (cutoffTime === null || cutoffTime === Number.MAX_SAFE_INTEGER) return getCandleStoreView(series.store);
+      const end = cutoffTime === Number.NEGATIVE_INFINITY ? Number.NEGATIVE_INFINITY : cutoffTime + 1;
+      return series.store.getRangeByTimeView(Number.NEGATIVE_INFINITY, end);
+    }
+    if (cutoffTime === null || cutoffTime === Number.MAX_SAFE_INTEGER) return getPointStoreView(series.store);
+    const end = cutoffTime === Number.NEGATIVE_INFINITY ? Number.NEGATIVE_INFINITY : cutoffTime + 1;
+    return series.store.getRangeByTimeView(Number.NEGATIVE_INFINITY, end);
   }
 
   public update(id: string, point: SeriesPoint): void {
+    this.updateWithAxisChange(id, point);
+  }
+
+  private updateWithAxisChange(id: string, point: SeriesPoint): boolean {
     const series = this.require(id);
     const cachedTimes = this.timesCache;
     const cachedSet = this.timesSetCache;
@@ -115,14 +184,18 @@ export class SeriesCollection {
     }
     if (cachedTimes === null) {
       this.invalidateTimes();
+      return true;
     } else if ((cachedSet?.has(point.time) ?? this.hasSortedTime(cachedTimes, point.time))) {
       // Replacing an existing timestamp does not change the shared time axis.
+      return false;
     } else if (point.time > (cachedTimes[cachedTimes.length - 1] ?? Number.NEGATIVE_INFINITY)) {
       cachedTimes.push(point.time);
       cachedSet?.add(point.time);
+      return false;
     } else {
       // Historical insertion may belong anywhere in the sorted union.
       this.invalidateTimes();
+      return true;
     }
   }
 
@@ -186,6 +259,13 @@ export class SeriesCollection {
     return [...this.timesCache];
   }
 
+  /** @internal Stable chart-owned time-axis reference updated in place by mutations. */
+  // @ts-ignore -- module-local adapter accesses this private method by structural cast below.
+  private getTimePointsView(): readonly number[] {
+    if (this.timesCache === null) this.getTimePoints();
+    return this.timesCache ?? [];
+  }
+
   public getTimePointCount(cutoffTime: number | null = null): number {
     if (this.timesCache === null) this.getTimePoints();
     const times = this.timesCache ?? [];
@@ -196,20 +276,16 @@ export class SeriesCollection {
     if (this.timesCache === null) this.getTimePoints();
     const times = this.timesCache ?? [];
     const end = cutoffTime === null ? to : Math.min(to, upperBound(times, cutoffTime));
+    if (from === 0 && end === times.length) return times;
     return times.slice(from, end);
   }
 
   public getVisible(fromTime: number, toTime: number, cutoffTime: number | null = null, cloneData = true): SeriesSnapshot[] {
-    return [...this.series.values()].map((series) => ({
-      id: series.id,
-      type: series.type,
-      paneId: series.paneId,
-      ...(series.title === undefined ? {} : { title: series.title }),
-      style: { ...series.style },
-      ...(series.band === undefined ? {} : { band: { ...series.band } }),
-      ...(series.scaleReferencePrice === undefined ? {} : { scaleReferencePrice: series.scaleReferencePrice }),
-      data: this.getRangeByTime(series, fromTime, toTime, cutoffTime, cloneData),
-    }));
+    return [...this.series.values()].map((series) => this.createSnapshot(
+      series,
+      this.getRangeByTime(series, fromTime, toTime, cutoffTime, cloneData),
+      cutoffTime,
+    ));
   }
 
   private require(id: string): StoredSeries {
@@ -220,8 +296,55 @@ export class SeriesCollection {
     return series;
   }
 
+  private canAddSeriesTimesWithoutChangingUnion(series: StoredSeries, data: SeriesData): boolean {
+    if (this.timesCache === null || series.store.length !== 0) return false;
+    const times = this.timesCache;
+    if (data.length === 0) return true;
+    // Building the axis cache from a single primary series intentionally avoids
+    // a duplicate Set. When a later output series arrives, build that Set once
+    // instead of doing a binary search for every one of its timestamps.
+    if (this.timesSetCache === null) {
+      if (!this.hasSortedTime(times, data[0]!.time)) return false;
+      this.timesSetCache = new Set(times);
+    }
+    const cachedSet = this.timesSetCache;
+    for (const point of data) {
+      if (!cachedSet.has(point.time)) return false;
+    }
+    return true;
+  }
+
   private snapshot(series: StoredSeries, cutoffTime: number | null): SeriesSnapshot {
-    return {
+    return this.createSnapshot(series, this.getRawSnapshotData(series, cutoffTime), cutoffTime);
+  }
+
+  private createSnapshot(series: StoredSeries, data: SeriesPoint[], cutoffTime: number | null = null): SeriesSnapshot {
+    const first = data[0];
+    const last = data.at(-1);
+    let range: { min: number; max: number } | undefined;
+    if (first !== undefined && last !== undefined) {
+      if (series.store instanceof CandleStore && series.type !== "heikin-ashi") {
+        range = getCandleStoreRangeExtremaByTime(series.store, first.time, last.time + 1);
+      } else if (series.store instanceof CandleStore) {
+        range = getCandleArrayExtrema(this.getHeikinAshiData(series, cutoffTime), first.time, last.time + 1);
+      } else if (series.store instanceof PointStore) {
+        range = getPointStoreRangeExtremaByTime(series.store, first.time, last.time + 1);
+      } else {
+        let min = Number.POSITIVE_INFINITY;
+        let max = Number.NEGATIVE_INFINITY;
+        for (const point of data) {
+          if (isCandle(point)) {
+            min = Math.min(min, point.low);
+            max = Math.max(max, point.high);
+          } else {
+            min = Math.min(min, point.value);
+            max = Math.max(max, point.value);
+          }
+        }
+        range = { min, max };
+      }
+    }
+    const snapshot: SeriesSnapshot = {
       id: series.id,
       type: series.type,
       paneId: series.paneId,
@@ -229,14 +352,25 @@ export class SeriesCollection {
       style: { ...series.style },
       ...(series.band === undefined ? {} : { band: { ...series.band } }),
       ...(series.scaleReferencePrice === undefined ? {} : { scaleReferencePrice: series.scaleReferencePrice }),
-      data: this.getRawSnapshotData(series, cutoffTime),
+      data,
     };
+    if (range !== undefined) snapshotRanges.set(snapshot, range);
+    const store = series.store;
+    const dataSource = store instanceof CandleStore && series.type === "heikin-ashi"
+      ? this.getHeikinAshiData(series, cutoffTime)
+      : store instanceof CandleStore ? getCandleStoreView(store) : getPointStoreView(store);
+    snapshotSources.set(snapshot, {
+      identity: store,
+      revision: store instanceof CandleStore ? getCandleStoreRevision(store) : getPointStoreRevision(store),
+      data: dataSource,
+      startIndex: first === undefined ? 0 : lowerBoundSeriesTime(dataSource, first.time),
+      lastMutation: store instanceof CandleStore ? getCandleStoreMutation(store) : getPointStoreMutation(store),
+    });
+    return snapshot;
   }
 
   private getTimesView(series: StoredSeries): readonly number[] {
-    return series.store instanceof CandleStore
-      ? series.store.getTimesView()
-      : series.store.getTimesView();
+    return series.store.getTimesView();
   }
 
   private hasSortedTime(values: readonly number[], target: number): boolean {
@@ -258,13 +392,10 @@ export class SeriesCollection {
       : Math.min(to, cutoffTime === Number.MAX_SAFE_INTEGER ? Number.POSITIVE_INFINITY : cutoffTime + 1);
     if (series.store instanceof CandleStore) {
       if (series.type !== "heikin-ashi") return cloneData ? series.store.getRangeByTime(from, effectiveTo) : series.store.getRangeByTimeView(from, effectiveTo);
-      // Heikin-Ashi open values depend on the preceding derived candle. Build
-      // from the currently replay-visible raw store before slicing. This keeps
-      // future raw bars from influencing a replay-visible HA projection.
-      const raw = cutoffTime === null
-        ? series.store.getAll()
-        : series.store.getRangeByTime(Number.NEGATIVE_INFINITY, effectiveTo);
-      return toHeikinAshi(raw).filter((candle) => candle.time >= from && candle.time < effectiveTo);
+      const derived = this.getHeikinAshiData(series, cutoffTime);
+      const start = lowerBoundCandle(derived, from);
+      const end = lowerBoundCandle(derived, effectiveTo);
+      return !cloneData && start === 0 && end === derived.length ? derived : derived.slice(start, end);
     }
     return cloneData ? series.store.getRangeByTime(from, effectiveTo) : series.store.getRangeByTimeView(from, effectiveTo);
   }
@@ -276,10 +407,57 @@ export class SeriesCollection {
     return series.store.getRangeByTime(Number.NEGATIVE_INFINITY, effectiveTo);
   }
 
+  private getHeikinAshiData(series: StoredSeries, cutoffTime: number | null): Candle[] {
+    const store = series.store;
+    if (!(store instanceof CandleStore)) return [];
+    const normalizedCutoff = cutoffTime === Number.MAX_SAFE_INTEGER ? null : cutoffTime;
+    const cached = this.heikinAshiCache.get(store);
+    if (cached?.revision === getCandleStoreRevision(store) && cached.cutoffTime === normalizedCutoff) return cached.data;
+    const raw = normalizedCutoff === null
+      ? getCandleStoreView(store)
+      : store.getRangeByTimeView(Number.NEGATIVE_INFINITY, normalizedCutoff + 1);
+    const data = toHeikinAshi(raw);
+    this.heikinAshiCache.set(store, { revision: getCandleStoreRevision(store), cutoffTime: normalizedCutoff, data });
+    return data;
+  }
+
   private invalidateTimes(): void {
     this.timesCache = null;
     this.timesSetCache = null;
   }
+}
+
+interface SeriesCollectionInternal {
+  setDataWithAxisChange(id: string, data: SeriesData): boolean;
+  adoptDataWithAxisChange(id: string, data: SeriesData): boolean;
+  updateWithAxisChange(id: string, point: SeriesPoint): boolean;
+  getDataView(id: string, cutoffTime?: number | null): readonly SeriesPoint[];
+  getTimePointsView(): readonly number[];
+}
+
+function seriesCollectionInternal(collection: SeriesCollection): SeriesCollectionInternal {
+  return collection as unknown as SeriesCollectionInternal;
+}
+
+/** @internal Return whether a data replacement changed the shared time axis. */
+export function setSeriesCollectionData(collection: SeriesCollection, id: string, data: SeriesData): boolean {
+  return seriesCollectionInternal(collection).setDataWithAxisChange(id, data);
+}
+/** @internal */
+export function adoptSeriesCollectionData(collection: SeriesCollection, id: string, data: SeriesData): boolean {
+  return seriesCollectionInternal(collection).adoptDataWithAxisChange(id, data);
+}
+/** @internal */
+export function updateSeriesCollectionPoint(collection: SeriesCollection, id: string, point: SeriesPoint): boolean {
+  return seriesCollectionInternal(collection).updateWithAxisChange(id, point);
+}
+/** @internal */
+export function getSeriesCollectionDataView(collection: SeriesCollection, id: string, cutoffTime: number | null = null): readonly SeriesPoint[] {
+  return seriesCollectionInternal(collection).getDataView(id, cutoffTime);
+}
+/** @internal */
+export function getSeriesCollectionTimePointsView(collection: SeriesCollection): readonly number[] {
+  return seriesCollectionInternal(collection).getTimePointsView();
 }
 
 function validateScaleReferencePrice(referencePrice: number): number {
@@ -305,5 +483,70 @@ function upperBound(values: readonly number[], target: number): number {
     else high = middle;
   }
   return low;
+}
+
+function lowerBoundCandle(candles: readonly Candle[], target: number): number {
+  let low = 0;
+  let high = candles.length;
+  while (low < high) {
+    const middle = Math.floor((low + high) / 2);
+    if ((candles[middle]?.time ?? Number.POSITIVE_INFINITY) < target) low = middle + 1;
+    else high = middle;
+  }
+  return low;
+}
+
+function lowerBoundSeriesTime(points: readonly SeriesPoint[], target: number): number {
+  let low = 0;
+  let high = points.length;
+  while (low < high) {
+    const middle = Math.floor((low + high) / 2);
+    if ((points[middle]?.time ?? Number.POSITIVE_INFINITY) < target) low = middle + 1;
+    else high = middle;
+  }
+  return low;
+}
+
+function getCandleArrayExtrema(candles: readonly Candle[], fromTime: number, toTime: number): { min: number; max: number } | undefined {
+  const start = lowerBoundCandle(candles, fromTime);
+  const end = lowerBoundCandle(candles, toTime);
+  if (start >= end) return undefined;
+  let blocks = heikinAshiRangeBlocks.get(candles);
+  if (blocks === undefined) {
+    const next: CandleRangeBlock[] = [];
+    for (let blockStart = 0; blockStart < candles.length; blockStart += RANGE_BLOCK_SIZE) {
+      let min = Number.POSITIVE_INFINITY;
+      let max = Number.NEGATIVE_INFINITY;
+      const blockEnd = Math.min(candles.length, blockStart + RANGE_BLOCK_SIZE);
+      for (let index = blockStart; index < blockEnd; index += 1) {
+        const candle = candles[index]!;
+        min = Math.min(min, candle.low);
+        max = Math.max(max, candle.high);
+      }
+      next.push({ min, max });
+    }
+    blocks = next;
+    heikinAshiRangeBlocks.set(candles, blocks);
+  }
+  let min = Number.POSITIVE_INFINITY;
+  let max = Number.NEGATIVE_INFINITY;
+  let index = start;
+  while (index < end && index % RANGE_BLOCK_SIZE !== 0) {
+    const candle = candles[index++]!;
+    min = Math.min(min, candle.low);
+    max = Math.max(max, candle.high);
+  }
+  while (index + RANGE_BLOCK_SIZE <= end) {
+    const block = blocks[Math.floor(index / RANGE_BLOCK_SIZE)]!;
+    min = Math.min(min, block.min);
+    max = Math.max(max, block.max);
+    index += RANGE_BLOCK_SIZE;
+  }
+  while (index < end) {
+    const candle = candles[index++]!;
+    min = Math.min(min, candle.low);
+    max = Math.max(max, candle.high);
+  }
+  return { min, max };
 }
 

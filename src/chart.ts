@@ -1,4 +1,4 @@
-import { ChartModel, type VisibleChartData } from "./core/chart-model.js";
+import { ChartModel, getChartModelCandleView, setChartModelOwnedSeriesData, type VisibleChartData } from "./core/chart-model.js";
 import { isCandleSeriesType } from "./core/candle-series.js";
 import { validateCandles } from "./core/candle-store.js";
 import { normalizePriceScaleOptions, normalizePriceScaleRange, TimeScale } from "./core/scales.js";
@@ -8,6 +8,7 @@ import { CANVAS_LAYER_ORDER } from "./renderer/contract.js";
 import { createChartRenderer } from "./renderer/renderer-factory.js";
 import { createBrowserFrameClock, RenderScheduler } from "./renderer/render-scheduler.js";
 import { createDefaultIndicatorRegistry } from "./indicators/index.js";
+import { shareIndicatorInputView } from "./indicators/engine.js";
 import { DrawingEngine } from "./drawings/engine.js";
 import { PluginRegistry } from "./extensions/registry.js";
 import { AlertEngine } from "./alerts/engine.js";
@@ -1479,9 +1480,10 @@ export class Chart {
       parameters: { ...instance.getResult().parameters },
       outputStyles: {},
     };
-    instance.setInput(this.model.allCandles);
+    instance.setInput(shareIndicatorInputView(getChartModelCandleView(this.model)));
+    const result = instance.getResultReference?.() ?? instance.getResult();
     let bandIndex = 0;
-    for (const output of instance.getResult().outputs) {
+    for (const output of result.outputs) {
       const seriesId = `${id}:${output.id}`;
       const band = output.kind === "band"
         ? {
@@ -1498,7 +1500,7 @@ export class Chart {
       state.outputSeriesIds.push(seriesId);
     }
     this.indicators.set(id, state);
-    this.syncIndicator(state);
+    this.syncIndicator(state, false, result);
     this.emit("indicatorChange", { action: "add", id, indicatorId: state.indicatorId });
     this.render();
     return {
@@ -1517,7 +1519,7 @@ export class Chart {
         state.parameters = { ...instance.getResult().parameters };
         if (state.worker !== undefined) state.worker.initialized = false;
         this.syncIndicator(state);
-        if (state.worker !== undefined) void this.scheduleWorkerIndicator(state, this.model.allCandles);
+        if (state.worker !== undefined) void this.scheduleWorkerIndicator(state, getChartModelCandleView(this.model));
         this.emit("indicatorChange", { action: "update", id, indicatorId: state.indicatorId });
         this.render();
       },
@@ -1901,7 +1903,7 @@ export class Chart {
         pending: new Set(),
         ...(signal === undefined ? {} : { signal }),
       };
-      const result = await this.scheduleWorkerIndicator(state, this.model.allCandles);
+      const result = await this.scheduleWorkerIndicator(state, getChartModelCandleView(this.model));
       if (result === undefined) throw new KlineScriptWorkerError("EXECUTION_FAILED", "KlineScript Worker returned no result");
       return api;
     } catch (error) {
@@ -2096,7 +2098,7 @@ export class Chart {
     this.assertReplayStructureMutationAllowed();
     this.drawingEngine.setName(id, name);
     this.emit("drawingSelection", { id: this.selectedDrawingId });
-    this.render();
+    this.render("drawing");
   }
 
   public setDrawingInputs(id: string, inputs: Readonly<Record<string, DrawingInputValue>>): void {
@@ -2104,7 +2106,7 @@ export class Chart {
     this.assertReplayStructureMutationAllowed();
     this.drawingEngine.setInputs(id, inputs);
     this.emit("drawingSelection", { id: this.selectedDrawingId });
-    this.render();
+    this.render("drawing");
   }
 
   public setDrawingVisibilityRules(id: string, visibility: DrawingVisibility): void {
@@ -2112,7 +2114,7 @@ export class Chart {
     this.assertReplayStructureMutationAllowed();
     this.drawingEngine.setVisibility(id, visibility);
     this.emit("drawingSelection", { id: this.selectedDrawingId });
-    this.render();
+    this.render("drawing");
   }
 
   /** Set the interval used to evaluate drawing visibility rules without deleting hidden objects. */
@@ -2120,7 +2122,7 @@ export class Chart {
     this.assertAlive();
     if (intervalMs !== null && (!Number.isFinite(intervalMs) || intervalMs < 0)) throw new RangeError("Drawing visibility interval must be null or a non-negative number");
     this.drawingVisibilityIntervalMs = intervalMs;
-    this.render();
+    this.render("drawing");
   }
 
   public getDrawingVisibilityInterval(): number | null {
@@ -2133,7 +2135,7 @@ export class Chart {
     this.assertReplayStructureMutationAllowed();
     this.drawingEngine.setAlert(id, alert);
     this.emit("drawingSelection", { id: this.selectedDrawingId });
-    this.render();
+    this.render("drawing");
   }
 
   public cloneDrawing(id: string, options: { readonly id?: string; readonly name?: string } = {}): DrawingApi {
@@ -2144,7 +2146,7 @@ export class Chart {
     this.selectedDrawingIds.clear();
     this.selectedDrawingIds.add(clone.id);
     this.emit("drawingSelection", { id: clone.id });
-    this.render();
+    this.render("drawing");
     return clone;
   }
 
@@ -2162,7 +2164,7 @@ export class Chart {
     this.assertAlive();
     this.assertReplayStructureMutationAllowed();
     const group = this.drawingEngine.createGroup(name, parentId);
-    this.render();
+    this.render("drawing");
     return group;
   }
 
@@ -2170,35 +2172,35 @@ export class Chart {
     this.assertAlive();
     this.assertReplayStructureMutationAllowed();
     this.drawingEngine.renameGroup(id, name);
-    this.render();
+    this.render("drawing");
   }
 
   public setDrawingGroupVisibility(id: string, visible: boolean): void {
     this.assertAlive();
     this.assertReplayStructureMutationAllowed();
     this.drawingEngine.setGroupVisibility(id, visible);
-    this.render();
+    this.render("drawing");
   }
 
   public setDrawingGroupLocked(id: string, locked: boolean): void {
     this.assertAlive();
     this.assertReplayStructureMutationAllowed();
     this.drawingEngine.setGroupLocked(id, locked);
-    this.render();
+    this.render("drawing");
   }
 
   public deleteDrawingGroup(id: string, moveChildrenToParent = true): void {
     this.assertAlive();
     this.assertReplayStructureMutationAllowed();
     this.drawingEngine.deleteGroup(id, moveChildrenToParent);
-    this.render();
+    this.render("drawing");
   }
 
   public assignDrawingGroup(id: string, groupId: string | null): void {
     this.assertAlive();
     this.assertReplayStructureMutationAllowed();
     this.drawingEngine.assignGroup(id, groupId);
-    this.render();
+    this.render("drawing");
   }
 
   public getDrawingTemplates(toolType?: string): DrawingTemplate[] {
@@ -2275,7 +2277,7 @@ export class Chart {
     this.assertAlive();
     this.assertReplayStructureMutationAllowed();
     this.drawingEngine.restoreWorkspaceState(value);
-    this.render();
+    this.render("drawing");
   }
 
   public selectDrawings(ids: readonly string[]): void {
@@ -2288,7 +2290,7 @@ export class Chart {
     for (const id of ids) this.selectedDrawingIds.add(id);
     this.selectedDrawingId = ids[0] ?? null;
     this.emit("drawingSelection", { id: this.selectedDrawingId });
-    this.render();
+    this.render("drawing");
   }
 
   public getSelectedDrawingIds(): string[] {
@@ -2304,7 +2306,7 @@ export class Chart {
     this.assertAlive();
     this.assertReplayStructureMutationAllowed();
     for (const id of this.selectedDrawingIds) this.drawingEngine.setStyle(id, style);
-    this.render();
+    this.render("drawing");
   }
 
   public setSelectedDrawingsVisibility(visible: boolean): void {
@@ -2318,7 +2320,7 @@ export class Chart {
     this.selectedDrawingIds.clear();
     this.selectedDrawingId = null;
     this.emit("drawingSelection", { id: null });
-    this.render();
+    this.render("drawing");
   }
 
   public cloneSelectedDrawings(): DrawingApi[] {
@@ -2329,7 +2331,7 @@ export class Chart {
     for (const clone of clones) this.selectedDrawingIds.add(clone.id);
     this.selectedDrawingId = clones[0]?.id ?? null;
     this.emit("drawingSelection", { id: this.selectedDrawingId });
-    this.render();
+    this.render("drawing");
     return clones;
   }
 
@@ -2356,7 +2358,7 @@ export class Chart {
     for (const drawing of pasted) this.selectedDrawingIds.add(drawing.id);
     this.selectedDrawingId = pasted[0]?.id ?? null;
     this.emit("drawingSelection", { id: this.selectedDrawingId });
-    this.render();
+    this.render("drawing");
     return pasted;
   }
 
@@ -2381,7 +2383,7 @@ export class Chart {
     this.assertAlive();
     this.assertReplayStructureMutationAllowed();
     for (const id of this.selectedDrawingIds) this.drawingEngine.assignGroup(id, groupId);
-    this.render();
+    this.render("drawing");
   }
 
   private reorderSelectedDrawings(delta: number): void {
@@ -2390,7 +2392,7 @@ export class Chart {
     const drawings = this.drawingEngine.getAll();
     const selected = new Set(this.selectedDrawingIds);
     for (const drawing of drawings) if (selected.has(drawing.id)) this.drawingEngine.setZIndex(drawing.id, drawing.zIndex + delta);
-    this.render();
+    this.render("drawing");
   }
 
   /** Start an interactive drawing; fixed-point tools finish on the last anchor and multi-point tools finish with Enter or a double click. */
@@ -2423,7 +2425,7 @@ export class Chart {
     this.pendingDrawingPointerId = null;
     this.pendingDrawingFreehand = false;
     this.emit("toolActivation", { type: pending.type, active: false });
-    this.render();
+    this.render("drawing");
   }
 
   public undoDrawing(): boolean {
@@ -3676,7 +3678,7 @@ export class Chart {
           this.selectedDrawingIds.delete(hit.id);
           if (this.selectedDrawingId === hit.id) this.selectedDrawingId = null;
           this.emit("drawingSelection", { id: this.selectedDrawingId });
-          this.render();
+          this.render("drawing");
           return;
         }
         const additiveSelection = event.metaKey || event.ctrlKey || event.shiftKey;
@@ -3699,7 +3701,7 @@ export class Chart {
           };
           this.surface.setPointerCapture(event.pointerId);
         }
-        this.render();
+        this.render("drawing");
         return;
       }
     }
@@ -3712,7 +3714,7 @@ export class Chart {
     this.emit("drawingSelection", { id: additiveSelection ? this.selectedDrawingId : null });
     this.activeDrawing = null;
     if (this.drawingCursorMode === "eraser" || this.drawingCursorMode === "demonstration" || this.drawingCursorMode === "magic") {
-      this.render();
+      this.render("drawing");
       return;
     }
     this.beginViewportGesture(position, event);
@@ -3758,7 +3760,7 @@ export class Chart {
     const tool = this.drawingEngine.getTool(this.pendingDrawing.type);
     if (this.pendingDrawing.points.length >= tool.minPoints && tool.maxPoints === tool.minPoints) this.completePendingDrawing();
     else if (this.pendingDrawing.points.length >= tool.maxPoints) this.completePendingDrawing();
-    this.render();
+    this.render("drawing");
     return true;
   }
 
@@ -3860,7 +3862,7 @@ export class Chart {
           }
         }
       }
-      this.render();
+      this.render("drawing");
       return;
     }
     if (this.activeDrawing !== null) {
@@ -3879,7 +3881,7 @@ export class Chart {
         this.crosshair = { x: position.x, y: position.y };
         this.emitCrosshair(position.x, position.y);
       }
-      this.render();
+      this.render("drawing");
       return;
     }
 
@@ -3980,7 +3982,7 @@ export class Chart {
     this.selectedDrawingIds.add(hit.id);
     this.selectedDrawingId = hit.id;
     this.emit("drawingSelection", { id: hit.id });
-    this.render();
+    this.render("drawing");
   };
 
   private readonly handleKeyDown = (event: KeyboardEvent): void => {
@@ -4000,7 +4002,7 @@ export class Chart {
     if (event.key === "Enter" && this.pendingDrawing !== null) {
       if (this.completePendingDrawing()) {
         event.preventDefault();
-        this.render();
+        this.render("drawing");
       }
       return;
     }
@@ -5542,7 +5544,10 @@ export class Chart {
   }
 
   private refreshIndicatorsFromInput(): void {
-    const input = this.model.allCandles;
+    const candles = getChartModelCandleView(this.model);
+    // Replay exposes a clipped prefix that changes at every cursor. Keep an
+    // indicator-owned store there so append steps can update it incrementally.
+    const input = this.replayBaseWorkspace !== null ? candles : shareIndicatorInputView(candles);
     for (const state of this.indicators.values()) {
       state.instance.setInput(input);
       this.syncIndicator(state);
@@ -5550,7 +5555,7 @@ export class Chart {
   }
 
   private refreshWorkerIndicatorsFromInput(): void {
-    const input = this.model.allCandles;
+    const input = getChartModelCandleView(this.model);
     for (const state of this.indicators.values()) {
       if (state.worker === undefined) continue;
       state.worker.initialized = false;
@@ -5585,7 +5590,7 @@ export class Chart {
       if (worker.signal?.aborted) return Promise.reject(new KlineScriptWorkerError("CANCELLED", "KlineScript execution was cancelled"));
       task = worker.initialized && candle !== undefined
         ? worker.runtime.updateInput(worker.sessionId, state.script.source, undefined, candle, state.parameters, {}, generation)
-        : worker.runtime.updateInput(worker.sessionId, state.script.source, input ?? this.model.allCandles, undefined, state.parameters, {}, generation);
+        : worker.runtime.updateInput(worker.sessionId, state.script.source, input ?? getChartModelCandleView(this.model), undefined, state.parameters, {}, generation);
       worker.initialized = true;
     } catch (error) {
       worker.initialized = false;
@@ -5628,7 +5633,7 @@ export class Chart {
     delete state.worker;
   }
 
-  private syncIndicator(state: ManagedChartIndicator, appendOnly = false, result = state.instance.getResult()): void {
+  private syncIndicator(state: ManagedChartIndicator, appendOnly = false, result = state.instance.getResultReference?.() ?? state.instance.getResult()): void {
     const outputs = result.outputs;
     state.outputSeriesIds.forEach((seriesId, index) => {
       const output = outputs[index];
@@ -5639,10 +5644,13 @@ export class Chart {
         }
         return;
       }
-      const data = output?.points
-        .filter((point): point is { time: number; value: number } => point.value !== null)
-        .map((point) => ({ time: point.time, value: point.value })) ?? [];
-      if (this.model.getSeriesIds().includes(seriesId)) this.model.setSeriesData(seriesId, data);
+      const data: Array<{ time: number; value: number }> = [];
+      if (output !== undefined) {
+        for (const point of output.points) {
+          if (point.value !== null) data.push({ time: point.time, value: point.value });
+        }
+      }
+      if (this.model.getSeriesIds().includes(seriesId)) setChartModelOwnedSeriesData(this.model, seriesId, data);
     });
   }
 

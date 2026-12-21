@@ -1,6 +1,6 @@
 import { PriceScale, TimeScale } from "./scales.js";
 import type { VisibleChartData, VisiblePaneData } from "./chart-model.js";
-import type { SeriesSnapshot } from "./series-store.js";
+import { getSeriesSnapshotRange, type SeriesSnapshot } from "./series-store.js";
 import type { Candle, ChartDirection, PriceScaleConfiguration, PriceScalePosition, SeriesPoint } from "../types.js";
 
 export interface CoordinateSize {
@@ -175,6 +175,12 @@ function getPaneRange(series: readonly SeriesSnapshot[], includeHidden = false, 
       const baseline = comparableRawValue(item.style.baseline, item.scaleReferencePrice, configuration);
       min = Math.min(min, baseline);
       max = Math.max(max, baseline);
+    }
+    const range = getSeriesSnapshotRange(item);
+    if (range !== undefined) {
+      min = Math.min(min, comparableRawValue(range.min, item.scaleReferencePrice, configuration));
+      max = Math.max(max, comparableRawValue(range.max, item.scaleReferencePrice, configuration));
+      continue;
     }
     for (const point of item.data) {
       if (isCandleValue(point)) {

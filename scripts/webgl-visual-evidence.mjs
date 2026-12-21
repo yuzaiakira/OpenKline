@@ -77,8 +77,19 @@ try {
 
   const restoredPage = reusableContexts.get("1440x900@1").page;
   await restoredPage.getByRole("button", { name: "Render", exact: true }).click();
+  const renderCountBeforeRestore = await restoredPage.evaluate(() => {
+    const records = JSON.parse(document.querySelector("#details")?.textContent ?? "{}").renderers ?? [];
+    return records.find((item) => item.actualBackend === "webgl2-hybrid")?.webgl?.renderCount ?? 0;
+  });
   await restoredPage.getByRole("button", { name: "Lose and restore GPU context" }).click();
-  await restoredPage.waitForFunction(() => document.querySelector("#details")?.textContent?.includes('"resourceSetCount": 2'));
+  await restoredPage.waitForFunction((previousRenderCount) => {
+    const records = JSON.parse(document.querySelector("#details")?.textContent ?? "{}").renderers ?? [];
+    const renderer = records.find((item) => item.actualBackend === "webgl2-hybrid");
+    return renderer?.webgl?.resourceSetCount >= 2 && renderer.webgl.renderCount > previousRenderCount && renderer.webgl.drawCalls > 0;
+  }, renderCountBeforeRestore);
+  await restoredPage.evaluate(() => new Promise((resolveFrame) => requestAnimationFrame(() => requestAnimationFrame(resolveFrame))));
+  const restoredDiagnostics = await restoredPage.evaluate(() => JSON.parse(document.querySelector("#details")?.textContent ?? "{}").renderers ?? []);
+  console.log(JSON.stringify({ contextRestorationDiagnostics: { renderCountBeforeRestore, renderers: restoredDiagnostics } }));
   for (let index = 0; index < 2; index += 1) {
     const filepath = resolve(outputDirectory, `desktop-dpr1-context-restored-${index === 0 ? "canvas2d" : "webgl2"}.png`);
     await restoredPage.locator(".chart-host").nth(index).screenshot({ path: filepath });

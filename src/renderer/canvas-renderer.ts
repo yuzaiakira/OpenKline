@@ -1,7 +1,8 @@
 import type { SeriesSnapshot } from "../core/series-store.js";
 import type { PriceScale, TimeScale } from "../core/scales.js";
 import type { AxisLabelFormat, ChartTheme, Candle, SeriesPoint } from "../types.js";
-import { prepareCandleRenderPoints, type CandleRenderPoint } from "./candle-lod.js";
+import { prepareCandleRenderPoints, preparePointBandRenderPairs, preparePointRenderPoints, type CandleLodSource, type CandleRenderPoint, type PointLodSource, type PointRenderPoint } from "./candle-lod.js";
+import { getSeriesSnapshotSource } from "../core/series-store.js";
 import type { PaneBounds } from "../core/chart-coordinates.js";
 import type { ChartCoordinateSystem } from "../core/chart-coordinates.js";
 import type { ChartRenderer, CurrentPriceMarker, RendererDataSnapshot, RendererFrame, RendererOverlayFrame, RenderOptions } from "./contract.js";
@@ -21,6 +22,7 @@ export class CanvasRenderer implements ChartRenderer {
     partialCrosshair: true,
   } as const;
   private readonly candleRenderCache = new WeakMap<readonly Candle[], { key: string; points: CandleRenderPoint[] }>();
+  private readonly pointRenderCache = new WeakMap<readonly SeriesPoint[], { key: string; points: readonly PointRenderPoint<Exclude<SeriesPoint, Candle>>[] }>();
   private readonly annotations = new CanvasAnnotationPainter(() => this.disposed);
   private overlayState: {
     revision: number;
@@ -147,27 +149,27 @@ export class CanvasRenderer implements ChartRenderer {
       context.beginPath();
       context.rect(pane.left, pane.top, pane.right - pane.left, pane.bottom - pane.top);
       context.clip();
-      if (this.layer === "full") this.drawBandRegions(context, series, timeScale, scale, theme);
+      if (this.layer === "full") this.drawBandRegions(context, series, timeScale, scale, pane, theme);
       for (const item of this.layer === "full" ? series : []) {
         if (item.style.visible === false) continue;
         if (item.type === "candlestick") {
-          this.drawCandles(context, item.data.filter(isCandle), timeScale, scale, pane, theme, item.style, item.scaleReferencePrice);
+          this.drawCandles(context, item.data as readonly Candle[], timeScale, scale, pane, theme, item.style, item.scaleReferencePrice, true, getCandleLodSource(item));
         } else if (item.type === "ohlc") {
-          this.drawOhlc(context, item.data.filter(isCandle), timeScale, scale, pane, theme, item.style, item.scaleReferencePrice);
+          this.drawOhlc(context, item.data as readonly Candle[], timeScale, scale, pane, theme, item.style, item.scaleReferencePrice, getCandleLodSource(item));
         } else if (item.type === "hollow-candlestick") {
-          this.drawHollowCandles(context, item.data.filter(isCandle), timeScale, scale, pane, theme, item.style, item.scaleReferencePrice);
+          this.drawHollowCandles(context, item.data as readonly Candle[], timeScale, scale, pane, theme, item.style, item.scaleReferencePrice, getCandleLodSource(item));
         } else if (item.type === "heikin-ashi") {
-          // Heikin-Ashi opens are derived from prior bars; keep its exact
-          // presentation rather than inventing an aggregate candle formula.
-          this.drawCandles(context, item.data.filter(isCandle), timeScale, scale, pane, theme, item.style, item.scaleReferencePrice, false);
+          // Aggregate only the already-derived display bars. Source candles and
+          // the Heikin-Ashi calculation remain untouched.
+          this.drawCandles(context, item.data as readonly Candle[], timeScale, scale, pane, theme, item.style, item.scaleReferencePrice, true, getCandleLodSource(item));
         } else if (item.type === "line") {
-          this.drawLine(context, item.data.filter(isPoint), timeScale, scale, pane, item.style.color ?? theme.upCandle, item.style.lineWidth ?? 2, item.scaleReferencePrice);
+          this.drawLine(context, item.data as readonly Exclude<SeriesPoint, Candle>[], timeScale, scale, pane, item.style.color ?? theme.upCandle, item.style.lineWidth ?? 2, item.scaleReferencePrice, getPointLodSource(item));
         } else if (item.type === "area") {
-          this.drawArea(context, item.data.filter(isPoint), timeScale, scale, pane, item.style.color ?? theme.upCandle, item.style.fillColor, item.style.lineWidth ?? 2, item.scaleReferencePrice);
+          this.drawArea(context, item.data as readonly Exclude<SeriesPoint, Candle>[], timeScale, scale, pane, item.style.color ?? theme.upCandle, item.style.fillColor, item.style.lineWidth ?? 2, item.scaleReferencePrice, getPointLodSource(item));
         } else if (item.type === "baseline") {
-          this.drawBaseline(context, item.data.filter(isPoint), timeScale, scale, pane, theme, item.style, item.scaleReferencePrice);
+          this.drawBaseline(context, item.data as readonly Exclude<SeriesPoint, Candle>[], timeScale, scale, pane, theme, item.style, item.scaleReferencePrice, getPointLodSource(item));
         } else if (item.type === "volume" || item.type === "histogram") {
-          this.drawHistogram(context, asPoints(item.data), timeScale, scale, pane, theme, item.style);
+          this.drawHistogram(context, item.data as readonly Exclude<SeriesPoint, Candle>[], timeScale, scale, pane, theme, item.style, getPointLodSource(item));
         }
       }
       context.restore();
@@ -290,8 +292,8 @@ export class CanvasRenderer implements ChartRenderer {
     context.setLineDash([]);
   }
 
-  private drawCandles(context: CanvasRenderingContext2D, candles: readonly Candle[], timeScale: TimeScale, scale: PriceScale, pane: PaneBounds, theme: ChartTheme, style: SeriesSnapshot["style"], scaleReferencePrice?: number, applyLod = true): void {
-    const renderCandles = this.getCandleRenderPoints(candles, timeScale, pane, applyLod);
+  private drawCandles(context: CanvasRenderingContext2D, candles: readonly Candle[], timeScale: TimeScale, scale: PriceScale, pane: PaneBounds, theme: ChartTheme, style: SeriesSnapshot["style"], scaleReferencePrice?: number, applyLod = true, source?: CandleLodSource): void {
+    const renderCandles = this.getCandleRenderPoints(candles, timeScale, pane, applyLod, source);
     const xs = renderCandles.map((item) => item.x);
     const bodyWidth = getBodyWidth(xs);
     for (const item of renderCandles) {
@@ -316,7 +318,7 @@ export class CanvasRenderer implements ChartRenderer {
    * display-only result while the immutable visible snapshot and transform are
    * unchanged so repeated fit/redraw frames do not rescan million-bar data.
    */
-  private getCandleRenderPoints(candles: readonly Candle[], timeScale: TimeScale, pane: PaneBounds, applyLod: boolean): CandleRenderPoint[] {
+  private getCandleRenderPoints(candles: readonly Candle[], timeScale: TimeScale, pane: PaneBounds, applyLod: boolean, source?: CandleLodSource): CandleRenderPoint[] {
     const first = candles[0];
     const last = candles.at(-1);
     if (first === undefined || last === undefined) return [];
@@ -330,13 +332,32 @@ export class CanvasRenderer implements ChartRenderer {
     ].join(":");
     const cached = this.candleRenderCache.get(candles);
     if (cached?.key === key) return cached.points;
-    const points = prepareCandleRenderPoints(candles, timeScale, pane, applyLod);
+    const points = prepareCandleRenderPoints(candles, timeScale, pane, applyLod, source);
     this.candleRenderCache.set(candles, { key, points });
     return points;
   }
 
-  private drawOhlc(context: CanvasRenderingContext2D, candles: readonly Candle[], timeScale: TimeScale, scale: PriceScale, pane: PaneBounds, theme: ChartTheme, style: SeriesSnapshot["style"], scaleReferencePrice?: number): void {
-    const renderCandles = this.getCandleRenderPoints(candles, timeScale, pane, true);
+  private getPointRenderPoints(
+    points: readonly Exclude<SeriesPoint, Candle>[],
+    timeScale: TimeScale,
+    pane: PaneBounds,
+    baseline?: number,
+    source?: PointLodSource,
+    styleMode: "preserve-transitions" | "bucket-extrema" = "preserve-transitions",
+  ): readonly PointRenderPoint<Exclude<SeriesPoint, Candle>>[] {
+    const first = points[0];
+    const last = points.at(-1);
+    if (first === undefined || last === undefined) return [];
+    const key = [points.length, pane.left, pane.right, timeScale.xForTime(first.time), timeScale.xForTime(last.time), baseline ?? "", styleMode].join(":");
+    const cached = this.pointRenderCache.get(points);
+    if (cached?.key === key) return cached.points;
+    const rendered = preparePointRenderPoints(points, timeScale, pane, baseline, source, styleMode);
+    this.pointRenderCache.set(points, { key, points: rendered });
+    return rendered;
+  }
+
+  private drawOhlc(context: CanvasRenderingContext2D, candles: readonly Candle[], timeScale: TimeScale, scale: PriceScale, pane: PaneBounds, theme: ChartTheme, style: SeriesSnapshot["style"], scaleReferencePrice?: number, source?: CandleLodSource): void {
+    const renderCandles = this.getCandleRenderPoints(candles, timeScale, pane, true, source);
     const xs = renderCandles.map((item) => item.x);
     const bodyWidth = getBodyWidth(xs);
     const tickWidth = Math.max(1, bodyWidth / 2);
@@ -357,8 +378,8 @@ export class CanvasRenderer implements ChartRenderer {
     }
   }
 
-  private drawHollowCandles(context: CanvasRenderingContext2D, candles: readonly Candle[], timeScale: TimeScale, scale: PriceScale, pane: PaneBounds, theme: ChartTheme, style: SeriesSnapshot["style"], scaleReferencePrice?: number): void {
-    const renderCandles = this.getCandleRenderPoints(candles, timeScale, pane, true);
+  private drawHollowCandles(context: CanvasRenderingContext2D, candles: readonly Candle[], timeScale: TimeScale, scale: PriceScale, pane: PaneBounds, theme: ChartTheme, style: SeriesSnapshot["style"], scaleReferencePrice?: number, source?: CandleLodSource): void {
+    const renderCandles = this.getCandleRenderPoints(candles, timeScale, pane, true, source);
     const xs = renderCandles.map((item) => item.x);
     const bodyWidth = getBodyWidth(xs);
     context.lineWidth = normalizeLineWidth(style.lineWidth ?? 1);
@@ -387,43 +408,49 @@ export class CanvasRenderer implements ChartRenderer {
     }
   }
 
-  private drawLine(context: CanvasRenderingContext2D, points: readonly Exclude<SeriesPoint, Candle>[], timeScale: TimeScale, scale: PriceScale, pane: PaneBounds, color: string, lineWidth: number, scaleReferencePrice?: number): void {
-    const renderPoints = downsampleLinePoints(points, timeScale, pane);
+  private drawLine(context: CanvasRenderingContext2D, points: readonly Exclude<SeriesPoint, Candle>[], timeScale: TimeScale, scale: PriceScale, pane: PaneBounds, color: string, lineWidth: number, scaleReferencePrice?: number, source?: PointLodSource): void {
+    const renderPoints = this.getPointRenderPoints(points, timeScale, pane, undefined, source);
     context.strokeStyle = color;
     context.lineWidth = normalizeLineWidth(lineWidth);
     context.beginPath();
-    renderPoints.forEach((point, index) => {
-      const x = timeScale.xForTime(point.time);
+    renderPoints.forEach(({ point, x }, index) => {
       const y = yForSeriesValue(scale, point.value, scaleReferencePrice);
       if (index === 0) context.moveTo(x, y); else context.lineTo(x, y);
     });
     context.stroke();
   }
 
-  private drawArea(context: CanvasRenderingContext2D, points: readonly Exclude<SeriesPoint, Candle>[], timeScale: TimeScale, scale: PriceScale, pane: PaneBounds, color: string, fillColor: string | undefined, lineWidth: number, scaleReferencePrice?: number): void {
+  private drawArea(context: CanvasRenderingContext2D, points: readonly Exclude<SeriesPoint, Candle>[], timeScale: TimeScale, scale: PriceScale, pane: PaneBounds, color: string, fillColor: string | undefined, lineWidth: number, scaleReferencePrice?: number, source?: PointLodSource): void {
     if (points.length === 0) return;
+    const renderPoints = this.getPointRenderPoints(points, timeScale, pane, undefined, source);
     context.beginPath();
-    points.forEach((point, index) => {
-      const x = timeScale.xForTime(point.time);
+    renderPoints.forEach(({ point, x }, index) => {
       const y = yForSeriesValue(scale, point.value, scaleReferencePrice);
       if (index === 0) context.moveTo(x, y); else context.lineTo(x, y);
     });
-    const last = points[points.length - 1];
-    const first = points[0];
+    const last = renderPoints.at(-1);
+    const first = renderPoints[0];
     if (last !== undefined && first !== undefined) {
       const baseline = clampScaleY(yForSeriesValue(scale, 0, scaleReferencePrice), pane);
-      context.lineTo(timeScale.xForTime(last.time), baseline);
-      context.lineTo(timeScale.xForTime(first.time), baseline);
+      context.lineTo(last.x, baseline);
+      context.lineTo(first.x, baseline);
       context.closePath();
       context.fillStyle = fillColor ?? color;
       context.globalAlpha = 0.2;
       context.fill();
       context.globalAlpha = 1;
     }
-    this.drawLine(context, points, timeScale, scale, pane, color, lineWidth, scaleReferencePrice);
+    context.strokeStyle = color;
+    context.lineWidth = normalizeLineWidth(lineWidth);
+    context.beginPath();
+    renderPoints.forEach(({ point, x }, index) => {
+      const y = yForSeriesValue(scale, point.value, scaleReferencePrice);
+      if (index === 0) context.moveTo(x, y); else context.lineTo(x, y);
+    });
+    context.stroke();
   }
 
-  private drawBaseline(context: CanvasRenderingContext2D, points: readonly Exclude<SeriesPoint, Candle>[], timeScale: TimeScale, scale: PriceScale, pane: PaneBounds, theme: ChartTheme, style: SeriesSnapshot["style"], scaleReferencePrice?: number): void {
+  private drawBaseline(context: CanvasRenderingContext2D, points: readonly Exclude<SeriesPoint, Candle>[], timeScale: TimeScale, scale: PriceScale, pane: PaneBounds, theme: ChartTheme, style: SeriesSnapshot["style"], scaleReferencePrice?: number, source?: PointLodSource): void {
     if (points.length === 0) return;
     const baseline = style.baseline ?? 0;
     const baselineY = clampScaleY(yForSeriesValue(scale, baseline, scaleReferencePrice), pane);
@@ -434,6 +461,7 @@ export class CanvasRenderer implements ChartRenderer {
     const aboveOpacity = normalizeOpacity(style.aboveFillOpacity ?? style.fillOpacity ?? 0.16);
     const belowOpacity = normalizeOpacity(style.belowFillOpacity ?? style.fillOpacity ?? 0.16);
     context.lineWidth = normalizeLineWidth(style.lineWidth ?? 2);
+    const renderPoints = this.getPointRenderPoints(points, timeScale, pane, baseline, source);
 
     const fillSegment = (color: string, opacity: number, fromY: number, toY: number, fromX: number, toX: number): void => {
       context.fillStyle = color;
@@ -448,11 +476,13 @@ export class CanvasRenderer implements ChartRenderer {
       context.globalAlpha = 1;
     };
 
-    for (let index = 0; index < points.length - 1; index += 1) {
-      const from = points[index]!;
-      const to = points[index + 1]!;
-      const fromX = timeScale.xForTime(from.time);
-      const toX = timeScale.xForTime(to.time);
+    for (let index = 0; index < renderPoints.length - 1; index += 1) {
+      const first = renderPoints[index]!;
+      const second = renderPoints[index + 1]!;
+      const from = first.point;
+      const to = second.point;
+      const fromX = first.x;
+      const toX = second.x;
       const fromY = yForSeriesValue(scale, from.value, scaleReferencePrice);
       const toY = yForSeriesValue(scale, to.value, scaleReferencePrice);
       const fromOffset = from.value - baseline;
@@ -486,7 +516,7 @@ export class CanvasRenderer implements ChartRenderer {
     context.stroke();
   }
 
-  private drawBandRegions(context: CanvasRenderingContext2D, series: readonly SeriesSnapshot[], timeScale: TimeScale, scale: PriceScale, theme: ChartTheme): void {
+  private drawBandRegions(context: CanvasRenderingContext2D, series: readonly SeriesSnapshot[], timeScale: TimeScale, scale: PriceScale, pane: PaneBounds, theme: ChartTheme): void {
     const groups = new Map<string, { upper?: SeriesSnapshot; lower?: SeriesSnapshot }>();
     for (const item of series) {
       if (item.band === undefined) continue;
@@ -500,23 +530,26 @@ export class CanvasRenderer implements ChartRenderer {
       if (group.upper === undefined || group.lower === undefined) continue;
       const upperSeries = group.upper;
       const lowerSeries = group.lower;
-      const lowerByTime = new Map(lowerSeries.data.filter(isPoint).map((point) => [point.time, point.value]));
-      const pairs = upperSeries.data
-        .filter(isPoint)
-        .map((point) => ({ upper: point, lower: lowerByTime.get(point.time) }))
-        .filter((pair): pair is { upper: Exclude<SeriesPoint, Candle>; lower: number } => pair.lower !== undefined);
+      const pairs = preparePointBandRenderPairs(
+        upperSeries.data as readonly Exclude<SeriesPoint, Candle>[],
+        lowerSeries.data as readonly Exclude<SeriesPoint, Candle>[],
+        timeScale,
+        pane,
+        getPointLodSource(upperSeries),
+        getPointLodSource(lowerSeries),
+      );
       if (pairs.length < 2) continue;
 
       context.beginPath();
       pairs.forEach((pair, index) => {
-        const x = timeScale.xForTime(pair.upper.time);
+        const x = pair.x;
         const y = yForSeriesValue(scale, pair.upper.value, upperSeries.scaleReferencePrice);
         if (index === 0) context.moveTo(x, y); else context.lineTo(x, y);
       });
       for (let index = pairs.length - 1; index >= 0; index -= 1) {
         const pair = pairs[index];
         if (pair === undefined) continue;
-        context.lineTo(timeScale.xForTime(pair.upper.time), yForSeriesValue(scale, pair.lower, lowerSeries.scaleReferencePrice));
+        context.lineTo(pair.x, yForSeriesValue(scale, pair.lower.value, lowerSeries.scaleReferencePrice));
       }
       context.closePath();
       context.fillStyle = group.upper.style.fillColor
@@ -535,16 +568,17 @@ export class CanvasRenderer implements ChartRenderer {
     context.restore();
   }
 
-  private drawHistogram(context: CanvasRenderingContext2D, points: readonly Exclude<SeriesPoint, Candle>[], timeScale: TimeScale, scale: PriceScale, pane: PaneBounds, theme: ChartTheme, style: SeriesSnapshot["style"]): void {
-    const bodyWidth = getBodyWidth(points.map((point) => timeScale.xForTime(point.time)));
+  private drawHistogram(context: CanvasRenderingContext2D, points: readonly Exclude<SeriesPoint, Candle>[], timeScale: TimeScale, scale: PriceScale, pane: PaneBounds, theme: ChartTheme, style: SeriesSnapshot["style"], source?: PointLodSource): void {
+    const renderPoints = this.getPointRenderPoints(points, timeScale, pane, undefined, source, "bucket-extrema");
+    const bodyWidth = getBodyWidth(renderPoints.map((item) => item.x));
     const baseline = clampScaleY(scale.yForPrice(0), pane);
-    for (const point of points) {
+    for (const { point, x } of renderPoints) {
       const y = scale.yForPrice(point.value);
       const color = "color" in point && point.color !== undefined
         ? point.color
         : point.value >= 0 ? style.upColor ?? style.color ?? theme.volumeUp : style.downColor ?? style.color ?? theme.volumeDown;
       context.fillStyle = color;
-      context.fillRect(timeScale.xForTime(point.time) - bodyWidth / 2, Math.min(y, baseline), bodyWidth, Math.max(1, Math.abs(y - baseline)));
+      context.fillRect(x - bodyWidth / 2, Math.min(y, baseline), bodyWidth, Math.max(1, Math.abs(y - baseline)));
     }
   }
 
@@ -722,62 +756,16 @@ function clampScaleY(value: number, pane: PaneBounds): number {
   return Number.isFinite(value) ? Math.max(pane.top, Math.min(pane.bottom, value)) : pane.bottom;
 }
 
-function downsampleLinePoints(
-  points: readonly Exclude<SeriesPoint, Candle>[],
-  timeScale: TimeScale,
-  pane: PaneBounds,
-): readonly Exclude<SeriesPoint, Candle>[] {
-  const maxPoints = Math.max(512, Math.min(4_096, Math.floor((pane.right - pane.left) * 4)));
-  if (points.length <= maxPoints) return points;
-  interface Bucket {
-    first: number;
-    last: number;
-    minimum: number;
-    maximum: number;
-    minimumValue: number;
-    maximumValue: number;
-  }
-  const buckets = new Map<number, Bucket>();
-  const width = Math.max(1, pane.right - pane.left);
-  for (let index = 0; index < points.length; index += 1) {
-    const point = points[index]!;
-    const x = timeScale.xForTime(point.time);
-    const bucketIndex = Math.max(0, Math.min(Math.ceil(width) - 1, Math.floor(x - pane.left)));
-    const bucket = buckets.get(bucketIndex);
-    if (bucket === undefined) {
-      buckets.set(bucketIndex, { first: index, last: index, minimum: index, maximum: index, minimumValue: point.value, maximumValue: point.value });
-      continue;
-    }
-    bucket.last = index;
-    if (point.value < bucket.minimumValue) {
-      bucket.minimum = index;
-      bucket.minimumValue = point.value;
-    }
-    if (point.value > bucket.maximumValue) {
-      bucket.maximum = index;
-      bucket.maximumValue = point.value;
-    }
-  }
-  const selected = new Set<number>();
-  for (const bucket of buckets.values()) {
-    selected.add(bucket.first);
-    selected.add(bucket.minimum);
-    selected.add(bucket.maximum);
-    selected.add(bucket.last);
-  }
-  return [...selected].sort((left, right) => left - right).map((index) => points[index]!);
-}
-
 function isCandle(point: SeriesPoint): point is Candle {
   return "open" in point && "high" in point && "low" in point && "close" in point;
 }
 
-function isPoint(point: SeriesPoint): point is Exclude<SeriesPoint, Candle> {
-  return !isCandle(point);
+function getCandleLodSource(series: SeriesSnapshot): CandleLodSource | undefined {
+  return getSeriesSnapshotSource(series) as unknown as CandleLodSource | undefined;
 }
 
-function asPoints(points: readonly SeriesPoint[]): readonly Exclude<SeriesPoint, Candle>[] {
-  return points as readonly Exclude<SeriesPoint, Candle>[];
+function getPointLodSource(series: SeriesSnapshot): PointLodSource | undefined {
+  return getSeriesSnapshotSource(series) as unknown as PointLodSource | undefined;
 }
 
 function nearestTime(times: readonly number[], target: number): number | null {

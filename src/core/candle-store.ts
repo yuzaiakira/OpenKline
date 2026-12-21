@@ -49,27 +49,38 @@ export function validateCandles(candles: readonly Candle[]): void {
 }
 
 export class CandleStore {
+  private static readonly EXTREMA_BLOCK_SIZE = 64;
   private candles: Candle[] = [];
   private times: number[] = [];
+  private blockExtrema: Array<{ min: number; max: number; minIndex: number; maxIndex: number }> | null = null;
+  private dataRevision = 0;
+  private mutation: { revision: number; index: number; kind: "reset" | "append" | "replace" | "insert" } = { revision: 0, index: 0, kind: "reset" };
 
   public setData(candles: readonly Candle[]): void {
     validateCandles(candles);
     this.candles = candles.map((candle) => ({ ...candle }));
     this.times = this.candles.map((candle) => candle.time);
+    this.blockExtrema = null;
+    this.recordMutation("reset", 0);
   }
 
   /** Adopt an already validated, chart-owned snapshot without another full clone. */
   public adoptData(candles: Candle[]): void {
     this.candles = candles;
     this.times = candles.map((candle) => candle.time);
+    this.blockExtrema = null;
+    this.recordMutation("reset", 0);
   }
 
   public update(candle: Candle): void {
     validateCandle(candle, this.candles.length);
     const latest = this.candles[this.candles.length - 1];
     if (latest !== undefined && candle.time > latest.time) {
+      const index = this.candles.length;
       this.candles.push({ ...candle });
       this.times.push(candle.time);
+      this.recordMutation("append", index);
+      this.updateBlockExtrema("append", index);
       return;
     }
     const index = this.findInsertionIndex(candle.time);
@@ -77,11 +88,15 @@ export class CandleStore {
 
     if (current !== undefined && current.time === candle.time) {
       this.candles[index] = { ...candle };
+      this.recordMutation("replace", index);
+      this.updateBlockExtrema("replace", index);
       return;
     }
 
     this.candles.splice(index, 0, { ...candle });
     this.times.splice(index, 0, candle.time);
+    this.recordMutation("insert", index);
+    this.blockExtrema = null;
   }
 
   public get length(): number {
@@ -98,6 +113,24 @@ export class CandleStore {
     return this.candles.map((candle) => ({ ...candle }));
   }
 
+  /** @internal Read-only chart-owned snapshot used by calculation engines. */
+  // @ts-ignore -- module-local adapter accesses this private slot by structural cast below.
+  private getAllView(): readonly Candle[] {
+    return this.candles;
+  }
+
+  /** @internal Revision and last change are used only by display caches. */
+  // @ts-ignore -- module-local adapter accesses this private slot by structural cast below.
+  private get revision(): number {
+    return this.dataRevision;
+  }
+
+  /** @internal */
+  // @ts-ignore -- module-local adapter accesses this private slot by structural cast below.
+  private get lastMutation(): Readonly<{ revision: number; index: number; kind: "reset" | "append" | "replace" | "insert" }> {
+    return this.mutation;
+  }
+
   public getRange(from: number, to: number): Candle[] {
     return this.candles.slice(from, to).map((candle) => ({ ...candle }));
   }
@@ -108,7 +141,52 @@ export class CandleStore {
 
   /** Return a renderer-only shallow view without cloning every candle object. */
   public getRangeByTimeView(from: number, to: number): Candle[] {
-    return this.candles.slice(this.findInsertionIndex(from), this.findInsertionIndex(to));
+    const start = this.findInsertionIndex(from);
+    const end = this.findInsertionIndex(to);
+    return start === 0 && end === this.candles.length ? this.candles : this.candles.slice(start, end);
+  }
+
+  /** @internal Exact visible low/high query backed by small mutation-aware blocks. */
+  // @ts-ignore -- module-local adapter accesses this private slot by structural cast below.
+  private getRangeExtremaByTime(from: number, to: number): { min: number; max: number } | undefined {
+    const start = this.findInsertionIndex(from);
+    const end = this.findInsertionIndex(to);
+    if (start >= end) return undefined;
+    const extrema = this.getRangeExtremaByIndex(start, end);
+    return extrema === undefined ? undefined : { min: extrema.min, max: extrema.max };
+  }
+
+  /** @internal Exact indexed range query used by display LOD buckets. */
+  private getRangeExtremaByIndex(start: number, end: number): { min: number; max: number; minIndex: number; maxIndex: number } | undefined {
+    start = Math.max(0, Math.floor(start));
+    end = Math.min(this.candles.length, Math.ceil(end));
+    if (start >= end) return undefined;
+    this.ensureBlockExtrema();
+    let min = Number.POSITIVE_INFINITY;
+    let max = Number.NEGATIVE_INFINITY;
+    let minIndex = start;
+    let maxIndex = start;
+    const size = CandleStore.EXTREMA_BLOCK_SIZE;
+    let index = start;
+    while (index < end && index % size !== 0) {
+      const currentIndex = index++;
+      const candle = this.candles[currentIndex]!;
+      if (candle.low < min) { min = candle.low; minIndex = currentIndex; }
+      if (candle.high > max) { max = candle.high; maxIndex = currentIndex; }
+    }
+    while (index + size <= end) {
+      const block = this.blockExtrema![Math.floor(index / size)]!;
+      if (block.min < min) { min = block.min; minIndex = block.minIndex; }
+      if (block.max > max) { max = block.max; maxIndex = block.maxIndex; }
+      index += size;
+    }
+    while (index < end) {
+      const currentIndex = index++;
+      const candle = this.candles[currentIndex]!;
+      if (candle.low < min) { min = candle.low; minIndex = currentIndex; }
+      if (candle.high > max) { max = candle.high; maxIndex = currentIndex; }
+    }
+    return { min, max, minIndex, maxIndex };
   }
 
   public getTimes(): number[] {
@@ -136,4 +214,78 @@ export class CandleStore {
 
     return low;
   }
+
+  private recordMutation(kind: "reset" | "append" | "replace" | "insert", index: number): void {
+    this.dataRevision += 1;
+    this.mutation = { revision: this.dataRevision, index, kind };
+  }
+
+  private ensureBlockExtrema(): void {
+    if (this.blockExtrema !== null) return;
+    const size = CandleStore.EXTREMA_BLOCK_SIZE;
+    this.blockExtrema = [];
+    for (let start = 0; start < this.candles.length; start += size) {
+      let min = Number.POSITIVE_INFINITY;
+      let max = Number.NEGATIVE_INFINITY;
+      let minIndex = start;
+      let maxIndex = start;
+      const end = Math.min(this.candles.length, start + size);
+      for (let index = start; index < end; index += 1) {
+        const candle = this.candles[index]!;
+        if (candle.low < min) { min = candle.low; minIndex = index; }
+        if (candle.high > max) { max = candle.high; maxIndex = index; }
+      }
+      this.blockExtrema.push({ min, max, minIndex, maxIndex });
+    }
+  }
+
+  private updateBlockExtrema(kind: "append" | "replace", index: number): void {
+    if (this.blockExtrema === null) return;
+    const size = CandleStore.EXTREMA_BLOCK_SIZE;
+    const blockIndex = Math.floor(index / size);
+    if (kind === "append" && index % size === 0) {
+      const candle = this.candles[index]!;
+      this.blockExtrema.push({ min: candle.low, max: candle.high, minIndex: index, maxIndex: index });
+      return;
+    }
+    const start = blockIndex * size;
+    const end = Math.min(this.candles.length, start + size);
+    let min = Number.POSITIVE_INFINITY;
+    let max = Number.NEGATIVE_INFINITY;
+    let minIndex = start;
+    let maxIndex = start;
+    for (let cursor = start; cursor < end; cursor += 1) {
+      const candle = this.candles[cursor]!;
+      if (candle.low < min) { min = candle.low; minIndex = cursor; }
+      if (candle.high > max) { max = candle.high; maxIndex = cursor; }
+    }
+    this.blockExtrema[blockIndex] = { min, max, minIndex, maxIndex };
+  }
+}
+
+interface CandleStoreInternalView {
+  getAllView(): readonly Candle[];
+  revision: number;
+  lastMutation: Readonly<{ revision: number; index: number; kind: "reset" | "append" | "replace" | "insert" }>;
+  getRangeExtremaByTime(from: number, to: number): { min: number; max: number } | undefined;
+  getRangeExtremaByIndex(start: number, end: number): { min: number; max: number; minIndex: number; maxIndex: number } | undefined;
+}
+
+function candleStoreInternal(store: CandleStore): CandleStoreInternalView {
+  return store as unknown as CandleStoreInternalView;
+}
+
+/** @internal Renderer and model implementation access; not part of the package entry point. */
+export function getCandleStoreView(store: CandleStore): readonly Candle[] { return candleStoreInternal(store).getAllView(); }
+/** @internal */
+export function getCandleStoreRevision(store: CandleStore): number { return candleStoreInternal(store).revision; }
+/** @internal */
+export function getCandleStoreMutation(store: CandleStore): CandleStoreInternalView["lastMutation"] { return candleStoreInternal(store).lastMutation; }
+/** @internal */
+export function getCandleStoreRangeExtremaByTime(store: CandleStore, from: number, to: number): { min: number; max: number } | undefined {
+  return candleStoreInternal(store).getRangeExtremaByTime(from, to);
+}
+/** @internal */
+export function getCandleStoreRangeExtremaByIndex(store: CandleStore, start: number, end: number): ReturnType<CandleStoreInternalView["getRangeExtremaByIndex"]> {
+  return candleStoreInternal(store).getRangeExtremaByIndex(start, end);
 }

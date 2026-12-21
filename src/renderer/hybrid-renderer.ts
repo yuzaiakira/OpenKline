@@ -102,6 +102,7 @@ export class HybridRenderer implements ChartRenderer {
   }
 
   public setTheme(theme: ChartTheme): void {
+    if (this.mountOptions !== null) this.mountOptions = { ...this.mountOptions, theme };
     this.backdrop?.setTheme(theme);
     this.webgl?.setTheme(theme);
     this.foreground?.setTheme(theme);
@@ -125,6 +126,10 @@ export class HybridRenderer implements ChartRenderer {
       this.fallback.render(frame);
       return;
     }
+    if (frame.invalidations.length > 0 && frame.invalidations.every((item) => item === "drawing" || item === "overlay")) {
+      this.foreground?.render(frame);
+      return;
+    }
     this.backdrop?.render(frame);
     this.webgl?.render(frame);
     if (this.fallback !== null) return;
@@ -133,6 +138,9 @@ export class HybridRenderer implements ChartRenderer {
 
   public renderOverlay(frame: RendererOverlayFrame): void {
     if (this.disposed) return;
+    if (this.latestFrame !== null && frame.revision >= this.latestFrame.revision) {
+      this.latestFrame = { ...this.latestFrame, revision: frame.revision, crosshair: frame.crosshair };
+    }
     this.fallback?.renderOverlay(frame);
     if (this.fallback === null) this.foreground?.renderOverlay(frame);
   }
@@ -189,7 +197,11 @@ export class HybridRenderer implements ChartRenderer {
     if (this.lossTimer !== null) clearTimeout(this.lossTimer);
     this.lossTimer = null;
     this.contextStatus = "ready";
-    if (this.latestFrame !== null) this.render(this.latestFrame);
+    if (this.latestFrame !== null) {
+      // A drawing/overlay-only frame received during loss intentionally skipped
+      // the GPU layer. Rebuild all layers once after resources return.
+      this.render({ ...this.latestFrame, invalidations: ["scene"] });
+    }
   }
 
   private activateFallback(reason: string): void {
@@ -206,6 +218,7 @@ export class HybridRenderer implements ChartRenderer {
     this.backdrop = null;
     const fallback = new CanvasRenderer();
     fallback.mount(this.wrapper, this.mountOptions);
+    fallback.setTheme(this.latestFrame?.scene.theme ?? this.mountOptions.theme);
     if (this.size !== null) fallback.resize(this.size);
     this.fallback = fallback;
     if (this.latestFrame !== null) fallback.render(this.latestFrame);
