@@ -2,6 +2,8 @@ import { defineConfig, devices } from "@playwright/test";
 import { chromiumLaunchOptions, chromiumSelectionMetadata } from "./scripts/playwright-browser-selection.mjs";
 
 const chromiumOptions = chromiumLaunchOptions();
+const testPort = Number(process.env.OPENKLINE_TEST_PORT ?? 4173);
+const testBaseUrl = `http://127.0.0.1:${testPort}`;
 
 export default defineConfig({
   metadata: { chromiumSelection: chromiumSelectionMetadata() },
@@ -15,7 +17,7 @@ export default defineConfig({
   // avoiding concurrent browser/server startup pressure on local runners.
   workers: 4,
   use: {
-    baseURL: "http://127.0.0.1:4173",
+    baseURL: testBaseUrl,
     headless: true,
   },
   projects: [
@@ -40,7 +42,7 @@ export default defineConfig({
   ],
   webServer: {
     command: "node scripts/serve-example.mjs",
-    url: "http://127.0.0.1:4173/examples/vanilla/index.html",
+    url: `${testBaseUrl}/examples/vanilla/index.html`,
     // Never silently attach browser evidence to an older server process. The
     // server performs its own build-manifest check and reports EADDRINUSE
     // clearly when a user-owned process is still holding the port.

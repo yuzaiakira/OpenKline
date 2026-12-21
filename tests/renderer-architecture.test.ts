@@ -114,8 +114,15 @@ test("render scheduler disposal cancels pending frames and isolates chart instan
 test("Chart core stays behind the renderer port and the concrete backend remains in composition", async () => {
   const chartSource = await readFile("src/chart.ts", "utf8");
   const factorySource = await readFile("src/renderer/renderer-factory.ts", "utf8");
+  const hybridSource = await readFile("src/renderer/hybrid-renderer.ts", "utf8");
   assert.match(chartSource, /ChartRenderer/);
-  assert.doesNotMatch(chartSource, /CanvasRenderer|renderer\/canvas-renderer/);
+  assert.doesNotMatch(chartSource, /CanvasRenderer|WebGl2Renderer|HybridRenderer|renderer\/(canvas-renderer|hybrid-renderer|webgl)/);
   assert.match(factorySource, /CanvasRenderer/);
+  assert.match(factorySource, /HybridRenderer/);
   assert.match(factorySource, /withRendererFactoryOverride/);
+  assert.match(factorySource, /withRendererModeOverride/);
+  assert.match(factorySource, /"canvas2d"/);
+  assert.match(hybridSource, /new CanvasRenderer\("backdrop"\)/);
+  assert.match(hybridSource, /new WebGl2Renderer/);
+  assert.match(hybridSource, /activateFallback/);
 });

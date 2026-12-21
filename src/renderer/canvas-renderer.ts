@@ -37,6 +37,8 @@ export class CanvasRenderer implements ChartRenderer {
   private theme: ChartTheme | null = null;
   private disposed = false;
 
+  public constructor(private readonly layer: "full" | "backdrop" | "foreground" = "full") {}
+
   public mount(host: HTMLElement, options: { size: { width: number; height: number; devicePixelRatio: number }; theme: ChartTheme; role: "img"; accessibilityLabel: string }): HTMLElement {
     if (this.disposed) throw new Error("Cannot mount a disposed renderer");
     if (this.canvas !== null) throw new Error("Renderer is already mounted");
@@ -48,6 +50,15 @@ export class CanvasRenderer implements ChartRenderer {
     canvas.style.width = "100%";
     canvas.style.height = "100%";
     canvas.style.touchAction = "none";
+    if (this.layer !== "full") {
+      canvas.style.position = "absolute";
+      canvas.style.inset = "0";
+      canvas.style.pointerEvents = "none";
+      canvas.tabIndex = -1;
+      canvas.setAttribute("aria-hidden", "true");
+      canvas.removeAttribute("role");
+      canvas.removeAttribute("aria-label");
+    }
     host.appendChild(canvas);
     this.canvas = canvas;
     this.theme = options.theme;
@@ -106,8 +117,10 @@ export class CanvasRenderer implements ChartRenderer {
     if (context === null) throw new Error("CanvasRenderingContext2D is unavailable");
     context.setTransform(devicePixelRatio, 0, 0, devicePixelRatio, 0, 0);
     context.clearRect(0, 0, width, height);
-    context.fillStyle = theme.background;
-    context.fillRect(0, 0, width, height);
+    if (this.layer !== "foreground") {
+      context.fillStyle = theme.background;
+      context.fillRect(0, 0, width, height);
+    }
     if (data.viewportStartTime === null || data.viewportEndTime === null || width <= 0 || height <= 0) {
       this.overlayState = null;
       this.baseFrame = null;
@@ -129,13 +142,13 @@ export class CanvasRenderer implements ChartRenderer {
       const scale = scales.get(pane.id);
       if (scale === undefined) continue;
       const axisLabelFormat = series.find((item) => item.style.axisLabelFormat !== undefined)?.style.axisLabelFormat;
-      this.drawGrid(context, pane, scale, timeScale, theme, options, axisLabelFormat);
+      if (this.layer !== "foreground") this.drawGrid(context, pane, scale, timeScale, theme, options, axisLabelFormat);
       context.save();
       context.beginPath();
       context.rect(pane.left, pane.top, pane.right - pane.left, pane.bottom - pane.top);
       context.clip();
-      this.drawBandRegions(context, series, timeScale, scale, theme);
-      for (const item of series) {
+      if (this.layer === "full") this.drawBandRegions(context, series, timeScale, scale, theme);
+      for (const item of this.layer === "full" ? series : []) {
         if (item.style.visible === false) continue;
         if (item.type === "candlestick") {
           this.drawCandles(context, item.data.filter(isCandle), timeScale, scale, pane, theme, item.style, item.scaleReferencePrice);
@@ -158,7 +171,12 @@ export class CanvasRenderer implements ChartRenderer {
         }
       }
       context.restore();
-      if (pane.id !== panes[panes.length - 1]?.id) this.drawPaneDivider(context, pane, theme);
+      if (this.layer !== "foreground" && pane.id !== panes[panes.length - 1]?.id) this.drawPaneDivider(context, pane, theme);
+    }
+    if (this.layer === "backdrop") {
+      this.overlayState = null;
+      this.baseFrame = null;
+      return;
     }
     const mainPane = panes.find((pane) => pane.id === "main") ?? panes[0];
     const currentPriceMarker = scene.currentPriceMarker;

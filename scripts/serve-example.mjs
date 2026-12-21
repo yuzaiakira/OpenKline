@@ -6,7 +6,7 @@ import { extname, join, normalize, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const root = resolve(fileURLToPath(new URL("..", import.meta.url)));
-const port = 4173;
+const port = Number(process.env.OPENKLINE_TEST_PORT ?? 4173);
 const host = "127.0.0.1";
 const buildManifestPath = resolve(root, "dist/.openkline-build.json");
 

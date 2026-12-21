@@ -1,0 +1,359 @@
+import { expect, test } from "@playwright/test";
+
+test("WebGL2 batches all built-in series and keeps crosshair rendering on the Canvas2D overlay", async ({ page }) => {
+  await page.goto("/examples/vanilla/index.html");
+  const result = await page.evaluate(async () => {
+    const { createChart } = await import("../../dist/src/index.js");
+    const { withRendererModeOverride, getInternalRendererControl } = await import("../../dist/src/renderer/renderer-factory.js");
+    const host = document.createElement("div");
+    host.style.width = "720px";
+    host.style.height = "420px";
+    document.body.appendChild(host);
+    const chart = withRendererModeOverride(host, "webgl2", () => createChart(host, { autoSize: false, width: 720, height: 420 }));
+    const data = Array.from({ length: 240 }, (_, index) => {
+      const time = 1_700_000_000_000 + index * 60_000;
+      const open = 100 + Math.sin(index / 8) * 8 + index * 0.02;
+      const close = open + Math.cos(index / 5) * 3;
+      return { time, open, high: Math.max(open, close) + 2, low: Math.min(open, close) - 2, close, volume: 100 + index };
+    });
+    chart.setData(data);
+    chart.addOhlcSeries().setData(data);
+    chart.addHollowCandlestickSeries().setData(data);
+    chart.addHeikinAshiSeries().setData(data);
+    chart.addLineSeries().setData(data.map((bar) => ({ time: bar.time, value: bar.close })));
+    chart.addAreaSeries().setData(data.map((bar) => ({ time: bar.time, value: bar.close })));
+    chart.addBaselineSeries({ style: { baseline: 102, aboveFillOpacity: 0.2, belowFillOpacity: 0.12 } }).setData(data.map((bar) => ({ time: bar.time, value: bar.close })));
+    const volumePane = chart.addPane({ id: "gpu-volume", height: 96 });
+    chart.addVolumeSeries({ pane: volumePane.id }).setData(data.map((bar, index) => ({ time: bar.time, value: index % 4 === 0 ? -bar.volume : bar.volume, ...(index % 9 === 0 ? { color: "#7755cc" } : {}) })));
+    chart.addHistogramSeries({ pane: volumePane.id }).setData(data.map((bar, index) => ({ time: bar.time, value: index % 4 === 0 ? -bar.volume : bar.volume })));
+    chart.addIndicator("EMA", { period: 10, pane: "main" });
+    chart.addDrawing("trend-line", { points: [{ time: data[20]!.time, price: data[20]!.low }, { time: data[190]!.time, price: data[190]!.high }] });
+    const control = getInternalRendererControl(host)!;
+    const first = control.diagnostics;
+    const originalWrapper = host.firstElementChild;
+    const countBefore = first.webgl?.renderCount ?? 0;
+    chart.setCrosshairAtTime(data[120]!.time);
+    const afterCrosshair = control.diagnostics;
+    chart.pan(1);
+    await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+    const afterPan = control.diagnostics;
+    const wrapperChildOrder = Array.from(originalWrapper?.children ?? []).map((element) => element.tagName);
+    chart.destroy();
+    return {
+      initial: first,
+      crosshairDidNotRenderSeries: (afterCrosshair.webgl?.renderCount ?? 0) === countBefore,
+      paneDrawCalls: first.webgl?.drawCalls,
+      panUpdatedGpuScene: (afterPan.webgl?.renderCount ?? 0) > countBefore,
+      stableWrapperReturnedByMount: originalWrapper?.getAttribute("role") === "img",
+      wrapperChildOrder,
+      hostClean: host.childElementCount === 0,
+    };
+  });
+
+  expect(result.initial.actualBackend).toBe("webgl2-hybrid");
+  expect(result.initial.contextStatus).toBe("ready");
+  expect(result.initial.supportedSeries).toHaveLength(9);
+  expect(result.initial.webgl?.drawCalls).toBeGreaterThanOrEqual(2);
+  expect(result.initial.webgl?.bufferAllocations).toBeGreaterThan(0);
+  expect(result.crosshairDidNotRenderSeries).toBe(true);
+  expect(result.panUpdatedGpuScene).toBe(true);
+  expect(result.stableWrapperReturnedByMount).toBe(true);
+  expect(result.wrapperChildOrder).toEqual(["CANVAS", "CANVAS", "CANVAS"]);
+  expect(result.hostClean).toBe(true);
+});
+
+test("WebGL2 initialization failure falls back on the same accessible interaction host", async ({ page }) => {
+  await page.goto("/examples/vanilla/index.html");
+  const result = await page.evaluate(async () => {
+    const { createChart } = await import("../../dist/src/index.js");
+    const { withRendererModeOverride, getInternalRendererControl } = await import("../../dist/src/renderer/renderer-factory.js");
+    const host = document.createElement("div");
+    host.style.width = "480px";
+    host.style.height = "280px";
+    document.body.appendChild(host);
+    const prototype = HTMLCanvasElement.prototype;
+    const originalGetContext = prototype.getContext;
+    prototype.getContext = function(this: HTMLCanvasElement, type: string, ...args: unknown[]): RenderingContext | null {
+      if (type === "webgl2") return null;
+      return Reflect.apply(originalGetContext, this, [type, ...args]) as RenderingContext | null;
+    } as unknown as typeof originalGetContext;
+    let chart: ReturnType<typeof createChart>;
+    try {
+      chart = withRendererModeOverride(host, "webgl2", () => createChart(host, { autoSize: false, width: 480, height: 280, interaction: { crosshair: true } }));
+    } finally {
+      prototype.getContext = originalGetContext;
+    }
+    const bars = Array.from({ length: 8 }, (_, index) => ({ time: 1_700_000_000_000 + index * 60_000, open: 100, high: 110 + index, low: 98, close: 102 + index }));
+    chart.setData(bars);
+    let crosshairEvents = 0;
+    chart.subscribe("crosshairMove", () => { crosshairEvents += 1; });
+    const stableHost = host.firstElementChild as HTMLElement;
+    const activeBefore = getInternalRendererControl(host)!.diagnostics;
+    const rect = stableHost.getBoundingClientRect();
+    stableHost.dispatchEvent(new PointerEvent("pointermove", { bubbles: true, clientX: rect.left + rect.width * 0.7, clientY: rect.top + rect.height * 0.4 }));
+    const activeAfter = getInternalRendererControl(host)!.diagnostics;
+    const sameSurface = stableHost === host.firstElementChild;
+    const canvasCount = host.querySelectorAll("canvas").length;
+    chart.destroy();
+    return {
+      before: activeBefore,
+      after: activeAfter,
+      crosshairEvents,
+      sameSurface,
+      canvasCount,
+      hostCleanAfterDestroy: host.childElementCount === 0,
+    };
+  });
+  expect(result.before.actualBackend).toBe("canvas2d-fallback");
+  expect(result.before.fallbackReason).toMatch(/WebGL2 initialization failed/);
+  expect(result.before.hybridLayers).toEqual(["canvas2d-full-scene"]);
+  expect(result.sameSurface).toBe(true);
+  expect(result.crosshairEvents).toBeGreaterThan(0);
+  expect(result.after.sceneRevision).toBeGreaterThanOrEqual(result.before.sceneRevision);
+  expect(result.canvasCount).toBe(1);
+  expect(result.hostCleanAfterDestroy).toBe(true);
+});
+
+test("partial WebGL2 resource initialization releases a created buffer before Canvas2D fallback", async ({ page }) => {
+  await page.goto("/examples/vanilla/index.html");
+  const result = await page.evaluate(async () => {
+    const { createChart } = await import("../../dist/src/index.js");
+    const { withRendererModeOverride, getInternalRendererControl } = await import("../../dist/src/renderer/renderer-factory.js");
+    const prototype = WebGL2RenderingContext.prototype;
+    const createVertexArray = prototype.createVertexArray;
+    const createBuffer = prototype.createBuffer;
+    const deleteBuffer = prototype.deleteBuffer;
+    let allocatedBuffer: WebGLBuffer | null = null;
+    let deletedPartialBuffer = false;
+    prototype.createBuffer = function() {
+      allocatedBuffer = createBuffer.call(this);
+      return allocatedBuffer;
+    };
+    prototype.createVertexArray = function() { return null as unknown as WebGLVertexArrayObject; };
+    prototype.deleteBuffer = function(buffer) {
+      if (buffer === allocatedBuffer) deletedPartialBuffer = true;
+      return deleteBuffer.call(this, buffer);
+    };
+    const host = document.createElement("div");
+    host.style.cssText = "width: 320px; height: 220px";
+    document.body.append(host);
+    let chart: ReturnType<typeof createChart> | null = null;
+    try {
+      chart = withRendererModeOverride(host, "webgl2", () => createChart(host, { autoSize: false, width: 320, height: 220 }));
+      const diagnostics = getInternalRendererControl(host)?.diagnostics;
+      return { backend: diagnostics?.actualBackend, reason: diagnostics?.fallbackReason, deletedPartialBuffer, hostAttached: host.firstElementChild !== null };
+    } finally {
+      prototype.createVertexArray = createVertexArray;
+      prototype.createBuffer = createBuffer;
+      prototype.deleteBuffer = deleteBuffer;
+      chart?.destroy();
+      host.remove();
+    }
+  });
+  expect(result.backend).toBe("canvas2d-fallback");
+  expect(result.reason).toContain("Unable to allocate WebGL2 vertex resources");
+  expect(result.deletedPartialBuffer).toBe(true);
+  expect(result.hostAttached).toBe(true);
+});
+
+test("actual WebGL_lose_context loss and restoration renders the latest scene and keeps input attached", async ({ page }) => {
+  await page.goto("/examples/vanilla/index.html");
+  const result = await page.evaluate(async () => {
+    const { createChart } = await import("../../dist/src/index.js");
+    const { withRendererModeOverride, getInternalRendererControl } = await import("../../dist/src/renderer/renderer-factory.js");
+    const host = document.createElement("div");
+    host.style.width = "560px";
+    host.style.height = "320px";
+    document.body.appendChild(host);
+    const chart = withRendererModeOverride(host, "webgl2", () => createChart(host, { autoSize: false, width: 560, height: 320, interaction: { crosshair: true } }));
+    const data = Array.from({ length: 64 }, (_, index) => ({ time: 1_700_000_000_000 + index * 60_000, open: 100 + index, high: 104 + index, low: 98 + index, close: 102 + index }));
+    chart.setData(data);
+    chart.addIndicator("SMA", { period: 5 });
+    chart.addDrawing("horizontal-line", { points: [{ time: data[10]!.time, price: data[10]!.close }] });
+    const control = getInternalRendererControl(host)!;
+    const stableHost = host.firstElementChild as HTMLElement;
+    const initiatedLoss = control.loseContext();
+    const lostWaitStart = performance.now();
+    while (control.diagnostics.contextStatus !== "lost" && performance.now() - lostWaitStart < 3_000) await new Promise<void>((resolve) => setTimeout(resolve, 10));
+    const lostStatus = control.diagnostics.contextStatus;
+    chart.pan(2);
+    chart.setCrosshairAtTime(data[40]!.time);
+    await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+    const lostRevision = control.diagnostics.sceneRevision;
+    const initiatedRestore = control.restoreContext();
+    const restoreWaitStart = performance.now();
+    while (control.diagnostics.contextStatus !== "ready" && control.diagnostics.actualBackend !== "canvas2d-fallback" && performance.now() - restoreWaitStart < 5_000) await new Promise<void>((resolve) => setTimeout(resolve, 10));
+    const after = control.diagnostics;
+    let crosshairEvents = 0;
+    chart.subscribe("crosshairMove", () => { crosshairEvents += 1; });
+    const rect = stableHost.getBoundingClientRect();
+    stableHost.dispatchEvent(new PointerEvent("pointermove", { bubbles: true, clientX: rect.left + rect.width * 0.6, clientY: rect.top + rect.height * 0.4 }));
+    const stableHostPreserved = stableHost.isConnected && stableHost.getAttribute("role") === "img";
+    chart.destroy();
+    return { initiatedLoss, lostStatus, lostRevision, initiatedRestore, after, crosshairEvents, stableHostPreserved };
+  });
+  expect(result.initiatedLoss).toBe(true);
+  expect(result.lostStatus).toBe("lost");
+  expect(result.initiatedRestore).toBe(true);
+  expect(result.after.actualBackend).toBe("webgl2-hybrid");
+  expect(result.after.contextStatus).toBe("ready");
+  expect(result.after.webgl?.resourceSetCount).toBeGreaterThanOrEqual(2);
+  expect(result.after.sceneRevision).toBeGreaterThanOrEqual(result.lostRevision);
+  expect(result.crosshairEvents).toBeGreaterThan(0);
+  expect(result.stableHostPreserved).toBe(true);
+});
+
+test("failed shader recreation after actual context loss falls back without replacing the interaction host", async ({ page }) => {
+  await page.goto("/examples/vanilla/index.html");
+  const result = await page.evaluate(async () => {
+    const { createChart } = await import("../../dist/src/index.js");
+    const { withRendererModeOverride, getInternalRendererControl } = await import("../../dist/src/renderer/renderer-factory.js");
+    const host = document.createElement("div");
+    host.style.width = "480px";
+    host.style.height = "280px";
+    document.body.appendChild(host);
+    const chart = withRendererModeOverride(host, "webgl2", () => createChart(host, { autoSize: false, width: 480, height: 280, interaction: { crosshair: true } }));
+    chart.setData([{ time: 1_700_000_000_000, open: 100, high: 104, low: 98, close: 102 }]);
+    const control = getInternalRendererControl(host)!;
+    const stableHost = host.firstElementChild as HTMLElement;
+    const webglCanvas = host.querySelectorAll("canvas")[1]!;
+    const gl = webglCanvas.getContext("webgl2")!;
+    gl.shaderSource = () => undefined;
+    control.loseContext();
+    const lostStart = performance.now();
+    while (control.diagnostics.contextStatus !== "lost" && performance.now() - lostStart < 3_000) await new Promise<void>((resolve) => setTimeout(resolve, 10));
+    const restoreRequested = control.restoreContext();
+    const fallbackStart = performance.now();
+    while (control.diagnostics.actualBackend !== "canvas2d-fallback" && performance.now() - fallbackStart < 3_000) await new Promise<void>((resolve) => setTimeout(resolve, 10));
+    const diagnostics = control.diagnostics;
+    let crosshairEvents = 0;
+    chart.subscribe("crosshairMove", () => { crosshairEvents += 1; });
+    const rect = stableHost.getBoundingClientRect();
+    stableHost.dispatchEvent(new PointerEvent("pointermove", { bubbles: true, clientX: rect.left + rect.width * 0.6, clientY: rect.top + rect.height * 0.4 }));
+    const stableHostPreserved = stableHost === host.firstElementChild;
+    chart.destroy();
+    return { restoreRequested, diagnostics, crosshairEvents, stableHostPreserved };
+  });
+  expect(result.restoreRequested).toBe(true);
+  expect(result.diagnostics.actualBackend).toBe("canvas2d-fallback");
+  expect(result.diagnostics.fallbackReason).toMatch(/resource restoration failed/);
+  expect(result.crosshairEvents).toBeGreaterThan(0);
+  expect(result.stableHostPreserved).toBe(true);
+});
+
+test("per-page WebGL context budget falls back only the excess chart and releases slots on destruction", async ({ page }) => {
+  await page.goto("/examples/vanilla/index.html");
+  const result = await page.evaluate(async () => {
+    const { createChart } = await import("../../dist/src/index.js");
+    const { withRendererModeOverride, getInternalRendererControl } = await import("../../dist/src/renderer/renderer-factory.js");
+    const { webGlContextPool } = await import("../../dist/src/renderer/webgl/webgl-context-pool.js");
+    const hosts: HTMLElement[] = [];
+    const charts: Array<ReturnType<typeof createChart>> = [];
+    const modes: string[] = [];
+    for (let index = 0; index < 5; index += 1) {
+      const host = document.createElement("div");
+      host.style.width = "260px";
+      host.style.height = "180px";
+      document.body.appendChild(host);
+      hosts.push(host);
+      charts.push(withRendererModeOverride(host, "auto", () => createChart(host, { autoSize: false, width: 260, height: 180 })));
+      charts[index]!.setData([{ time: 1_700_000_000_000, open: 100 + index, high: 104 + index, low: 98 + index, close: 102 + index }]);
+      modes.push(getInternalRendererControl(host)!.diagnostics.actualBackend);
+    }
+    const firstControl = getInternalRendererControl(hosts[0]!)!;
+    const secondControl = getInternalRendererControl(hosts[1]!)!;
+    const lostContextRequested = firstControl.loseContext();
+    const lossStart = performance.now();
+    while (firstControl.diagnostics.contextStatus !== "lost" && performance.now() - lossStart < 3_000) await new Promise<void>((resolve) => setTimeout(resolve, 10));
+    const secondCountBeforeLossFrame = secondControl.diagnostics.webgl?.renderCount ?? 0;
+    charts[1]!.pan(1);
+    await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+    const independentChartRendered = secondControl.diagnostics.contextStatus === "ready" && (secondControl.diagnostics.webgl?.renderCount ?? 0) > secondCountBeforeLossFrame;
+    const lossRestored = firstControl.restoreContext();
+    const restoreStart = performance.now();
+    while (firstControl.diagnostics.contextStatus !== "ready" && performance.now() - restoreStart < 3_000) await new Promise<void>((resolve) => setTimeout(resolve, 10));
+    const healthyBefore = getInternalRendererControl(hosts[0]!)!.diagnostics.webgl?.renderCount ?? 0;
+    charts[4]!.pan(1);
+    charts[0]!.pan(1);
+    await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+    const healthyAfter = getInternalRendererControl(hosts[0]!)!.diagnostics.webgl?.renderCount ?? 0;
+    charts[0]!.destroy();
+    const replacementHost = document.createElement("div");
+    replacementHost.style.width = "260px";
+    replacementHost.style.height = "180px";
+    document.body.appendChild(replacementHost);
+    const replacement = withRendererModeOverride(replacementHost, "webgl2", () => createChart(replacementHost, { autoSize: false, width: 260, height: 180 }));
+    replacement.setData([{ time: 1_700_000_000_000, open: 100, high: 104, low: 98, close: 102 }]);
+    const replacementMode = getInternalRendererControl(replacementHost)!.diagnostics.actualBackend;
+    for (const chart of charts.slice(1)) chart.destroy();
+    replacement.destroy();
+    const activeAfterDestroy = webGlContextPool.active;
+    return { modes, healthyBefore, healthyAfter, replacementMode, activeAfterDestroy, lostContextRequested, independentChartRendered, lossRestored, allHostsClean: [...hosts, replacementHost].every((host) => host.childElementCount === 0) };
+  });
+  expect(result.modes.slice(0, 4)).toEqual(["webgl2-hybrid", "webgl2-hybrid", "webgl2-hybrid", "webgl2-hybrid"]);
+  expect(result.modes[4]).toBe("canvas2d-fallback");
+  expect(result.healthyAfter).toBeGreaterThan(result.healthyBefore);
+  expect(result.lostContextRequested).toBe(true);
+  expect(result.independentChartRendered).toBe(true);
+  expect(result.lossRestored).toBe(true);
+  expect(result.replacementMode).toBe("webgl2-hybrid");
+  expect(result.activeAfterDestroy).toBe(0);
+  expect(result.allHostsClean).toBe(true);
+});
+
+test("destroying a chart while its WebGL context is lost cancels recovery and releases the context slot", async ({ page }) => {
+  await page.goto("/examples/vanilla/index.html");
+  const result = await page.evaluate(async () => {
+    const { createChart } = await import("../../dist/src/index.js");
+    const { withRendererModeOverride, getInternalRendererControl } = await import("../../dist/src/renderer/renderer-factory.js");
+    const { webGlContextPool } = await import("../../dist/src/renderer/webgl/webgl-context-pool.js");
+    const host = document.createElement("div");
+    host.style.cssText = "width: 420px; height: 240px";
+    document.body.append(host);
+    const chart = withRendererModeOverride(host, "webgl2", () => createChart(host, { autoSize: false, width: 420, height: 240 }));
+    chart.setData([{ time: 1_700_000_000_000, open: 100, high: 104, low: 98, close: 102 }]);
+    const control = getInternalRendererControl(host)!;
+    const lost = control.loseContext();
+    const started = performance.now();
+    while (control.diagnostics.contextStatus !== "lost" && performance.now() - started < 3_000) await new Promise<void>((resolve) => setTimeout(resolve, 10));
+    const wasLost = control.diagnostics.contextStatus === "lost";
+    chart.destroy();
+    await new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+    return { lost, wasLost, hostClean: host.childElementCount === 0, canvasCount: host.querySelectorAll("canvas").length, activeContexts: webGlContextPool.active };
+  });
+  expect(result.lost).toBe(true);
+  expect(result.wasLost).toBe(true);
+  expect(result.hostClean).toBe(true);
+  expect(result.canvasCount).toBe(0);
+  expect(result.activeContexts).toBe(0);
+});
+
+test("WebGL2 resize applies DPR and direct renderer disposal releases owned resources", async ({ page }) => {
+  await page.goto("/examples/vanilla/index.html");
+  const result = await page.evaluate(async () => {
+    const { WebGl2Renderer } = await import("../../dist/src/renderer/webgl/webgl2-renderer.js");
+    const { webGlContextPool } = await import("../../dist/src/renderer/webgl/webgl-context-pool.js");
+    const host = document.createElement("div");
+    document.body.append(host);
+    const renderer = new WebGl2Renderer();
+    renderer.mount(host, {
+      size: { width: 320, height: 200, devicePixelRatio: 2 },
+      theme: { background: "#ffffff", text: "#222222", grid: "#dddddd", border: "#bbbbbb", upCandle: "#00aa66", downCandle: "#dd3344", crosshair: "#666666", volumeUp: "#00aa66", volumeDown: "#dd3344" },
+      role: "img",
+      accessibilityLabel: "GPU resource test",
+    });
+    const dimensions = { width: (host.querySelector("canvas") as HTMLCanvasElement).width, height: (host.querySelector("canvas") as HTMLCanvasElement).height };
+    const before = renderer.getDiagnostics();
+    renderer.dispose();
+    const after = renderer.getDiagnostics();
+    return { dimensions, before, after, canvasCount: host.querySelectorAll("canvas").length, activeContexts: webGlContextPool.active };
+  });
+  expect(result.dimensions).toEqual({ width: 640, height: 400 });
+  expect(result.before.contextStatus).toBe("ready");
+  expect(result.before.resourceSetCount).toBe(1);
+  expect(result.before.activeContexts).toBe(1);
+  expect(result.after.contextStatus).toBe("disposed");
+  expect(result.after.resourceReleaseCount).toBe(1);
+  expect(result.canvasCount).toBe(0);
+  expect(result.activeContexts).toBe(0);
+});

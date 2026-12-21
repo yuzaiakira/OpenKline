@@ -1,10 +1,11 @@
 import { expect, test } from "@playwright/test";
 
 test("offline JSON and generic REST examples use local sources", async ({ page }) => {
+  const localOrigin = new URL(test.info().project.use.baseURL ?? "http://127.0.0.1:4173").origin;
   const externalRequests: string[] = [];
   await page.route("**/*", async (route) => {
     const url = route.request().url();
-    if (url.startsWith("http://127.0.0.1:4173/")) await route.continue();
+    if (new URL(url).origin === localOrigin) await route.continue();
     else { externalRequests.push(url); await route.abort(); }
   });
   await page.goto("/examples/vanilla/offline-data.html");

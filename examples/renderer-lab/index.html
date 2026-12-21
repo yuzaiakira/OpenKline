@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>OpenKline Renderer Lab</title>
+    <link rel="stylesheet" href="./renderer-lab.css" />
+  </head>
+  <body>
+    <main>
+      <header>
+        <div>
+          <p class="eyebrow">Internal technical demonstration</p>
+          <h1>Renderer Lab</h1>
+          <p>Compare the default Canvas2D renderer with the WebGL2 series layer on the same deterministic market data.</p>
+        </div>
+        <a href="../vanilla/index.html">Vanilla example</a>
+      </header>
+      <section class="controls" aria-label="Renderer configuration">
+        <label>Mode
+          <select id="mode"><option value="canvas2d">Canvas2D</option><option value="webgl2">WebGL2 hybrid</option><option value="auto">Automatic</option><option value="compare">Canvas2D + WebGL2 comparison</option></select>
+        </label>
+        <label>Series
+          <select id="series"><option value="candlestick">Candlestick</option><option value="ohlc">OHLC</option><option value="hollow-candlestick">Hollow candle</option><option value="heikin-ashi">Heikin-Ashi</option><option value="line">Line</option><option value="area">Area</option><option value="baseline">Baseline</option><option value="volume">Volume</option><option value="histogram">Histogram</option></select>
+        </label>
+        <label>Bars
+          <select id="count"><option value="1000">1,000</option><option value="10000" selected>10,000</option><option value="100000">100,000</option></select>
+        </label>
+        <label>Chart count
+          <select id="chart-count"><option value="1" selected>1</option><option value="2">2</option><option value="4">4</option><option value="5">5 (context limit)</option></select>
+        </label>
+        <label>Theme
+          <select id="theme"><option value="dark">Dark</option><option value="light">Light</option></select>
+        </label>
+        <label>Direction
+          <select id="direction"><option value="ltr">LTR</option><option value="rtl">RTL</option></select>
+        </label>
+        <label>Price axis
+          <select id="axis"><option value="left">Left</option><option value="right">Right</option></select>
+        </label>
+        <label class="check"><input id="indicators" type="checkbox" checked /> Indicators</label>
+        <label class="check"><input id="drawings" type="checkbox" checked /> Drawings</label>
+        <button id="run">Render</button>
+        <button id="context-loss">Lose and restore GPU context</button>
+      </section>
+      <section id="charts" class="charts" aria-label="Chart comparison"></section>
+      <section class="diagnostics">
+        <div><h2>Backend diagnostics</h2><p id="status">Waiting for chart</p></div>
+        <pre id="details" aria-live="polite"></pre>
+      </section>
+      <p class="note">WebGL2 is selected only inside this demonstration. Existing OpenKline charts still default to Canvas2D. The browser may run WebGL2 in software mode.</p>
+    </main>
+    <script type="module" src="./renderer-lab.js"></script>
+  </body>
+</html>

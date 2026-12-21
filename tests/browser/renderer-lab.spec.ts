@@ -1,0 +1,27 @@
+import { expect, test } from "@playwright/test";
+
+test("renderer lab compares equivalent Canvas2D and WebGL2 states and reports context-limit fallback", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  await page.goto("/examples/renderer-lab/index.html");
+  await expect(page.getByRole("heading", { name: "Renderer Lab" })).toBeVisible();
+  await page.locator("#mode").selectOption("compare");
+  await page.locator("#series").selectOption("baseline");
+  await page.locator("#count").selectOption("1000");
+  await page.locator("#theme").selectOption("light");
+  await page.getByRole("button", { name: "Render", exact: true }).click();
+  await expect(page.locator(".chart-card")).toHaveCount(2);
+  await expect(page.locator("#details")).toContainText("Canvas2D baseline");
+  await expect(page.locator("#details")).toContainText("WebGL2 hybrid");
+  await expect(page.locator("#details")).toContainText("webgl2-hybrid");
+
+  await page.getByRole("button", { name: "Lose and restore GPU context" }).click();
+  await expect.poll(async () => page.locator("#details").textContent()).toContain('"resourceSetCount": 2');
+
+  await page.locator("#mode").selectOption("auto");
+  await page.locator("#chart-count").selectOption("5");
+  await page.getByRole("button", { name: "Render", exact: true }).click();
+  await expect(page.locator(".chart-card")).toHaveCount(5);
+  await expect(page.locator("#details")).toContainText("canvas2d-fallback");
+  expect(errors).toEqual([]);
+});

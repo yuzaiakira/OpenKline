@@ -2,6 +2,8 @@ import { defineConfig } from "@playwright/test";
 import { chromiumLaunchOptions, chromiumSelectionMetadata } from "./scripts/playwright-browser-selection.mjs";
 
 const chromiumOptions = chromiumLaunchOptions();
+const testPort = Number(process.env.OPENKLINE_TEST_PORT ?? 4173) + 2;
+const testBaseUrl = `http://127.0.0.1:${testPort}`;
 
 export default defineConfig({
   metadata: { chromiumSelection: chromiumSelectionMetadata() },
@@ -11,7 +13,7 @@ export default defineConfig({
   timeout: 30_000,
   expect: { timeout: 10_000 },
   use: {
-    baseURL: "http://127.0.0.1:4175",
+    baseURL: testBaseUrl,
     headless: true,
   },
   projects: [{
@@ -22,9 +24,9 @@ export default defineConfig({
     },
   }],
   webServer: {
-    command: "npm run start -- --port 4175",
+    command: `npm run start -- --port ${testPort}`,
     cwd: "examples/nextjs-app-router",
-    url: "http://127.0.0.1:4175/lifecycle-verification",
+    url: `${testBaseUrl}/lifecycle-verification`,
     reuseExistingServer: false,
     timeout: 60_000,
   },
