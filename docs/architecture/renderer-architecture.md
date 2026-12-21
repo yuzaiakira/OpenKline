@@ -47,7 +47,7 @@ flowchart LR
 
 At the Task 04 start (`f30502b`), `src/chart.ts` was 6,440 lines and `src/renderer/canvas-renderer.ts` was 1,091 lines. They are 6,404 and 768 lines after the extraction. The renderer reduction comes from moving shared pane/scale transforms, renderer contracts and scheduling, and drawing/plugin annotation painting into separate modules; `Chart` remains the existing broad facade because its public behavior and non-rendering responsibilities were kept in scope. `CanvasRenderer` still owns the established series, grid, axis, marker, crosshair, and tooltip paint algorithms.
 
-For Task 05, `src/chart.ts` remains 6,404 lines and has no direct concrete-backend dependency. `CanvasRenderer` grew from 768 to 786 lines to support shared full/backdrop/foreground modes; the new WebGL implementation is split between `hybrid-renderer.ts` (213 lines), `webgl2-renderer.ts` (363 lines), and `webgl2-series-geometry.ts` (345 lines). Chart orchestration still owns model mutation and interaction policy; backend composition, GPU resources, geometry projection, and fallback now live behind the renderer factory.
+For Task 05, `src/chart.ts` remains 6,404 lines and has no direct concrete-backend dependency. `CanvasRenderer` grew from 768 to 786 lines to support shared full/backdrop/foreground modes; the new WebGL implementation is split between `hybrid-renderer.ts` (213 lines), `webgl2-renderer.ts` (367 lines), and `webgl2-series-geometry.ts` (345 lines). Chart orchestration still owns model mutation and interaction policy; backend composition, GPU resources, geometry projection, and fallback now live behind the renderer factory.
 
 ## Renderer port
 
