@@ -5,7 +5,7 @@
 - Audited code: OpenKline `e182daac3a48fbb4e3f2e35c4340fee12e057b9c`.
 - Host: AMD Ryzen 9 7900X3D, 12 cores / 24 logical CPUs, 30.5 GiB RAM; Node `v24.22.1`, npm `11.19.1`; Linux x64.
 - Browser: system Chromium `158.0.8127.36`, launched headless through Playwright with `--disable-gpu`; `navigator.userAgent` reported HeadlessChrome 158.0.0.0. Browser viewport and data vary by benchmark below.
-- Datasets are deterministic synthetic OHLCV bars beginning 2026-01-01. Results are one local run, not a cross-machine performance guarantee. No cross-project benchmark was run.
+- Datasets are deterministic synthetic OHLCV bars beginning 2026-01-01. Results are one local run, not a cross-machine performance guarantee or a cross-project comparison.
 
 ## Chart load, navigation, updates, crosshair, and memory
 
@@ -63,3 +63,4 @@ The add timings include synchronous calculation and chart state work; each add s
 - **Large OHLCV:** 100k standard/derived series are measured; 500k/1M full stress profiles were not run.
 - **Memory:** browser `performance.memory` is Chromium-only and approximate; 100k one-chart returned close to pre-load heap after destroy, but the 4-panel lifecycle script retained references, making its heap comparison inconclusive.
 - **Browser/GPU:** `--disable-gpu` was used in benchmark scripts. These are software-rendering observations and are not comparable to an end-user GPU-backed browser. No Safari, Firefox, or mobile-device measurements are included.
+- **Scope:** this record measures OpenKline only. It does not support a relative performance claim about another library.

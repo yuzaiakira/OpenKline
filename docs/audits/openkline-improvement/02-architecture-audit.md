@@ -25,6 +25,6 @@ This is a static and browser-evidence review of `e182daac3a48fbb4e3f2e35c4340fee
 - `src/chart.ts` and `src/renderer/canvas-renderer.ts` directly include browser `CanvasRenderingContext2D` concerns. Data and viewport modules are browser-neutral, but constructing the visual chart is browser-specific.
 - The framework-independent TypeScript core is an advantage; the Next example app does not imply that the core depends on Next.js.
 
-## Future WebGL2 path
+## Renderer boundary and backend requirements
 
-At the audited baseline, `src/chart.ts` constructed `CanvasRenderer` directly, leaving no explicit internal contract for scene inputs or backend lifecycle. The requirement was to isolate frame inputs and shared coordinates, keep Canvas2D as the default correctness path, and cover capabilities, fallback, lifecycle, and visual equivalence before adding an independently authored GPU backend.
+At the audited baseline, `src/chart.ts` constructed `CanvasRenderer` directly, leaving no explicit internal contract for scene inputs or backend lifecycle. The requirement was to isolate frame inputs and shared coordinates, keep Canvas2D as the default correctness path, and cover capabilities, fallback, lifecycle, and visual equivalence before adding an independently authored GPU backend. Tasks 04–06 later implemented the internal renderer contract and an optional hybrid WebGL2 series layer with Canvas2D fallback; future changes should preserve those OpenKline-owned boundaries.

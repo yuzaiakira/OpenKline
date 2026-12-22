@@ -27,6 +27,24 @@ configuration, private market data, confidential URLs, copied proprietary code,
 or unlicensed assets. Do not force-push or rewrite shared history. Git author
 metadata is not a statement of copyright ownership or authority to license.
 
+## Commercial independence and third-party material
+
+Implement OpenKline functionality independently. External projects may inform
+high-level architecture research, general concepts, feature discovery, and
+industry practices. Do not copy or translate source code, shaders, source-level
+algorithms, tests, documentation, icons, graphics, or distinctive interface
+designs. Do not add a third-party package or internal module as a dependency
+without owner approval.
+
+Before adding or adapting any third-party code, font, icon, image, dataset,
+documentation, or generated asset, record its origin, version, license, required
+notices, modifications, and redistribution status in the private provenance
+review. Preserve notices required for material that remains in the project.
+Stop and request owner/legal review when commercial rights or obligations are
+unclear. A dependency scanner or successful package build is not commercial
+clearance. Keep OpenKline branding, public APIs, components, renderer behavior,
+examples, and user experience independently designed.
+
 ## Scope and tests
 
 The KlineScript interpreter is intentionally a restricted DSL. New language
