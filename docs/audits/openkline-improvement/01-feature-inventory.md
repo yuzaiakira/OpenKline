@@ -2,7 +2,7 @@
 
 ## Classification key
 
-- **COMPLETE**: the scoped capability has a public or documented contract, implementation, and relevant automated coverage. This does not mean feature parity with a hosted platform.
+- **COMPLETE**: the scoped capability has a public or documented contract, implementation, and relevant automated coverage. Completion is limited to the scope stated in its inventory row.
 - **PARTIAL**: the core path exists and has evidence, with material scope, usability, integration, or compatibility limits.
 - **EXPERIMENTAL**: explicitly private, internal, simulated, research-oriented, or without a stable package/compatibility promise.
 - **NOT IMPLEMENTED**: no implemented capability was found for the scoped function.
@@ -15,7 +15,7 @@ The classifications below concern the actual scope stated in each row. “Comple
 
 | Capability | Status | Evidence and scope limits |
 | --- | --- | --- |
-| Chart types and series | **COMPLETE** | Public `Chart` APIs and `docs/api/chart.md` cover candlestick, OHLC, hollow candlestick, Heikin-Ashi, line, area, baseline, volume, and histogram. `tests/browser/chart.spec.ts`, `tests/series.test.ts`, and `scripts/dense-ohlcv-browser-benchmark.mjs` exercise the implementations. No claim is made for Renko, range bars, or every chart type in competing products. |
+| Chart types and series | **COMPLETE** | Public `Chart` APIs and `docs/api/chart.md` cover candlestick, OHLC, hollow candlestick, Heikin-Ashi, line, area, baseline, volume, and histogram. `tests/browser/chart.spec.ts`, `tests/series.test.ts`, and `scripts/dense-ohlcv-browser-benchmark.mjs` exercise the implementations. The documented chart-type scope does not include Renko or range bars. |
 | Price and time scales | **COMPLETE** | Linear, logarithmic, percentage, indexed, inverted, manual range, fit/reset, time range and zoom/pan contracts are in `src/chart.ts` and `docs/api/chart.md`; `tests/browser/chart-workbench.spec.ts` covers scale controls and navigation. |
 | Pan, zoom, crosshair, and navigation | **COMPLETE** | Shared viewport/controller behavior, axis gestures, wheel and touch/pinch paths are documented and tested in `tests/browser/chart.spec.ts` and `tests/browser/chart-workbench.spec.ts`. Mobile compatibility is separately limited below. |
 | Rendering and animation | **PARTIAL** | The browser renderer is Canvas2D (`src/renderer/canvas-renderer.ts`) with requestAnimationFrame scheduling in `src/chart.ts`; screenshots and browser benchmarks confirm rendering. There is no backend-neutral renderer port or WebGL2 implementation, and current dense-series timing has outliers. |
@@ -50,6 +50,6 @@ The classifications below concern the actual scope stated in each row. “Comple
 ## Evidence notes
 
 - Automated API, unit, browser, React, package and release checks are reported in [README](README.md) after the complete rerun.
-- Visual state evidence is external to the product tree; see [screenshot manifest](screenshot-manifest.md).
+- Visual state evidence is not shipped with the product. Current browser coverage is recorded in the Task 07–08 delivery report.
 - Benchmark claims and limitations are in [05 — Performance baseline](05-performance-baseline.md).
 - These classifications do not elevate an internal app or example to a supported package.

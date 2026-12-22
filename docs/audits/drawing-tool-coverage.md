@@ -119,6 +119,6 @@ This audit is generated from the registered OpenKline catalog (99 tools). “Tes
 
 The catalog is defined by the OpenKline drawing registry, its public geometry
 contracts, user-facing names, and the behavior exercised in the drawing test
-suite. Tool families are organized for discoverability; no cross-product parity
-is claimed. New entries require independently implemented geometry, settings,
+suite. Tool families are organized for discoverability; coverage describes the
+documented OpenKline catalog. New entries require independently implemented geometry, settings,
 serialization, and interaction coverage.

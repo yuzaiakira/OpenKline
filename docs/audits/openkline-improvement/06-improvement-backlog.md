@@ -37,7 +37,7 @@ This backlog is ordered by priority. IDs are stable references for follow-up pla
 
 ## Task 03 status update
 
-- **OK-002 — RESOLVED.** The Next.js example now creates the two-chart layout before loading each chart through the supported local `Datafeed` contract. The regression at `tests/react-browser/widget-integration.spec.ts` verifies actual per-chart candle counts and confirmed identities; Load, Enter, repeated requests, rapid symbol/timeframe changes, unsupported symbols, empty data, feed errors, recovery, active-chart selection, and Strict Mode cleanup pass in Chromium production. Historical captures and diagnostic output are retained in the private audit archive.
+- **OK-002 — RESOLVED.** The Next.js example now creates the two-chart layout before loading each chart through the supported local `Datafeed` contract. The regression at `tests/react-browser/widget-integration.spec.ts` verifies actual per-chart candle counts and confirmed identities; Load, Enter, repeated requests, rapid symbol/timeframe changes, unsupported symbols, empty data, feed errors, recovery, active-chart selection, and Strict Mode cleanup pass in Chromium production. Historical screenshots and diagnostic output are retained in the private audit archive.
 - No Widget or core public API was changed. A separate unrelated Studio browser-suite failure is recorded in the Task 03 delivery report and was not folded into this item.
 
 ## Task 04 status update

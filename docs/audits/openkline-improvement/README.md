@@ -3,6 +3,7 @@
 ## Audited baseline
 
 - OpenKline: `e182daac3a48fbb4e3f2e35c4340fee12e057b9c` (`staging` at start of audit)
+- Browser screenshots and raw benchmark output are retained in a private audit archive and are not part of the product repository.
 - Browser used for visual evidence and browser benchmarks: system Chromium `158.0.8127.36`, Playwright `1.64.1`, Linux x64; screenshots use DPR 1.
 - Host: AMD Ryzen 9 7900X3D, 24 logical CPUs, 30.5 GiB RAM; Node `v24.22.1`, npm `11.19.1`.
 - At start, `staging`, `origin/staging`, `main`, and `origin/main` all pointed to `e182daac3a48fbb4e3f2e35c4340fee12e057b9c`; the worktree was clean. Remote is `git@github.com:yuzaiakira/OpenKline.git`. No additional branch was created.
@@ -14,10 +15,9 @@ This is the historical Task 02–06 baseline audit. Its screenshot names and obs
 1. [Feature inventory](01-feature-inventory.md) records each requested capability and its current status.
 2. [Architecture audit](02-architecture-audit.md) identifies concrete module boundaries, risks, and future changes.
 3. [Independent engineering requirements](03-independent-engineering-requirements.md) records OpenKline-specific architecture, design-system, product, and release requirements.
-4. [Visual quality audit](04-visual-quality-audit.md) ties findings to real browser screenshots and source locations.
+4. [Visual quality audit](04-visual-quality-audit.md) records the historical browser findings and source locations.
 5. [Performance baseline](05-performance-baseline.md) reports results and measurement limitations for existing browser benchmarks.
 6. [Improvement backlog](06-improvement-backlog.md) gives stable issue IDs, priorities, dependencies, and acceptance criteria.
-7. [Screenshot manifest](screenshot-manifest.md) maps each capture to its exact external path, state, viewport, browser, and audited commit.
 
 ## Executive summary
 

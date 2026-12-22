@@ -7,6 +7,7 @@
 - Browser: system Chromium `158.0.8127.36`, launched headless through Playwright with `--disable-gpu`; `navigator.userAgent` reported HeadlessChrome 158.0.0.0. Browser viewport and data vary by benchmark below.
 - Datasets are deterministic synthetic OHLCV bars beginning 2026-01-01. Results are one local run, not a cross-machine performance guarantee or a cross-project comparison.
 - Existing benchmark source: `scripts/browser-benchmark.mjs`, `scripts/dense-ohlcv-browser-benchmark.mjs`, `scripts/chart-workbench-drawing-benchmark.mjs`, and `scripts/multi-chart-lifecycle-benchmark.mjs`.
+- Raw command output and generated JSON, when emitted, are retained in the private audit archive; product build outputs remain generated/ignored.
 
 ## Chart load, navigation, updates, crosshair, and memory
 
@@ -49,6 +50,7 @@ The benchmark reported identical pre/post-dispose `performance.memory` readings 
 
 ## Dense indicator rendering (one-off external measurement)
 
+The existing repository benchmark has four analysis indicators in its vanilla example, but no dedicated many-indicator profile. To cover this requested workload, a temporary audit script outside the repository registered all 17 built-in indicators in four panes at a 920×560 viewport, using deterministic 10k and 100k candle fixtures. It recorded 28 output series. This is a focused local observation; detailed output is retained in the private audit archive.
 
 | Bars | 17 indicator add calls total | Per-add p50 / p95 / max | Two-RAF flush wait | Canvas `fillRect` / `stroke` calls | Heap after render |
 | ---: | ---: | ---: | ---: | ---: | ---: |
