@@ -324,7 +324,7 @@ test("drawing settings previews stay out of history and persistence until commit
   assert.equal(engine.get(line.id).name, original.name);
 });
 
-test("drawing workspace retains drawing magnet snap modes", () => {
+test("drawing workspace retains magnet snap modes", () => {
   const engine = new DrawingEngine();
   for (const mode of ["none", "weak", "strong", "indicator", "visible-ohlc"] as const) {
     engine.setSnapMode(mode);

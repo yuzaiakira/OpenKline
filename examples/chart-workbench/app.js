@@ -1,0 +1,1888 @@
+import { createChart } from "../../dist/src/index.js";
+import { chartThemeForMode, designSystemTokenCss, installDesignTheme } from "../../dist/src/design-system/tokens.js";
+import {
+  CHART_TYPES,
+  SYMBOLS,
+  TIMEFRAMES,
+  WATCHLIST_QUOTES,
+  buildCandles,
+  findSymbol,
+  formatPrice,
+  formatTime,
+  latestCandle,
+  linePoints,
+  nextStreamingCandle,
+  previousCandle,
+  timeframeInfo,
+  volumePoints,
+} from "./data.js";
+import { CATEGORY_ICON_IDS, ICON_NAMES, icon, iconForInstrument, iconForTool } from "./icons.js";
+
+const STORAGE_KEY = "openkline-chart-workbench-v1";
+const SIDEBAR_MIN_WIDTH = 286;
+const SIDEBAR_MAX_WIDTH = 480;
+const SERIES = {
+  price: "workbench-price",
+  ohlc: "workbench-ohlc",
+  hollow: "workbench-hollow",
+  heikin: "workbench-heikin",
+  line: "workbench-line",
+  area: "workbench-area",
+  baseline: "workbench-baseline",
+  volume: "workbench-volume",
+};
+
+const INDICATORS = [
+  { id: "SMA", name: "Moving Average", description: "Simple moving average", category: "Trend", pane: "main", parameters: { period: 20 }, color: "#d2a84e" },
+  { id: "EMA", name: "Exponential Moving Average", description: "Weighted trend average", category: "Trend", pane: "main", parameters: { period: 50 }, color: "#70b3ca" },
+  { id: "Bollinger Bands", name: "Bollinger Bands", description: "Volatility envelope", category: "Trend", pane: "main", parameters: { period: 20, standardDeviations: 2 }, color: "#a889c8" },
+  { id: "RSI", name: "Relative Strength Index", description: "Momentum oscillator", category: "Momentum", pane: "new", parameters: { period: 14 }, color: "#c98562" },
+  { id: "MACD", name: "MACD", description: "Trend and momentum oscillator", category: "Momentum", pane: "new", parameters: { fastPeriod: 12, slowPeriod: 26, signalPeriod: 9 }, color: "#4e9a89" },
+  { id: "ATR", name: "Average True Range", description: "Volatility measurement", category: "Volatility", pane: "new", parameters: { period: 14 }, color: "#aa7e9f" },
+  { id: "VWAP", name: "Volume Weighted Average Price", description: "Session-weighted average", category: "Volume", pane: "main", parameters: {}, color: "#68c8a9" },
+];
+
+const DEFAULT_STATE = {
+  version: 1,
+  symbol: "AAPL",
+  timeframe: "1D",
+  chartType: "candles",
+  comparisonSymbol: null,
+  theme: "dark",
+  sidebarPanel: "watchlist",
+  sidebarOpen: true,
+  sidebarWidth: 348,
+  bottomPanelOpen: false,
+  scaleMode: "linear",
+  scaleInvert: false,
+  scalePriceChartOnly: false,
+  volumeVisible: true,
+  timezone: "UTC",
+  watchlist: ["SPX", "NDQ", "DJI", "VIX", "DXY", "AAPL", "TSLA", "NFLX"],
+  favoriteIndicators: ["SMA", "EMA", "RSI"],
+  indicators: [],
+  favoriteTools: ["trend-line", "horizontal-line", "vertical-line"],
+  gridOpacity: 100,
+  upColor: "#12845f",
+  downColor: "#cc514b",
+  precision: 2,
+};
+
+const state = { ...DEFAULT_STATE };
+const runtime = {
+  chart: null,
+  candles: [],
+  series: {},
+  indicatorApis: new Map(),
+  activeTool: null,
+  crosshair: null,
+  query: "",
+  watchlistSearchOpen: false,
+  objectQuery: "",
+  drawingSettingsId: null,
+  drawingSettingsTab: "inputs",
+  chartSettingsTab: "symbol",
+  indicatorCategory: "All",
+  openMenu: null,
+  streamTimer: null,
+  saveTimer: null,
+  comparisonCandles: [],
+  comparisonReference: null,
+  eraseMode: false,
+  symbolDialogMode: "symbol",
+  contextMenuMode: "chart",
+  drawingCatalog: [],
+  drawingUiCatalog: [],
+  drawingMenu: null,
+  drawingMenuCategory: null,
+  lastDrawingTool: null,
+  drawingSettingsDraft: null,
+  drawingSettingsOriginal: null,
+  drawingSettingsError: null,
+  drawingSettingsApplying: false,
+  replayPaused: false,
+  devDiagnostics: null,
+};
+
+const $ = (selector, root = document) => root.querySelector(selector);
+const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];
+const appShell = $("#app-shell");
+const chartHost = $("#chart-host");
+
+function clone(value) {
+  return JSON.parse(JSON.stringify(value));
+}
+
+function renderStaticIcons(root = document) {
+  root.querySelectorAll("[data-icon]").forEach((element) => {
+    if (!(element instanceof HTMLElement)) return;
+    const name = element.dataset.icon;
+    if (name !== undefined) element.innerHTML = icon(name);
+  });
+}
+
+function loadState() {
+  try {
+    const parsed = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? "null");
+    if (parsed?.version !== 1 || typeof parsed.state !== "object") return null;
+    const next = { ...DEFAULT_STATE, ...parsed.state };
+    if (!SYMBOLS.some((item) => item.symbol === next.symbol)) next.symbol = DEFAULT_STATE.symbol;
+    if (!TIMEFRAMES.some((item) => item.id === next.timeframe)) next.timeframe = DEFAULT_STATE.timeframe;
+    if (!CHART_TYPES.some((item) => item.id === next.chartType)) next.chartType = DEFAULT_STATE.chartType;
+    if (!["linear", "logarithmic", "percentage", "indexed"].includes(next.scaleMode)) next.scaleMode = DEFAULT_STATE.scaleMode;
+    next.scaleInvert = next.scaleInvert === true;
+    next.scalePriceChartOnly = next.scalePriceChartOnly === true;
+    if ((next.comparisonSymbol !== null && !SYMBOLS.some((item) => item.symbol === next.comparisonSymbol)) || next.comparisonSymbol === next.symbol) next.comparisonSymbol = null;
+    if (!Array.isArray(next.watchlist) || next.watchlist.length === 0) next.watchlist = [...DEFAULT_STATE.watchlist];
+    next.watchlist = next.watchlist.filter((symbol) => SYMBOLS.some((item) => item.symbol === symbol));
+    if (!Array.isArray(next.favoriteTools)) next.favoriteTools = [...DEFAULT_STATE.favoriteTools];
+    const storedSidebarWidth = Number(next.sidebarWidth);
+    next.sidebarWidth = Number.isFinite(storedSidebarWidth)
+      ? Math.round(Math.min(SIDEBAR_MAX_WIDTH, Math.max(SIDEBAR_MIN_WIDTH, storedSidebarWidth)))
+      : DEFAULT_STATE.sidebarWidth;
+    return { state: next, chart: parsed.chart ?? null };
+  } catch {
+    localStorage.removeItem(STORAGE_KEY);
+    return null;
+  }
+}
+
+function saveState(showToast = true) {
+  if (runtime.chart === null) return;
+  try {
+    const envelope = { version: 1, state: clone(state), chart: runtime.chart.serializeWorkspace({ symbol: state.symbol, timeframe: state.timeframe, source: "chart-workbench-demo" }) };
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(envelope));
+    if (showToast) toast("Workspace saved locally");
+    setStatus("Workspace saved");
+  } catch (error) {
+    toast(`Workspace could not be saved: ${error instanceof Error ? error.message : String(error)}`, "error");
+  }
+}
+
+function scheduleSave() {
+  window.clearTimeout(runtime.saveTimer);
+  runtime.saveTimer = window.setTimeout(() => saveState(false), 500);
+}
+
+function toast(message, type = "info") {
+  const region = $("#toast-region");
+  const element = document.createElement("div");
+  element.className = `toast ${type}`;
+  element.textContent = message;
+  region.append(element);
+  window.setTimeout(() => element.remove(), 3_500);
+}
+
+function setStatus(message) {
+  $("#status-message").textContent = message;
+}
+
+function snapModeLabel(mode) {
+  return mode === "weak" ? "Weak magnet" : mode === "strong" || mode === "visible-ohlc" ? "Strong magnet" : mode === "indicator" ? "Indicator magnet" : "Magnet off";
+}
+
+function syncDrawingWorkspaceControls() {
+  const workspace = runtime.chart?.getDrawingWorkspaceState?.();
+  if (workspace === undefined) return;
+  const keep = $("#keep-drawing-button");
+  const magnet = $("#magnet-button");
+  if (keep instanceof HTMLElement) {
+    keep.classList.toggle("active", workspace.keepDrawing);
+    keep.setAttribute("aria-pressed", String(workspace.keepDrawing));
+    keep.title = workspace.keepDrawing ? "Keep drawing active (on)" : "Keep drawing active (off)";
+  }
+  if (magnet instanceof HTMLElement) {
+    const active = workspace.snapMode !== "none";
+    magnet.classList.toggle("active", active);
+    magnet.dataset.snapMode = workspace.snapMode;
+    magnet.setAttribute("aria-pressed", String(active));
+    magnet.title = `${snapModeLabel(workspace.snapMode)} · click to cycle`;
+    magnet.setAttribute("aria-label", magnet.title);
+  }
+}
+
+function renderDevDiagnostics() {
+  const body = $("#dev-diagnostic-body");
+  if (!(body instanceof HTMLElement)) return;
+  const catalog = Array.isArray(runtime.drawingCatalog) ? runtime.drawingCatalog : [];
+  const uiCatalog = Array.isArray(runtime.drawingUiCatalog) ? runtime.drawingUiCatalog : [];
+  const canonical = new Set(catalog.map((tool) => tool.canonicalType ?? tool.type));
+  const aliases = catalog.filter((tool) => tool.aliasOf !== undefined).length;
+  const categories = new Set(catalog.map((tool) => tool.category ?? "unknown"));
+  const uiTypes = new Set(uiCatalog.map((tool) => tool.canonicalType ?? tool.type));
+  const missingUiTools = [...canonical].filter((type) => !uiTypes.has(type));
+  const missingCoreCapabilities = catalog
+    .filter((tool) => typeof tool.validate !== "function" || typeof tool.getGeometry !== "function" || typeof tool.hitTest !== "function")
+    .map((tool) => tool.type);
+  const server = runtime.devDiagnostics;
+  const workspace = runtime.chart?.getDrawingWorkspaceState?.();
+  const rows = [
+    ["Server SHA", server?.gitSha ?? "loading…", "data-dev-git-sha"],
+    ["Core build", server?.coreBuildIdentifier ?? "loading…", "data-dev-core-build"],
+    ["Registered tools", String(catalog.length), "data-dev-registered-count"],
+    ["Canonical tools", `${canonical.size} (${aliases} aliases)`, "data-dev-canonical-count"],
+    ["UI-exposed tools", String(uiCatalog.length), "data-dev-ui-count"],
+    ["UI categories", String(categories.size), "data-dev-category-count"],
+    ["Missing UI tools", missingUiTools.length === 0 ? "none" : missingUiTools.join(", "), "data-dev-missing-ui"],
+    ["Core capability gaps", missingCoreCapabilities.length === 0 ? "none" : missingCoreCapabilities.join(", "), "data-dev-missing-core"],
+    ["Active tool", runtime.chart?.getActiveDrawingTool?.() ?? runtime.activeTool ?? "none", "data-dev-active-tool"],
+    ["Cursor mode", runtime.chart?.getDrawingCursorMode?.() ?? "unknown", "data-dev-cursor-mode"],
+    ["Magnet", workspace === undefined ? "unknown" : snapModeLabel(workspace.snapMode), "data-dev-snap-mode"],
+  ];
+  body.innerHTML = rows.map(([label, value, attribute]) => `<div class="dev-diagnostic-row"><span>${escapeHtml(label)}</span><code ${attribute}="">${escapeHtml(value)}</code></div>`).join("");
+  if (runtime.devDiagnostics?.error !== undefined) {
+    body.insertAdjacentHTML("beforeend", `<div class="dev-diagnostic-error">${escapeHtml(runtime.devDiagnostics.error)}</div>`);
+  }
+}
+
+async function loadDevDiagnostics() {
+  try {
+    const response = await fetch(`/__openkline/diagnostics?ts=${Date.now()}`, { cache: "no-store" });
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    runtime.devDiagnostics = await response.json();
+  } catch (error) {
+    runtime.devDiagnostics = { error: `Server diagnostics unavailable: ${error instanceof Error ? error.message : String(error)}` };
+  }
+  renderDevDiagnostics();
+}
+
+function currentSymbol() {
+  return findSymbol(state.symbol);
+}
+
+function clampSidebarWidth(value) {
+  const numeric = Number(value);
+  if (!Number.isFinite(numeric)) return DEFAULT_STATE.sidebarWidth;
+  return Math.round(Math.min(SIDEBAR_MAX_WIDTH, Math.max(SIDEBAR_MIN_WIDTH, numeric)));
+}
+
+function applySidebarWidth() {
+  state.sidebarWidth = clampSidebarWidth(state.sidebarWidth);
+  appShell.style.setProperty("--right-dock-width", `${state.sidebarWidth}px`);
+  const handle = $("#sidebar-resizer");
+  if (handle instanceof HTMLElement) handle.setAttribute("aria-valuenow", String(state.sidebarWidth));
+}
+
+function nudgeSidebarWidth(delta) {
+  state.sidebarWidth = clampSidebarWidth(state.sidebarWidth + delta);
+  applySidebarWidth();
+  scheduleSave();
+}
+
+function bindSidebarResizer() {
+  const handle = $("#sidebar-resizer");
+  if (!(handle instanceof HTMLElement)) return;
+  let resizeState = null;
+
+  const finishResize = () => {
+    if (resizeState === null) return;
+    window.removeEventListener("pointermove", resizeState.move);
+    window.removeEventListener("pointerup", resizeState.end);
+    window.removeEventListener("pointercancel", resizeState.end);
+    document.documentElement.classList.remove("is-resizing-sidebar");
+    document.body.classList.remove("is-resizing-sidebar");
+    resizeState = null;
+    scheduleSave();
+  };
+
+  handle.addEventListener("pointerdown", (event) => {
+    if (window.matchMedia("(max-width: 820px)").matches || !state.sidebarOpen) return;
+    event.preventDefault();
+    const startX = event.clientX;
+    const startWidth = state.sidebarWidth;
+    const move = (moveEvent) => {
+      state.sidebarWidth = clampSidebarWidth(startWidth + (startX - moveEvent.clientX));
+      applySidebarWidth();
+    };
+    const end = () => finishResize();
+    resizeState = { move, end };
+    document.documentElement.classList.add("is-resizing-sidebar");
+    document.body.classList.add("is-resizing-sidebar");
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", end);
+    window.addEventListener("pointercancel", end);
+    handle.setPointerCapture?.(event.pointerId);
+  });
+  handle.addEventListener("keydown", (event) => {
+    if (event.key === "ArrowLeft") {
+      event.preventDefault();
+      nudgeSidebarWidth(16);
+    } else if (event.key === "ArrowRight") {
+      event.preventDefault();
+      nudgeSidebarWidth(-16);
+    } else if (event.key === "Home") {
+      event.preventDefault();
+      state.sidebarWidth = SIDEBAR_MIN_WIDTH;
+      applySidebarWidth();
+      scheduleSave();
+    } else if (event.key === "End") {
+      event.preventDefault();
+      state.sidebarWidth = SIDEBAR_MAX_WIDTH;
+      applySidebarWidth();
+      scheduleSave();
+    } else if (event.key === "Enter") {
+      event.preventDefault();
+      state.sidebarWidth = DEFAULT_STATE.sidebarWidth;
+      applySidebarWidth();
+      scheduleSave();
+    }
+  });
+  handle.addEventListener("dblclick", () => {
+    state.sidebarWidth = DEFAULT_STATE.sidebarWidth;
+    applySidebarWidth();
+    scheduleSave();
+  });
+}
+
+function activeChartType() {
+  return CHART_TYPES.find((item) => item.id === state.chartType) ?? CHART_TYPES[0];
+}
+
+function fixtureCandleCount(timeframe = state.timeframe) {
+  if (timeframeInfo(timeframe).minutes < 1_440) return 360;
+  // Keep the default desktop sample readable at common viewport sizes.
+  return state.symbol === "AAPL" && timeframe === "1D" ? 160 : 180;
+}
+
+function themeToken(name, fallback) {
+  const value = getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+  return value || fallback;
+}
+
+function colorWithAlpha(value, alpha = "99") {
+  const match = value.match(/^#([0-9a-f]{6})$/i);
+  return match === null ? value : `#${match[1]}${alpha}`;
+}
+
+function chartCandleColors() {
+  const up = state.upColor === "#12845f" ? themeToken("--ok-color-positive", state.upColor) : state.upColor;
+  const down = state.downColor === "#cc514b" ? themeToken("--ok-color-negative", state.downColor) : state.downColor;
+  return { up, down };
+}
+
+function buildChartTheme() {
+  const base = chartThemeForMode(state.theme);
+  // The settings control is a 0–100 percentage and remains user-tunable.
+  const gridOpacity = Math.max(0, Math.min(1, state.gridOpacity / 100));
+  const colors = chartCandleColors();
+  return {
+    ...base,
+    background: themeToken("--ok-chart-background", base.background),
+    text: themeToken("--ok-chart-text", base.text),
+    grid: colorWithAlpha(themeToken("--ok-chart-grid", base.grid), Math.round(gridOpacity * 255).toString(16).padStart(2, "0")),
+    border: themeToken("--ok-chart-border", base.border),
+    upCandle: colors.up,
+    downCandle: colors.down,
+    crosshair: themeToken("--ok-chart-crosshair", base.crosshair),
+    volumeUp: colorWithAlpha(colors.up),
+    volumeDown: colorWithAlpha(colors.down),
+  };
+}
+
+function setTheme(theme) {
+  state.theme = theme;
+  installDesignTheme(document.documentElement, theme);
+  const themeButton = $("#theme-button");
+  if (themeButton instanceof HTMLElement) themeButton.innerHTML = icon(theme === "dark" ? "moon" : "sun");
+  if (runtime.chart !== null) {
+    runtime.chart.setOptions({ theme: buildChartTheme() });
+    applyChartType();
+  }
+  scheduleSave();
+}
+
+function makeSeries(chart) {
+  const colors = chartCandleColors();
+  // Keep the volume pane compact so the primary price pane owns
+  // most of the viewport. This is an example-level layout preference; the
+  // Core library retains its reusable default for other consumers.
+  chart.addPane({ id: "volume", height: 65, minHeight: 55 });
+  return {
+    price: chart.addCandlestickSeries({ id: SERIES.price, title: "Candles", style: { upColor: colors.up, downColor: colors.down } }),
+    ohlc: chart.addOhlcSeries({ id: SERIES.ohlc, title: "Bars", style: { upColor: colors.up, downColor: colors.down, visible: false } }),
+    hollow: chart.addHollowCandlestickSeries({ id: SERIES.hollow, title: "Hollow candles", style: { upColor: colors.up, downColor: colors.down, hollowUpColor: colors.up, visible: false } }),
+    heikin: chart.addHeikinAshiSeries({ id: SERIES.heikin, title: "Heikin Ashi", style: { upColor: colors.up, downColor: colors.down, visible: false } }),
+    line: chart.addLineSeries({ id: SERIES.line, title: "Close", style: { color: "#4c9ffe", lineWidth: 2, visible: false } }),
+    area: chart.addAreaSeries({ id: SERIES.area, title: "Close area", style: { color: "#7cb8ff", fillColor: "#4c9ffe", fillOpacity: 0.16, visible: false } }),
+    baseline: chart.addBaselineSeries({ id: SERIES.baseline, title: "Baseline", style: { aboveColor: colors.up, belowColor: colors.down, visible: false } }),
+    comparison: chart.addLineSeries({ id: "workbench-comparison", title: "Comparison", style: { color: "#d2a84e", lineWidth: 2, visible: false } }),
+    volume: chart.addVolumeSeries({ id: SERIES.volume, title: "Volume", style: { axisLabelFormat: "compact", visible: state.volumeVisible } }),
+  };
+}
+
+function updateComparisonDisplay() {
+  const chip = $("#chart-comparison");
+  const symbol = $("#chart-comparison-symbol");
+  if (state.comparisonSymbol === null) {
+    chip.hidden = true;
+    symbol.textContent = "";
+    return;
+  }
+  chip.hidden = false;
+  symbol.textContent = state.comparisonSymbol;
+}
+
+function syncComparisonData() {
+  if (runtime.series.comparison === undefined) return;
+  if (state.comparisonSymbol === null) {
+    runtime.comparisonCandles = [];
+    runtime.comparisonReference = null;
+    runtime.series.comparison.setData([]);
+    runtime.series.comparison.setScaleReferencePrice();
+    runtime.series.comparison.setStyle({ visible: false });
+    updateComparisonDisplay();
+    return;
+  }
+  runtime.comparisonCandles = buildCandles(state.comparisonSymbol, state.timeframe, fixtureCandleCount());
+  runtime.comparisonReference = runtime.comparisonCandles[0]?.close ?? null;
+  runtime.series.comparison.setScaleReferencePrice(runtime.comparisonReference ?? undefined);
+  runtime.series.comparison.setData(comparisonLinePoints(runtime.comparisonCandles));
+  runtime.series.comparison.setStyle({ color: "#f6c453", lineWidth: 2, visible: true });
+  updateComparisonDisplay();
+}
+
+function comparisonLinePoints(candles) {
+  return linePoints(candles);
+}
+
+function applySeriesData(resetView = true) {
+  const { series } = runtime;
+  const candles = runtime.candles;
+  if (series.price === undefined) return;
+  series.price.setData(candles);
+  series.ohlc.setData(candles);
+  series.hollow.setData(candles);
+  series.heikin.setData(candles);
+  const points = linePoints(candles);
+  series.line.setData(points);
+  series.area.setData(points);
+  series.baseline.setData(points);
+  series.volume.setData(volumePoints(candles));
+  syncComparisonData();
+  series.baseline.setStyle({ baseline: candles[0]?.close ?? 0 });
+  if (resetView) {
+    runtime.chart.fitContent();
+    runtime.chart.resetPriceScale();
+  }
+  applyScaleToChart();
+  applyChartType();
+  updateSummary();
+}
+
+function priceScaleLabel(mode) {
+  return mode === "percentage" ? "Percent" : mode === "indexed" ? "Indexed 100" : mode === "logarithmic" ? "Log" : "Regular";
+}
+
+function applyScaleToChart() {
+  if (runtime.chart === null) return;
+  const referencePrice = runtime.candles[0]?.close;
+  runtime.chart.setPriceScaleOptions({
+    mode: state.scaleMode,
+    autoScale: true,
+    invert: state.scaleInvert,
+    scalePriceChartOnly: state.scalePriceChartOnly,
+    ...(state.scaleMode === "percentage" || state.scaleMode === "indexed") && Number.isFinite(referencePrice) ? { referencePrice } : {},
+  });
+  if (state.comparisonSymbol !== null && runtime.comparisonCandles.length > 0) runtime.series.comparison?.setScaleReferencePrice(runtime.comparisonReference ?? undefined);
+  updatePriceScaleMenu();
+}
+
+function applyChartType() {
+  if (runtime.chart === null) return;
+  const visible = {
+    price: state.chartType === "candles",
+    ohlc: state.chartType === "ohlc",
+    hollow: state.chartType === "hollow",
+    heikin: state.chartType === "heikin",
+    line: state.chartType === "line",
+    area: state.chartType === "area",
+    baseline: state.chartType === "baseline",
+  };
+  const colors = chartCandleColors();
+  Object.entries(visible).forEach(([key, isVisible]) => runtime.chart.setSeriesStyle(SERIES[key], {
+    visible: isVisible,
+    ...(key === "price" || key === "ohlc" || key === "hollow" || key === "heikin" ? { upColor: colors.up, downColor: colors.down, hollowUpColor: colors.up } : {}),
+  }));
+  runtime.chart.setSeriesStyle(SERIES.volume, { visible: state.volumeVisible });
+  runtime.chart.setSeriesStyle("workbench-comparison", { visible: state.comparisonSymbol !== null, color: "#d2a84e", lineWidth: 2 });
+  const descriptor = activeChartType();
+  const chartTypeIcon = $("#toolbar-chart-type-icon");
+  if (chartTypeIcon instanceof HTMLElement) chartTypeIcon.innerHTML = icon(descriptor.icon);
+  setStatus(`${descriptor.label} chart active`);
+  scheduleSave();
+}
+
+function updateSummary() {
+  const current = latestCandle(runtime.candles);
+  const previous = previousCandle(runtime.candles);
+  const info = currentSymbol();
+  if (current === null) return;
+  const delta = current.close - (previous?.close ?? current.open);
+  const percent = (delta / (previous?.close ?? current.open)) * 100;
+  $("#toolbar-symbol").textContent = info.symbol;
+  $("#toolbar-exchange").textContent = info.exchange;
+  $("#toolbar-timeframe").textContent = state.timeframe;
+  $("#chart-symbol").textContent = info.symbol;
+  $("#chart-exchange").textContent = `${info.name} · ${state.timeframe} · ${info.exchange}`;
+  const instrumentMark = $("#chart-instrument-mark");
+  if (instrumentMark instanceof HTMLElement) instrumentMark.innerHTML = icon(iconForInstrument(info.category), "chart-instrument-icon");
+  const sessionBadge = $("#chart-session-badge");
+  if (sessionBadge instanceof HTMLElement) sessionBadge.textContent = info.category === "Stock" ? "EXTENDED" : "LOCAL SESSION";
+  $("#chart-feed-badge").textContent = "LOCAL DATA";
+  $("#chart-last").textContent = formatPrice(current.close, state.symbol);
+  $("#chart-sell-price").textContent = formatPrice(current.close, state.symbol);
+  $("#chart-buy-price").textContent = formatPrice(current.close, state.symbol);
+  $("#chart-ohlc").textContent = candleOhlcReadout(current);
+  updateVolumeOverlay(current);
+  const change = $("#chart-change");
+  change.textContent = `${delta >= 0 ? "+" : ""}${formatPrice(delta, state.symbol)} (${delta >= 0 ? "+" : ""}${percent.toFixed(2)}%)`;
+  change.className = `chart-change ${delta >= 0 ? "positive" : "negative"}`;
+  $("#status-bars").textContent = `${runtime.candles.length} bars · ${state.timeframe}`;
+  $("#timezone-select").value = state.timezone;
+}
+
+function syncReplayButton() {
+  const button = $("#replay-button");
+  if (!(button instanceof HTMLElement)) return;
+  button.classList.toggle("active", runtime.replayPaused);
+  button.setAttribute("aria-pressed", String(runtime.replayPaused));
+  button.title = runtime.replayPaused ? "Resume deterministic replay" : "Pause deterministic replay";
+}
+
+function setReplayPaused(paused) {
+  runtime.replayPaused = paused;
+  syncReplayButton();
+  setStatus(paused ? "Deterministic replay paused" : "Deterministic replay running");
+  toast(paused ? "Replay paused" : "Replay resumed");
+}
+
+function resetReplay() {
+  runtime.replayPaused = false;
+  runtime.candles = buildCandles(state.symbol, state.timeframe, fixtureCandleCount());
+  applySeriesData();
+  syncReplayButton();
+  toast("Replay reset to the deterministic fixture");
+}
+
+function candleOhlcReadout(candle) {
+  return `O ${formatPrice(candle.open, state.symbol)}  H ${formatPrice(candle.high, state.symbol)}  L ${formatPrice(candle.low, state.symbol)}  C ${formatPrice(candle.close, state.symbol)}`;
+}
+
+function formatCompactVolume(value) {
+  const numeric = Math.max(0, Number(value) || 0);
+  if (numeric >= 1_000_000_000) return `${(numeric / 1_000_000_000).toFixed(2)}B`;
+  if (numeric >= 1_000_000) return `${(numeric / 1_000_000).toFixed(2)}M`;
+  if (numeric >= 1_000) return `${(numeric / 1_000).toFixed(1)}K`;
+  return Math.round(numeric).toLocaleString("en-US");
+}
+
+function updateVolumeOverlay(candle) {
+  const overlay = $("#chart-volume");
+  const value = $("#chart-volume-value");
+  if (!(overlay instanceof HTMLElement) || !(value instanceof HTMLElement) || candle === undefined) return;
+  value.textContent = formatCompactVolume(candle.volume);
+  overlay.classList.toggle("positive", candle.close >= candle.open);
+  overlay.classList.toggle("negative", candle.close < candle.open);
+  overlay.hidden = !state.volumeVisible;
+}
+
+function updateCrosshair(event) {
+  runtime.crosshair = event;
+  const readout = $("#crosshair-readout");
+  if (event.time === null) {
+    readout.textContent = "";
+    readout.hidden = true;
+    return;
+  }
+  readout.hidden = false;
+  const candle = runtime.candles.find((item) => item.time === event.time) ?? runtime.candles.reduce((closest, item) => Math.abs(item.time - event.time) < Math.abs(closest.time - event.time) ? item : closest, runtime.candles[0]);
+  if (candle === undefined) return;
+  $("#chart-ohlc").textContent = candleOhlcReadout(candle);
+  updateVolumeOverlay(candle);
+  readout.textContent = `${formatTime(candle.time, state.timeframe)}  O ${formatPrice(candle.open, state.symbol)}  H ${formatPrice(candle.high, state.symbol)}  L ${formatPrice(candle.low, state.symbol)}  C ${formatPrice(candle.close, state.symbol)}  V ${Math.round(candle.volume ?? 0).toLocaleString()}`;
+  if (state.bottomPanelOpen) renderBottomPanel();
+}
+
+function initializeChart(savedChart) {
+  const chart = createChart(chartHost, {
+    theme: buildChartTheme(),
+    autoSize: true,
+    timeZone: state.timezone,
+    pricePrecision: state.precision,
+    priceScale: { axisPosition: "right", axisTickCount: 24 },
+    interaction: { wheelZoom: true, pointerPan: true, crosshair: true, keyboardShortcuts: true },
+  });
+  runtime.chart = chart;
+  globalThis.__openklineDemo = {
+    get chart() { return runtime.chart; },
+    get candles() { return runtime.candles.map((candle) => ({ ...candle })); },
+    get state() { return clone(state); },
+  };
+  // Keep the demo's real engine instance inspectable for browser integration
+  // checks and for consumers experimenting with the public viewport APIs.
+  globalThis.__openklineChartWorkbenchChart = chart;
+  runtime.series = makeSeries(chart);
+  runtime.candles = buildCandles(state.symbol, state.timeframe, fixtureCandleCount());
+  applySeriesData(false);
+  chart.fitContent();
+  applyScaleToChart();
+  $("#scale-button").textContent = priceScaleLabel(state.scaleMode);
+
+  const subscriptions = [
+    chart.subscribe("crosshairMove", updateCrosshair),
+    chart.subscribe("viewportChange", () => {
+      $("#auto-scale-button").classList.toggle("active", chart.getPriceScaleState().autoScale);
+      if (state.bottomPanelOpen) renderBottomPanel();
+    }),
+    chart.subscribe("drawingSelection", (event) => {
+      if (runtime.eraseMode && event.id !== null) {
+        const drawing = chart.getDrawings().find((item) => item.id === event.id);
+        if (drawing?.style.locked === true) toast("Locked drawing cannot be erased", "error");
+        else if (drawing !== undefined) {
+          chart.removeDrawing(drawing.id);
+          toast("Drawing erased");
+        }
+      }
+      renderSidebar();
+      renderDrawingToolbar();
+      scheduleSave();
+    }),
+    chart.subscribe("drawingToolCatalogChange", () => renderDrawingGroups()),
+    chart.subscribe("toolActivation", (event) => {
+      runtime.activeTool = event.active ? event.type : null;
+      if (event.active) runtime.lastDrawingTool = event.type;
+      $$("[data-tool],[data-favorite-start-tool]").forEach((button) => button.classList.toggle("active", (button.dataset.tool ?? button.dataset.favoriteStartTool) === event.type));
+      if (event.active) toast(`${event.type.replaceAll("-", " ")} selected · click the chart to place anchors`);
+      renderDevDiagnostics();
+    }),
+    chart.subscribe("indicatorChange", () => { syncIndicatorState(); renderSidebar(); scheduleSave(); }),
+    chart.subscribe("dataUpdated", updateSummary),
+    chart.subscribe("themeChange", () => updateSummary()),
+    chart.subscribe("priceScaleChange", () => { updatePriceScaleMenu(); $("#scale-button").textContent = priceScaleLabel(state.scaleMode); }),
+    chart.subscribe("alertTriggered", (event) => toast(`${event.alertName} triggered at ${formatPrice(Number(event.observedValue ?? 0), state.symbol)}`, "alert")),
+  ];
+  runtime.unsubscribe = subscriptions;
+
+  if (savedChart !== null) {
+    try {
+      chart.restoreWorkspace(savedChart);
+      syncIndicatorState();
+      syncComparisonData();
+      toast("Saved chart state restored");
+    } catch {
+      toast("Saved chart state was outdated; deterministic data was loaded instead", "error");
+      applySeriesData();
+    }
+  }
+  syncComparisonData();
+  applyChartType();
+  updateSummary();
+  syncDrawingWorkspaceControls();
+  renderDrawingGroups();
+  renderDrawingToolbar();
+  renderSidebar();
+  renderDevDiagnostics();
+  loadDevDiagnostics();
+  startStreaming();
+}
+
+function syncIndicatorState() {
+  if (runtime.chart === null) return;
+  const document = runtime.chart.serializeWorkspace();
+  state.indicators = document.indicators.map((item) => ({ instanceId: item.id, indicatorId: item.indicatorId, parameters: item.parameters }));
+  scheduleSave();
+}
+
+function startStreaming() {
+  window.clearInterval(runtime.streamTimer);
+  runtime.streamTimer = window.setInterval(() => {
+    if (runtime.chart === null || runtime.candles.length === 0 || runtime.replayPaused) return;
+    const next = nextStreamingCandle(runtime.candles, state.symbol, state.timeframe);
+    if (next === null) return;
+    runtime.candles = [...runtime.candles.slice(-359), next];
+    runtime.series.price.update(next);
+    runtime.series.ohlc.update(next);
+    runtime.series.hollow.update(next);
+    runtime.series.heikin.update(next);
+    runtime.series.line.update({ time: next.time, value: next.close });
+    runtime.series.area.update({ time: next.time, value: next.close });
+    runtime.series.baseline.update({ time: next.time, value: next.close });
+    const colors = chartCandleColors();
+    runtime.series.volume.update({ time: next.time, value: next.volume ?? 0, color: next.close >= next.open ? colorWithAlpha(colors.up) : colorWithAlpha(colors.down) });
+    if (state.comparisonSymbol !== null && runtime.comparisonCandles.length > 0) {
+      const comparisonNext = nextStreamingCandle(runtime.comparisonCandles, state.comparisonSymbol, state.timeframe);
+      if (comparisonNext !== null) {
+        runtime.comparisonCandles = [...runtime.comparisonCandles.slice(-359), comparisonNext];
+        runtime.series.comparison.update({ time: comparisonNext.time, value: comparisonNext.close });
+      }
+    }
+    updateSummary();
+    setStatus("Simulated quote update received");
+  }, 8_000);
+  syncReplayButton();
+}
+
+function selectSymbol(symbol) {
+  if (!SYMBOLS.some((item) => item.symbol === symbol)) return;
+  state.symbol = symbol;
+  runtime.candles = buildCandles(symbol, state.timeframe, fixtureCandleCount());
+  applySeriesData();
+  if (!state.watchlist.includes(symbol)) state.watchlist = [symbol, ...state.watchlist].slice(0, 12);
+  renderSidebar();
+  toast(`${symbol} · deterministic ${state.timeframe} data loaded`);
+  scheduleSave();
+}
+
+function setComparisonSymbol(symbol) {
+  if (symbol === state.symbol) return toast("Choose a different symbol for comparison", "error");
+  if (!SYMBOLS.some((item) => item.symbol === symbol)) return;
+  state.comparisonSymbol = symbol;
+  syncComparisonData();
+  closeFloatingMenu();
+  toast(`${symbol} comparison loaded`);
+  scheduleSave();
+}
+
+function clearComparison() {
+  state.comparisonSymbol = null;
+  syncComparisonData();
+  toast("Comparison removed");
+  scheduleSave();
+}
+
+function selectTimeframe(timeframe) {
+  state.timeframe = timeframe;
+  runtime.candles = buildCandles(state.symbol, timeframe, fixtureCandleCount(timeframe));
+  applySeriesData();
+  closeFloatingMenu();
+  toast(`${state.symbol} switched to ${timeframe}`);
+  scheduleSave();
+}
+
+function setRange(fraction) {
+  if (runtime.chart === null || runtime.candles.length === 0) return;
+  const first = Math.max(0, Math.floor(runtime.candles.length * (1 - fraction)));
+  const from = runtime.candles[first]?.time ?? runtime.candles[0].time;
+  const to = runtime.candles.at(-1).time;
+  runtime.chart.setVisibleTimeRange({ from, to });
+  $$("[data-range]").forEach((button) => button.classList.toggle("active", Number(button.dataset.range) === fraction));
+}
+
+function setScale(mode) {
+  if (runtime.chart === null) return;
+  if (mode === "auto") {
+    runtime.chart.resetPriceScale();
+    state.scaleMode = "linear";
+    applyScaleToChart();
+  } else {
+    state.scaleMode = mode;
+    applyScaleToChart();
+  }
+  $("#scale-button").textContent = priceScaleLabel(state.scaleMode);
+  updatePriceScaleMenu();
+  scheduleSave();
+}
+
+function updatePriceScaleMenu() {
+  const options = runtime.chart?.getPriceScaleOptions();
+  const auto = options?.autoScale !== false;
+  $("[data-scale-check=auto]")?.classList.toggle("is-active", auto);
+  $("[data-scale-check=invert]")?.classList.toggle("is-active", state.scaleInvert);
+  $("[data-scale-check=price-only]")?.classList.toggle("is-active", state.scalePriceChartOnly);
+  $$('[data-scale-mode]').forEach((button) => button.querySelector(".context-check")?.classList.toggle("is-active", button.dataset.scaleMode === state.scaleMode));
+}
+
+function addIndicator(definition, parameters = definition.parameters) {
+  if (runtime.chart === null) return;
+  const instanceId = `workbench-${definition.id.toLowerCase().replaceAll(" ", "-")}-${Date.now().toString(36)}`;
+  try {
+    const api = runtime.chart.addIndicator(definition.id, { id: instanceId, pane: definition.pane, parameters: { ...parameters } });
+    runtime.indicatorApis.set(instanceId, api);
+    syncIndicatorState();
+    renderIndicatorDialog();
+    toast(`${definition.name} added`);
+  } catch (error) {
+    toast(`${definition.name} is unavailable: ${error instanceof Error ? error.message : String(error)}`, "error");
+  }
+}
+
+function removeIndicator(instanceId) {
+  if (runtime.chart === null) return;
+  try {
+    runtime.chart.removeIndicator(instanceId);
+    runtime.indicatorApis.delete(instanceId);
+    syncIndicatorState();
+    renderIndicatorDialog();
+    toast("Indicator removed");
+  } catch (error) {
+    toast(`Indicator could not be removed: ${error instanceof Error ? error.message : String(error)}`, "error");
+  }
+}
+
+function startDrawing(type) {
+  if (runtime.chart === null) return;
+  try {
+    const tool = runtime.chart.getDrawingTool(type);
+    const options = tool.anchorCreation === "text"
+      ? { text: "Note" }
+      : {};
+    runtime.chart.startDrawing(type, options);
+    runtime.activeTool = type;
+    runtime.lastDrawingTool = type;
+    closeFloatingMenu();
+    closeDrawingMenu();
+    renderDevDiagnostics();
+  } catch (error) {
+    toast(`Drawing tool unavailable: ${error instanceof Error ? error.message : String(error)}`, "error");
+  }
+}
+
+function selectedDrawing() {
+  const id = runtime.chart?.getSelectedDrawingId() ?? null;
+  return id === null ? null : runtime.chart.getDrawings().find((drawing) => drawing.id === id) ?? null;
+}
+
+function hideAllDrawings() {
+  if (runtime.chart === null) return;
+  runtime.chart.getDrawings().forEach((drawing) => runtime.chart.setDrawingVisibility(drawing.id, false));
+  renderSidebar();
+  toast("All drawings hidden");
+}
+
+function lockAllDrawings() {
+  if (runtime.chart === null) return;
+  runtime.chart.getDrawings().forEach((drawing) => runtime.chart.setDrawingLocked(drawing.id, true));
+  renderSidebar();
+  toast("All drawings locked");
+}
+
+function deleteSelectedDrawing() {
+  const drawing = selectedDrawing();
+  if (drawing === null || runtime.chart === null) return toast("Select a drawing first", "error");
+  runtime.chart.removeDrawing(drawing.id);
+  renderSidebar();
+  toast("Drawing removed");
+}
+
+function renderIconGallery() {
+  if (!new URLSearchParams(window.location.search).has("icon-gallery")) return;
+  $("#icon-gallery")?.remove();
+  if (runtime.drawingUiCatalog.length === 0) return;
+  const chromeNames = ["brand", "menu", "search", "settings", "undo", "redo", "save", "camera", "bell", "fullscreen", "watchlist", "objectTree", "eye", "lock", "trash", "color", "lineStyle", "font"];
+  const toolCards = runtime.drawingUiCatalog.map((tool) => {
+    const iconId = iconForTool(tool.type, tool.category ?? "trend");
+    const label = tool.name ?? tool.type.replaceAll("-", " ");
+    return `<article class="icon-gallery-card" data-gallery-tool="${escapeHtml(tool.type)}"><span class="icon-gallery-swatch">${icon(iconId, "", label)}</span><span class="icon-gallery-name">${escapeHtml(label)}</span><code>${escapeHtml(iconId)}</code></article>`;
+  }).join("");
+  const chromeCards = chromeNames.filter((name) => ICON_NAMES.includes(name)).map((name) => `<article class="icon-gallery-card" data-gallery-chrome="${escapeHtml(name)}"><span class="icon-gallery-swatch">${icon(name, "", name)}</span><span class="icon-gallery-name">${escapeHtml(name)}</span><code>chrome</code></article>`).join("");
+  const gallery = document.createElement("section");
+  gallery.id = "icon-gallery";
+  gallery.className = "icon-gallery";
+  gallery.setAttribute("role", "dialog");
+  gallery.setAttribute("aria-label", "OpenKline vector icon gallery");
+  gallery.innerHTML = `<div class="icon-gallery-header"><div><span class="eyebrow">DEVELOPMENT PREVIEW</span><h1>Vector icon gallery</h1><p>${runtime.drawingUiCatalog.length} canonical drawing tools · original SVG registry · Core metadata driven</p></div><button class="icon-button" data-close-icon-gallery type="button" title="Close icon gallery" aria-label="Close icon gallery">${icon("close")}</button></div><div class="icon-gallery-section"><div class="icon-gallery-section-heading"><h2>Canonical drawing catalog</h2><span>${runtime.drawingUiCatalog.length} tools</span></div><div class="icon-gallery-grid">${toolCards}</div></div><div class="icon-gallery-section"><div class="icon-gallery-section-heading"><h2>Workspace controls</h2><span>${chromeNames.length} icons</span></div><div class="icon-gallery-grid">${chromeCards}</div></div>`;
+  document.body.append(gallery);
+  gallery.querySelector("[data-close-icon-gallery]")?.addEventListener("click", () => gallery.remove());
+}
+
+function renderDrawingGroups() {
+  const target = $("#drawing-groups");
+  if (!(target instanceof HTMLElement)) return;
+  closeDrawingMenu();
+  const query = $("#drawing-tool-search")?.value?.trim().toLowerCase() ?? "";
+  if (runtime.chart === null || typeof runtime.chart.getDrawingTools !== "function") {
+    runtime.drawingCatalog = [];
+    runtime.drawingUiCatalog = [];
+    target.innerHTML = `<div class="rail-error" role="alert">Compatibility error: Core drawing catalog API is unavailable. Reload after rebuilding OpenKline.</div>`;
+    renderDevDiagnostics();
+    return;
+  }
+  let catalog;
+  try {
+    catalog = runtime.chart.getDrawingTools();
+  } catch (error) {
+    runtime.drawingCatalog = [];
+    runtime.drawingUiCatalog = [];
+    target.innerHTML = `<div class="rail-error" role="alert">Compatibility error: ${escapeHtml(error instanceof Error ? error.message : String(error))}</div>`;
+    renderDevDiagnostics();
+    return;
+  }
+  if (!Array.isArray(catalog)) {
+    runtime.drawingCatalog = [];
+    runtime.drawingUiCatalog = [];
+    target.innerHTML = `<div class="rail-error" role="alert">Compatibility error: Core returned an invalid drawing catalog.</div>`;
+    renderDevDiagnostics();
+    return;
+  }
+  runtime.drawingCatalog = catalog;
+  const canonicalTools = new Map();
+  for (const tool of catalog) {
+    const canonicalType = tool.canonicalType ?? tool.type;
+    const previous = canonicalTools.get(canonicalType);
+    if (previous === undefined || (previous.aliasOf !== undefined && tool.aliasOf === undefined)) canonicalTools.set(canonicalType, tool);
+  }
+  runtime.drawingUiCatalog = [...canonicalTools.values()];
+  const favoriteTools = runtime.drawingUiCatalog.filter((tool) => state.favoriteTools.includes(tool.type));
+  const favoriteMarkup = `<div class="rail-favorites" aria-label="Favorite drawing tools" ${favoriteTools.length === 0 ? "hidden" : ""}></div><div class="rail-divider rail-favorites-divider" aria-hidden="true" ${favoriteTools.length === 0 ? "hidden" : ""}></div>`;
+  const labels = { cursor: ["Cursor", CATEGORY_ICON_IDS.cursor], trend: ["Trend", CATEGORY_ICON_IDS.trend], channel: ["Channels", CATEGORY_ICON_IDS.channel], pitchfork: ["Pitchforks", CATEGORY_ICON_IDS.pitchfork], fibonacci: ["Fibonacci", CATEGORY_ICON_IDS.fibonacci], gann: ["Gann", CATEGORY_ICON_IDS.gann], pattern: ["Patterns", CATEGORY_ICON_IDS.pattern], cyclic: ["Cyclic", CATEGORY_ICON_IDS.cyclic], forecast: ["Forecast", CATEGORY_ICON_IDS.forecast], volume: ["Volume", CATEGORY_ICON_IDS.volume], measurement: ["Measure", CATEGORY_ICON_IDS.measurement], shape: ["Shapes", CATEGORY_ICON_IDS.shape], annotation: ["Annotations", CATEGORY_ICON_IDS.annotation] };
+  const groups = new Map();
+  for (const tool of runtime.drawingUiCatalog) {
+    const searchable = `${tool.type} ${tool.name ?? ""} ${tool.category ?? ""}`.toLowerCase();
+    if (query && !searchable.includes(query)) continue;
+    const category = tool.category ?? "trend";
+    if (!groups.has(category)) groups.set(category, []);
+    groups.get(category).push(tool);
+  }
+  const ordered = ["cursor", "trend", "channel", "pitchfork", "fibonacci", "gann", "pattern", "cyclic", "forecast", "volume", "measurement", "shape", "annotation"];
+  const categories = [...ordered, ...[...groups.keys()].filter((id) => !ordered.includes(id)).sort()];
+  target.innerHTML = `${favoriteMarkup}${categories.filter((id) => groups.has(id)).map((id) => {
+    const [label, iconId] = labels[id] ?? [id, "tool"];
+    return `<div class="rail-group"><button class="rail-button" data-group="${escapeHtml(id)}" title="${escapeHtml(label)}" aria-label="${escapeHtml(label)}" aria-haspopup="menu" aria-expanded="false" type="button"><span>${icon(iconId)}</span></button></div>`;
+  }).join("")}`;
+  renderFavoriteRail();
+  renderDevDiagnostics();
+  renderIconGallery();
+}
+
+function closeDrawingMenu() {
+  runtime.drawingMenu?.remove();
+  runtime.drawingMenu = null;
+  runtime.drawingMenuCategory = null;
+  $("#drawing-groups")?.querySelectorAll("[data-group]").forEach((button) => button.setAttribute("aria-expanded", "false"));
+}
+
+function renderFavoriteRail() {
+  const rail = $("#drawing-groups");
+  const favorites = rail?.querySelector(".rail-favorites");
+  if (!(favorites instanceof HTMLElement)) return;
+  const query = $("#drawing-tool-search")?.value?.trim().toLowerCase() ?? "";
+  const tools = runtime.drawingUiCatalog.filter((tool) => {
+    if (!state.favoriteTools.includes(tool.type)) return false;
+    if (query === "") return true;
+    return `${tool.type} ${tool.name ?? ""} ${tool.category ?? ""}`.toLowerCase().includes(query);
+  });
+  favorites.hidden = tools.length === 0;
+  const divider = rail.querySelector(".rail-favorites-divider");
+  if (divider instanceof HTMLElement) divider.hidden = tools.length === 0;
+  favorites.innerHTML = tools.map((tool) => {
+    const label = tool.name ?? tool.type.replaceAll("-", " ");
+    return `<button class="rail-button rail-favorite" data-favorite-start-tool="${escapeHtml(tool.type)}" data-start-tool="${escapeHtml(tool.type)}" title="${escapeHtml(label)}" aria-label="${escapeHtml(label)}" type="button"><span>${icon(iconForTool(tool.type, tool.category ?? "trend"))}</span></button>`;
+  }).join("");
+}
+
+function openDrawingMenu(category, anchor) {
+  const root = $("#drawing-menu-root");
+  if (!(root instanceof HTMLElement) || !(anchor instanceof HTMLElement)) return;
+  if (runtime.drawingMenuCategory === category) {
+    closeDrawingMenu();
+    return;
+  }
+  closeDrawingMenu();
+  const tools = runtime.drawingUiCatalog.filter((tool) => (tool.category ?? "trend") === category);
+  if (tools.length === 0) return;
+  const labels = { cursor: "Cursor", trend: "Trend", channel: "Channels", pitchfork: "Pitchforks", fibonacci: "Fibonacci", gann: "Gann", pattern: "Patterns", cyclic: "Cyclic", forecast: "Forecast", volume: "Volume", measurement: "Measure", shape: "Shapes", annotation: "Annotations" };
+  const menu = document.createElement("div");
+  menu.className = "tool-popover drawing-menu";
+  menu.dataset.drawingMenu = category;
+  menu.setAttribute("role", "menu");
+  menu.setAttribute("aria-label", `${labels[category] ?? category} drawing tools`);
+  menu.innerHTML = tools.map((tool) => {
+    const favorite = state.favoriteTools.includes(tool.type);
+    const selected = runtime.chart?.getActiveDrawingTool?.() === tool.type;
+    return `<div class="drawing-menu-row" role="none"><button class="drawing-menu-tool ${selected ? "selected" : ""}" type="button" role="menuitem" data-start-tool="${escapeHtml(tool.type)}" aria-current="${selected ? "true" : "false"}"><span class="tool-glyph">${icon(iconForTool(tool.type, tool.category ?? category))}</span><span class="tool-name">${escapeHtml(tool.name ?? tool.type.replaceAll("-", " "))}</span><span class="tool-note">${tool.aliasOf ? `alias · ${escapeHtml(tool.aliasOf)}` : escapeHtml(tool.keyboardShortcut ?? "")}</span></button><button class="tool-favorite ${favorite ? "active" : ""}" type="button" data-favorite-tool="${escapeHtml(tool.type)}" aria-label="${favorite ? "Remove" : "Add"} ${escapeHtml(tool.name ?? tool.type)} favorite" aria-pressed="${String(favorite)}" title="${favorite ? "Remove from" : "Add to"} favorites">${icon("star")}</button></div>`;
+  }).join("");
+  root.append(menu);
+  const rect = anchor.getBoundingClientRect();
+  const menuWidth = menu.offsetWidth;
+  const menuHeight = menu.offsetHeight;
+  const gap = 7;
+  const left = rect.right + gap + menuWidth <= window.innerWidth - 8 ? rect.right + gap : Math.max(8, rect.left - menuWidth - gap);
+  const top = Math.min(Math.max(8, rect.top), Math.max(8, window.innerHeight - menuHeight - 8));
+  menu.style.left = `${left}px`;
+  menu.style.top = `${top}px`;
+  runtime.drawingMenu = menu;
+  runtime.drawingMenuCategory = category;
+  anchor.setAttribute("aria-expanded", "true");
+  menu.querySelector("[data-start-tool]")?.focus();
+}
+
+function renderSidebar() {
+  const content = $("#sidebar-content");
+  $$(".sidebar-tab").forEach((button) => {
+    if (button.dataset.panel === undefined) return;
+    const active = button.dataset.panel === state.sidebarPanel;
+    button.classList.toggle("active", active);
+    button.setAttribute("aria-selected", String(active));
+  });
+  const renderers = { watchlist: renderWatchlist, details: renderDetails, alerts: renderAlerts, objects: renderObjects, data: renderDataWindow };
+  content.innerHTML = renderers[state.sidebarPanel]();
+  $$(".instrument-badge", content).forEach((badge) => {
+    if (badge.querySelector(".instrument-icon")) return;
+    const symbolClass = [...badge.classList].find((className) => className.startsWith("badge-"));
+    const symbol = symbolClass?.slice("badge-".length).toUpperCase();
+    if (symbol === undefined) return;
+    badge.innerHTML = icon(iconForInstrument(findSymbol(symbol).category), "instrument-icon");
+  });
+  bindSidebarEvents();
+}
+
+function renderWatchlist() {
+  const searchOpen = runtime.watchlistSearchOpen || runtime.query.length > 0;
+  const rows = state.watchlist.filter((symbol) => {
+    const info = findSymbol(symbol);
+    return `${symbol} ${info.name} ${info.exchange}`.toLowerCase().includes(runtime.query.toLowerCase());
+  });
+  const renderRow = (symbol) => {
+    const candles = symbol === state.symbol ? runtime.candles : buildCandles(symbol, state.timeframe, 60);
+    const last = latestCandle(candles);
+    const previous = previousCandle(candles);
+    const snapshot = WATCHLIST_QUOTES[symbol];
+    const lastValue = snapshot?.last ?? last?.close ?? 0;
+    const previousValue = snapshot?.previous ?? previous?.close ?? last?.open ?? 0;
+    const delta = snapshot?.change ?? lastValue - previousValue;
+    const percent = snapshot?.percent ?? (previousValue ? (delta / previousValue) * 100 : 0);
+    const info = findSymbol(symbol);
+    return `<div class="watchlist-row-wrap"><button class="watchlist-row ${symbol === state.symbol ? "selected" : ""}" data-select-symbol="${symbol}" type="button"><span class="watch-symbol"><span class="instrument-badge badge-${symbol.toLowerCase()}">${icon(iconForInstrument(info.category), "instrument-icon")}</span><span><strong>${symbol}</strong><small>${info.name}</small></span></span><span class="watch-number">${formatPrice(lastValue, symbol)}</span><span class="watch-change ${delta >= 0 ? "positive" : "negative"}">${delta >= 0 ? "+" : ""}${formatPrice(delta, symbol)}</span><span class="watch-percent ${delta >= 0 ? "positive" : "negative"}">${delta >= 0 ? "+" : ""}${percent.toFixed(2)}%</span></button><div class="row-actions"><button class="row-remove" data-move-symbol="${symbol}:up" title="Move up" type="button">${icon("chevronLeft")}</button><button class="row-remove" data-move-symbol="${symbol}:down" title="Move down" type="button">${icon("chevronRight")}</button><button class="row-remove" data-remove-symbol="${symbol}" title="Remove ${symbol}" type="button">${icon("close")}</button></div></div>`;
+  };
+  const grouped = new Map();
+  rows.forEach((symbol) => {
+    const categoryName = findSymbol(symbol).category;
+    const category = categoryName === "Index" ? "INDICES" : categoryName === "Stock" ? "STOCKS" : categoryName.toUpperCase();
+    if (!grouped.has(category)) grouped.set(category, []);
+    grouped.get(category).push(symbol);
+  });
+  const body = rows.length === 0
+    ? `<div class="empty-panel">No instruments match this search.</div>`
+    : [...grouped.entries()].map(([category, symbols]) => `<section class="watchlist-group"><div class="watchlist-group-title"><span>${icon("chevronDown")}</span>${escapeHtml(category)}</div>${symbols.map(renderRow).join("")}</section>`).join("");
+  const current = latestCandle(runtime.candles);
+  const previous = previousCandle(runtime.candles);
+  const currentInfo = currentSymbol();
+  const delta = (current?.close ?? 0) - (previous?.close ?? current?.open ?? 0);
+  const percent = previous?.close ? (delta / previous.close) * 100 : 0;
+  const averageVolume = runtime.candles.length === 0
+    ? 0
+    : runtime.candles.slice(-30).reduce((total, candle) => total + (candle.volume ?? 0), 0) / Math.min(30, runtime.candles.length);
+  const sectorLabel = `${currentInfo.category} · Sample instrument`;
+  const watchlistExpanded = state.sidebarWidth >= SIDEBAR_MAX_WIDTH;
+  const details = `<section class="watchlist-details"><div class="watchlist-details-head"><span class="instrument-badge badge-${state.symbol.toLowerCase()}">${icon(iconForInstrument(currentInfo.category), "instrument-icon")}</span><span><strong>${escapeHtml(state.symbol)}</strong><small>${escapeHtml(currentInfo.name)} · ${escapeHtml(currentInfo.exchange)}</small></span><span class="panel-actions"><button class="icon-button" data-details-data type="button" title="Open data window" aria-label="Open data window">${icon("grid")}</button><button class="icon-button" data-details-edit type="button" title="Edit symbol" aria-label="Edit symbol">${icon("edit")}</button><button class="icon-button" data-details-more type="button" title="Symbol actions" aria-label="Symbol actions">${icon("more")}</button></span></div><div class="watchlist-details-meta">${escapeHtml(currentInfo.name)} <span>${icon("external")}</span> · ${escapeHtml(currentInfo.exchange)}</div><div class="watchlist-details-sector">${escapeHtml(sectorLabel)}</div><div class="watchlist-details-price"><strong>${formatPrice(current?.close ?? 0, state.symbol)}</strong><span class="quote-currency">${escapeHtml(currentInfo.currency)}</span><span class="${delta >= 0 ? "positive" : "negative"}">${delta >= 0 ? "+" : ""}${formatPrice(delta, state.symbol)} · ${delta >= 0 ? "+" : ""}${percent.toFixed(2)}%</span></div><div class="watchlist-details-status"><span class="status-dot"></span><span>Fixture session</span></div><div class="watchlist-details-session"><div><strong>${formatPrice((current?.close ?? 0) - 2.70, state.symbol)}</strong> <span>${escapeHtml(currentInfo.currency)}</span> <span class="negative">−2.70 · −0.77%</span></div><span class="session-pill">Extended session · local fixture</span><small>Values are deterministic presentation data</small><div class="watchlist-volume-snapshot"><span>Volume<strong>${(Math.round((current?.volume ?? 0) / 10_000) / 100).toFixed(2)}M</strong></span><span>Avg. volume (30D)<strong>${(Math.round(averageVolume / 10_000) / 100).toFixed(2)}M</strong></span></div><div class="watchlist-volume-bars" aria-hidden="true"><span></span><span></span></div></div><div class="watchlist-key-facts"><div><span class="key-facts-icon">${icon("chartLine")}</span><strong>Key facts</strong></div><p>Offline deterministic fixture. Values are for UI and interaction testing, not a live exchange feed.</p></div></section>`;
+  return `<div class="panel-heading watchlist-panel-heading"><div><h2>Watchlist <span class="heading-chevron">${icon("chevronDown")}</span></h2><p>Favorites · simulated quotes</p></div><div class="panel-actions"><button class="icon-button" data-add-symbol type="button" title="Add instrument" aria-label="Add instrument">${icon("plus")}</button><button class="icon-button" data-watchlist-expand type="button" title="${watchlistExpanded ? "Restore watchlist width" : "Expand watchlist"}" aria-label="${watchlistExpanded ? "Restore watchlist width" : "Expand watchlist"}" aria-pressed="${String(watchlistExpanded)}">${icon("fullscreen")}</button><button class="icon-button" data-watchlist-more type="button" title="Watchlist options" aria-label="Watchlist options">${icon("more")}</button></div></div><div class="panel-toolbar watchlist-search-toolbar" ${searchOpen ? "" : "hidden"}><label class="panel-search"><span>${icon("search")}</span><input data-watchlist-search value="${escapeHtml(runtime.query)}" placeholder="Search instruments" aria-label="Search watchlist" /></label></div><div class="watchlist-head"><span>Symbol</span><span>Last</span><span>Chg</span><span>Chg%</span></div>${body}${details}`;
+}
+
+function renderDetails() {
+  const current = latestCandle(runtime.candles);
+  const previous = previousCandle(runtime.candles);
+  const info = currentSymbol();
+  const delta = (current?.close ?? 0) - (previous?.close ?? current?.open ?? 0);
+  const percent = previous?.close ? (delta / previous.close) * 100 : 0;
+  return `<div class="panel-heading"><div><h2>${info.symbol}</h2><p>${info.name} · ${info.exchange}</p></div><span class="demo-badge"><span class="status-dot"></span> DEMO</span></div><div class="detail-price"><strong>${formatPrice(current?.close ?? 0, state.symbol)}</strong><span class="${delta >= 0 ? "positive" : "negative"}">${delta >= 0 ? "+" : ""}${formatPrice(delta, state.symbol)} · ${delta >= 0 ? "+" : ""}${percent.toFixed(2)}%</span></div><dl class="detail-grid"><dt>Previous close</dt><dd>${formatPrice(previous?.close ?? 0, state.symbol)}</dd><dt>Open</dt><dd>${formatPrice(current?.open ?? 0, state.symbol)}</dd><dt>High</dt><dd>${formatPrice(current?.high ?? 0, state.symbol)}</dd><dt>Low</dt><dd>${formatPrice(current?.low ?? 0, state.symbol)}</dd><dt>Volume</dt><dd>${Math.round(current?.volume ?? 0).toLocaleString()}</dd><dt>Interval</dt><dd>${state.timeframe}</dd><dt>Currency</dt><dd>${info.currency}</dd><dt>Category</dt><dd>${info.category}</dd><dt>Timezone</dt><dd>${state.timezone}</dd></dl><div class="panel-note">Quotes are generated locally from a repeatable fixture. Replace the provider module to connect an authorized live feed.</div>`;
+}
+
+function renderAlerts() {
+  const alerts = runtime.chart?.getAlerts() ?? [];
+  const list = alerts.length === 0 ? `<div class="empty-panel">No alerts yet. Add a local price alert below.</div>` : `<ul class="panel-list">${alerts.map((alert) => { const status = runtime.chart.getAlertStatus(alert.id); return `<li><div><strong>${escapeHtml(alert.name)}</strong><small>${alert.condition.type} · ${formatPrice(alert.condition.value ?? 0, state.symbol)} · ${status.triggeredCount} triggers</small></div><div class="row-actions"><button class="tiny-button" data-toggle-alert="${alert.id}" title="Toggle alert" type="button">${icon(alert.enabled === false ? "chevronRight" : "pause")}</button><button class="tiny-button" data-remove-alert="${alert.id}" title="Remove alert" type="button">${icon("close")}</button></div></li>`; }).join("")}</ul>`;
+  return `<div class="panel-heading"><div><h2>Alerts</h2><p>Local, deterministic evaluation</p></div><span class="alert-dot">${icon("bell")}</span></div><form class="alert-form" data-alert-form><label class="field-label">Price crosses above<input name="threshold" type="number" step="any" value="${(latestCandle(runtime.candles)?.close ?? 0).toFixed(currentSymbol().precision)}" /></label><label class="field-label">Alert name<input name="name" value="${state.symbol} price alert" /></label><button class="primary-button" type="submit">Create alert</button></form>${list}<div class="panel-note">Alerts are evaluated by OpenKline against the local candle stream. They do not place orders or send notifications.</div>`;
+}
+
+function renderObjects() {
+  const drawings = runtime.chart?.getDrawings() ?? [];
+  const selected = runtime.chart?.getSelectedDrawingId() ?? null;
+  const selectedIds = new Set(runtime.chart?.getSelectedDrawingIds?.() ?? (selected === null ? [] : [selected]));
+  const query = runtime.objectQuery ?? "";
+  const filtered = drawings.filter((drawing) => `${drawing.name ?? ""} ${drawing.type}`.toLowerCase().includes(query.toLowerCase()));
+  const groups = runtime.chart?.getDrawingGroups?.() ?? [];
+  const groupById = new Map(groups.map((group) => [group.id, group.name]));
+  const list = filtered.length === 0 ? `<div class="empty-panel">${drawings.length === 0 ? "No drawings. Choose a tool from the left rail, then click the chart to anchor it." : "No objects match this search."}</div>` : `<ul class="panel-list">${filtered.map((drawing) => `<li class="object-item ${drawing.style.visible === false ? "is-hidden" : ""}"><div class="object-leading"><input type="checkbox" data-multi-select="${drawing.id}" ${selectedIds.has(drawing.id) ? "checked" : ""} aria-label="Select ${escapeHtml(drawing.name ?? drawing.type)}" /><span class="object-type-icon">${icon(iconForTool(drawing.type, drawing.category ?? "trend"))}</span><div><strong>${escapeHtml(drawing.name ?? drawing.type.replaceAll("-", " "))}</strong><small>${drawing.points.length} anchors · ${escapeHtml(groupById.get(drawing.groupId ?? "") ?? "Ungrouped")} · z ${drawing.zIndex}</small></div></div><div class="row-actions"><button class="tiny-button" data-select-drawing="${drawing.id}" title="Select drawing" type="button">${icon(selected === drawing.id ? "dot" : "circle")}</button><button class="tiny-button" data-settings-drawing="${drawing.id}" title="Open drawing settings" type="button">${icon("settings")}</button><button class="tiny-button" data-clone-drawing="${drawing.id}" title="Clone drawing" type="button">${icon("copy")}</button><button class="tiny-button" data-toggle-drawing="${drawing.id}" title="Toggle visibility" type="button">${icon(drawing.style.visible === false ? "eyeOff" : "eye")}</button><button class="tiny-button" data-lock-drawing="${drawing.id}" title="Toggle lock" type="button">${icon(drawing.style.locked ? "lock" : "unlock")}</button><button class="tiny-button" data-remove-drawing="${drawing.id}" title="Remove drawing" type="button">${icon("close")}</button></div></li>`).join("")}</ul>`;
+  const selectedDrawingValue = selected === null ? null : drawings.find((drawing) => drawing.id === selected);
+  const styleEditor = selectedDrawingValue === undefined || selectedDrawingValue === null ? "" : `<div class="alert-form"><label class="field-label">Selected color<input data-drawing-color type="color" value="${selectedDrawingValue.style.color ?? "#4c9ffe"}" /></label><button class="secondary-button" data-apply-drawing-style type="button">Apply drawing style</button></div>`;
+  return `<div class="panel-heading"><div><h2>Object tree</h2><p>${drawings.length} drawing${drawings.length === 1 ? "" : "s"} · ${selectedIds.size} selected</p></div><div class="row-actions"><button class="tiny-button" data-new-group type="button" title="New group">${icon("plus")}</button><button class="tiny-button" data-group-selected type="button" title="Group selected">${icon("objectTree")}</button><button class="tiny-button" data-clone-selected type="button" title="Clone selected">${icon("copy")}</button><button class="tiny-button" data-lock-all type="button" title="Lock all">${icon("lock")}</button><button class="tiny-button" data-hide-all type="button" title="Hide all">${icon("eye")}</button></div></div><div class="panel-toolbar"><label class="panel-search"><span>${icon("search")}</span><input data-object-search value="${escapeHtml(query)}" placeholder="Search objects" aria-label="Search objects" /></label></div>${styleEditor}${list}`;
+}
+
+function renderDrawingToolbar() {
+  const toolbar = $("#drawing-floating-toolbar");
+  if (!(toolbar instanceof HTMLElement) || runtime.chart === null) return;
+  const drawing = selectedDrawing();
+  if (drawing === null) { toolbar.hidden = true; toolbar.innerHTML = ""; return; }
+  toolbar.hidden = false;
+  toolbar.innerHTML = `<span class="drawing-toolbar-label"><span class="toolbar-object-icon">${icon(iconForTool(drawing.type, drawing.category ?? "trend"))}</span>${escapeHtml(drawing.name ?? drawing.type.replaceAll("-", " "))}</span><span class="drawing-toolbar-separator"></span><label class="toolbar-color-control" title="Drawing color">${icon("color")}<input data-toolbar-color type="color" value="${drawing.style.color ?? "#4c9ffe"}" aria-label="Drawing color" /></label><select data-toolbar-line-style aria-label="Line style"><option value="solid">Solid</option><option value="dashed">Dashed</option><option value="dotted">Dotted</option><option value="dash-dot">Dash-dot</option></select><span class="drawing-toolbar-separator"></span><button type="button" data-toolbar-settings title="Open settings">${icon("settings")}</button><button type="button" data-toolbar-clone title="Clone">${icon("copy")}</button><button type="button" data-toolbar-lock title="Toggle lock">${icon(drawing.style.locked ? "unlock" : "lock")}</button><button type="button" data-toolbar-hide title="Toggle visibility">${icon(drawing.style.visible === false ? "eyeOff" : "eye")}</button><button type="button" data-toolbar-delete title="Delete">${icon("trash")}</button>`;
+  const color = $("[data-toolbar-color]", toolbar);
+  color?.addEventListener("change", () => { runtime.chart.setDrawingStyle(drawing.id, { color: color.value }); renderDrawingToolbar(); renderSidebar(); scheduleSave(); });
+  const lineStyle = $("[data-toolbar-line-style]", toolbar);
+  if (lineStyle instanceof HTMLSelectElement) { lineStyle.value = drawing.style.lineStyle ?? "solid"; lineStyle.addEventListener("change", () => { runtime.chart.setDrawingStyle(drawing.id, { lineStyle: lineStyle.value }); renderDrawingToolbar(); scheduleSave(); }); }
+  $("[data-toolbar-settings]", toolbar)?.addEventListener("click", () => openDrawingSettings(drawing.id));
+  $("[data-toolbar-clone]", toolbar)?.addEventListener("click", () => { runtime.chart.cloneDrawing(drawing.id); renderSidebar(); renderDrawingToolbar(); scheduleSave(); });
+  $("[data-toolbar-lock]", toolbar)?.addEventListener("click", () => { runtime.chart.setDrawingLocked(drawing.id, drawing.style.locked !== true); renderDrawingToolbar(); renderSidebar(); scheduleSave(); });
+  $("[data-toolbar-hide]", toolbar)?.addEventListener("click", () => { runtime.chart.setDrawingVisibility(drawing.id, drawing.style.visible === false); renderDrawingToolbar(); renderSidebar(); scheduleSave(); });
+  $("[data-toolbar-delete]", toolbar)?.addEventListener("click", () => { runtime.chart.removeDrawing(drawing.id); renderDrawingToolbar(); renderSidebar(); scheduleSave(); });
+}
+
+function createDrawingSettingsDraft(drawing) {
+  return {
+    id: drawing.id,
+    type: drawing.type,
+    name: drawing.name ?? drawing.type.replaceAll("-", " "),
+    points: drawing.points.map((point) => ({ ...point })),
+    style: { ...drawing.style, ...(drawing.style.textStyle === undefined ? {} : { textStyle: { ...drawing.style.textStyle } }), ...(drawing.style.levelStyles === undefined ? {} : { levelStyles: drawing.style.levelStyles.map((level) => ({ ...level })) }) },
+    inputs: { ...(drawing.inputs ?? {}) },
+    text: drawing.text ?? "",
+    visibility: drawing.visibility === undefined ? undefined : { ...drawing.visibility },
+    alert: drawing.alert === undefined ? null : { ...drawing.alert },
+    templateId: drawing.templateId ?? "",
+  };
+}
+
+function getDraftProperty(draft, property) {
+  if (property.id === "text") return draft.text;
+  if (property.id === "textColor" || ["fontSize", "bold", "italic", "wrap"].includes(property.id)) return property.id === "textColor" ? draft.style.textColor : draft.style.textStyle?.[property.id];
+  if (property.id === "levelVisibility") return draft.style.showLabels;
+  if (["color", "lineWidth", "lineStyle", "fillColor", "fillOpacity", "extendLeft", "extendRight", "showPrice", "showTime", "showStatistics", "levels", "levelStyles", "showLabels", "showPoc", "showVah", "showVal"].includes(property.id)) return draft.style[property.id];
+  if (property.id === "entry" && draft.inputs.entry === undefined) return draft.points[0]?.price;
+  if (property.id === "stopLoss" && draft.inputs.stopLoss === undefined) return draft.points[1]?.price;
+  if (property.id === "takeProfit" && draft.inputs.takeProfit === undefined) return draft.points[2]?.price;
+  return draft.inputs[property.id];
+}
+
+function renderSchemaControls(tool, draft, tab) {
+  const skip = new Set(["color", "lineWidth", "lineStyle", "fillColor", "text", "textColor", "points", "minIntervalMs", "alertEnabled", "alertCondition", "alertMessage"]);
+  const properties = (tool.settings?.properties ?? []).filter((property) => property.tab === tab && !skip.has(property.id));
+  return properties.map((property) => {
+    const value = getDraftProperty(draft, property);
+    const scope = tab === "text" ? "textStyle" : tab === "style" ? "style" : "inputs";
+    const attributes = "data-setting-prop=\"" + escapeHtml(property.id) + "\" data-setting-scope=\"" + scope + "\"";
+    if (property.type === "boolean") return "<label class=\"checkbox-line\"><input type=\"checkbox\" " + attributes + (value === true ? " checked" : "") + " /> " + escapeHtml(property.label) + "</label>";
+    if (property.type === "select") return "<label class=\"field-label\">" + escapeHtml(property.label) + "<select " + attributes + ">" + (property.options ?? []).map((option) => "<option value=\"" + escapeHtml(option.value) + "\"" + (value === option.value ? " selected" : "") + ">" + escapeHtml(option.label) + "</option>").join("") + "</select></label>";
+    if (property.type === "levels") return "<label class=\"field-label\">" + escapeHtml(property.label) + "<textarea rows=\"3\" " + attributes + ">" + escapeHtml(Array.isArray(value) ? value.join(", ") : "") + "</textarea></label>";
+    if (property.type === "level-styles") {
+      const levels = Array.isArray(value) && value.length > 0
+        ? value
+        : (Array.isArray(draft.style.levels) && draft.style.levels.length > 0 ? draft.style.levels : [0, 0.236, 0.382, 0.5, 0.618, 0.786, 1]).map((level) => ({ value: level, enabled: true }));
+      return "<fieldset class=\"level-style-table\"><legend>" + escapeHtml(property.label) + "</legend><div class=\"level-style-header\"><span>Ratio</span><span>On</span><span>Color</span><span>Name</span></div>" + levels.map((level, index) => "<div class=\"level-style-row\" data-level-row=\"" + index + "\"><input data-level-value type=\"number\" step=\"any\" value=\"" + (level.value ?? "") + "\" aria-label=\"Level ratio " + index + "\" /><input data-level-enabled type=\"checkbox\"" + (level.enabled === false ? "" : " checked") + " aria-label=\"Level visibility " + index + "\" /><input data-level-color type=\"color\" value=\"" + escapeHtml(level.color ?? draft.style.color ?? "#4c9ffe") + "\" aria-label=\"Level color " + index + "\" /><input data-level-name type=\"text\" value=\"" + escapeHtml(level.name ?? "") + "\" aria-label=\"Level name " + index + "\" /></div>").join("") + "</fieldset>";
+    }
+    const type = property.type === "color" ? "color" : property.type === "number" ? "number" : "text";
+    const numeric = property.type === "number" ? " min=\"" + (property.min ?? "") + "\" max=\"" + (property.max ?? "") + "\" step=\"" + (property.step ?? "any") + "\"" : "";
+    const fallback = property.type === "color" ? "#4c9ffe" : value ?? "";
+    return "<label class=\"field-label\">" + escapeHtml(property.label) + "<input type=\"" + type + "\" value=\"" + escapeHtml(fallback) + "\"" + numeric + " " + attributes + " /></label>";
+  }).join("");
+}
+
+function renderDrawingSettingsError() {
+  const error = $("[data-setting-error]");
+  if (!(error instanceof HTMLElement)) return;
+  error.textContent = runtime.drawingSettingsError ?? "";
+  error.hidden = runtime.drawingSettingsError === null;
+}
+
+function updateDrawingSettingsTabs(tool, templates) {
+  const properties = tool.settings?.properties ?? [];
+  const hasInputs = templates.length > 0 || properties.some((property) => property.tab === "inputs");
+  const available = {
+    inputs: hasInputs,
+    style: true,
+    text: tool.capabilities?.supportsText === true,
+    coordinates: tool.capabilities?.supportsCoordinates !== false && tool.minPoints > 0,
+    visibility: tool.capabilities?.supportsVisibility !== false,
+    alert: tool.capabilities?.supportsAlert === true,
+  };
+  const order = ["inputs", "style", "text", "coordinates", "visibility", "alert"];
+  $$('[data-drawing-settings-tab]').forEach((button) => {
+    const tab = button.dataset.drawingSettingsTab;
+    const visible = tab !== undefined && available[tab] === true;
+    button.hidden = !visible;
+    button.setAttribute("aria-selected", String(visible && tab === runtime.drawingSettingsTab));
+  });
+  if (runtime.drawingSettingsTab === undefined || available[runtime.drawingSettingsTab] !== true) {
+    runtime.drawingSettingsTab = order.find((tab) => available[tab] === true) ?? "style";
+  }
+  return available;
+}
+
+function renderDrawingSettingsBody() {
+  const body = $("#drawing-settings-body");
+  const draft = runtime.drawingSettingsDraft;
+  if (!(body instanceof HTMLElement) || draft === null || runtime.chart === null) return;
+  const tool = runtime.chart.getDrawingTool(draft.type);
+  const templates = runtime.chart.getDrawingTemplates(draft.type);
+  updateDrawingSettingsTabs(tool, templates);
+  const tab = runtime.drawingSettingsTab ?? "inputs";
+  $$('[data-drawing-settings-tab]').forEach((button) => {
+    const active = button.dataset.drawingSettingsTab === tab;
+    button.classList.toggle("active", active);
+    button.setAttribute("aria-selected", String(active));
+  });
+  const templateOptions = ["<option value=\"\">Current style</option>", ...templates.map((template) => "<option value=\"" + escapeHtml(template.id) + "\"" + (draft.templateId === template.id ? " selected" : "") + ">" + escapeHtml(template.name) + "</option>")].join("");
+  const toolName = tool.name ?? draft.type.replaceAll("-", " ");
+  const categoryName = tool.category ?? "trend";
+  const context = "<div class=\"drawing-settings-context\"><span class=\"drawing-settings-context-icon\">" + icon(iconForTool(draft.type, categoryName)) + "</span><span class=\"drawing-settings-context-copy\"><strong>" + escapeHtml(toolName) + "</strong><small>" + escapeHtml(categoryName) + " · " + draft.points.length + " of " + tool.maxPoints + " anchors</small></span><span class=\"drawing-settings-context-state\">LOCAL OBJECT</span></div>";
+  if (tab === "inputs") {
+    const anchors = draft.points.map((point, index) => "<span class=\"drawing-anchor-chip\"><b>" + (index + 1) + "</b><span>" + escapeHtml(formatTime(point.time, state.timeframe)) + "</span><strong>" + escapeHtml(formatPrice(point.price, state.symbol)) + "</strong></span>").join("");
+    const schema = renderSchemaControls(tool, draft, "inputs");
+    body.innerHTML = context + "<div class=\"drawing-settings-section\"><div class=\"drawing-settings-section-heading\"><strong>Object</strong><span>Name and reusable style</span></div><div class=\"drawing-settings-form-grid\"><label class=\"field-label\">Object name<input data-setting-name value=\"" + escapeHtml(draft.name) + "\" /></label><label class=\"field-label\">Template<select data-setting-template>" + templateOptions + "</select></label></div>" + (schema === "" ? "<p class=\"drawing-settings-empty\">This tool has no additional input values. Edit its visual properties in Style.</p>" : "<div class=\"drawing-settings-form-grid\">" + schema + "</div>") + "</div><div class=\"drawing-settings-section drawing-settings-anchors\"><div class=\"drawing-settings-section-heading\"><strong>Anchors</strong><span>Coordinates remain editable in the Coordinates tab</span></div><div class=\"drawing-anchor-list\">" + anchors + "</div></div><div class=\"settings-error\" data-setting-error hidden></div>";
+  } else if (tab === "style") {
+    body.innerHTML = context + "<div class=\"drawing-settings-section\"><div class=\"drawing-settings-section-heading\"><strong>Appearance</strong><span>Line, fill, and label presentation</span></div><div class=\"settings-grid compact\"><label>Line color<input data-setting-color type=\"color\" value=\"" + escapeHtml(draft.style.color ?? "#4c9ffe") + "\" /></label><label>Fill color<input data-setting-fill-color type=\"color\" value=\"" + escapeHtml(draft.style.fillColor ?? "#4c9ffe") + "\" /></label><label>Line width<input data-setting-width type=\"number\" min=\"1\" max=\"8\" step=\".5\" value=\"" + (draft.style.lineWidth ?? 1.5) + "\" /></label><label>Line style<select data-setting-line-style><option value=\"solid\">Solid</option><option value=\"dashed\">Dashed</option><option value=\"dotted\">Dotted</option><option value=\"dash-dot\">Dash-dot</option></select></label><label>Opacity<input data-setting-opacity type=\"range\" min=\"0\" max=\"100\" value=\"" + Math.round((draft.style.opacity ?? .9) * 100) + "\" /></label></div>" + renderSchemaControls(tool, draft, "style") + "</div><div class=\"settings-error\" data-setting-error hidden></div>";
+  } else if (tab === "text") {
+    body.innerHTML = context + "<div class=\"drawing-settings-section\"><div class=\"drawing-settings-section-heading\"><strong>Text</strong><span>Labels remain part of the drawing object</span></div><label class=\"field-label\">Text<textarea data-setting-text rows=\"5\">" + escapeHtml(draft.text) + "</textarea></label><div class=\"drawing-settings-form-grid\"><label class=\"field-label\">Text color<input data-setting-text-color type=\"color\" value=\"" + escapeHtml(draft.style.textColor ?? draft.style.color ?? "#ffffff") + "\" /></label>" + renderSchemaControls(tool, draft, "text") + "</div></div><div class=\"settings-error\" data-setting-error hidden></div>";
+  } else if (tab === "coordinates") {
+    body.innerHTML = context + "<div class=\"drawing-settings-section\"><div class=\"drawing-settings-section-heading\"><strong>Coordinates</strong><span>UTC timestamps and price values</span></div><div class=\"coordinate-grid\">" + draft.points.map((point, index) => "<label>Point " + (index + 1) + " time<input data-setting-point-time=\"" + index + "\" type=\"number\" value=\"" + point.time + "\" /></label><label>Point " + (index + 1) + " price<input data-setting-point-price=\"" + index + "\" type=\"number\" step=\"any\" value=\"" + point.price + "\" /></label>").join("") + "</div></div><div class=\"settings-error\" data-setting-error hidden></div>";
+  } else if (tab === "visibility") {
+    body.innerHTML = context + "<div class=\"drawing-settings-section\"><div class=\"drawing-settings-section-heading\"><strong>Visibility</strong><span>Limit this object to selected chart intervals</span></div><div class=\"drawing-settings-form-grid\"><label class=\"field-label\">Preset<select data-setting-preset><option value=\"all\">All intervals</option><option value=\"seconds\">Seconds</option><option value=\"minutes\">Minutes</option><option value=\"hours\">Hours</option><option value=\"days\">Days</option><option value=\"weeks\">Weeks</option><option value=\"months\">Months</option></select></label><label class=\"field-label\">Minimum interval (ms)<input data-setting-min-interval type=\"number\" min=\"0\" value=\"" + (draft.visibility?.minIntervalMs ?? "") + "\" /></label><label class=\"field-label\">Maximum interval (ms)<input data-setting-max-interval type=\"number\" min=\"0\" value=\"" + (draft.visibility?.maxIntervalMs ?? "") + "\" /></label></div><label class=\"checkbox-line\"><input data-setting-visible type=\"checkbox\"" + (draft.style.visible === false ? "" : " checked") + " /> Visible</label>" + renderSchemaControls(tool, draft, "visibility") + "</div><div class=\"settings-error\" data-setting-error hidden></div>";
+  } else {
+    body.innerHTML = context + "<div class=\"drawing-settings-section\"><div class=\"drawing-settings-section-heading\"><strong>Alert</strong><span>Local evaluation against the deterministic fixture</span></div><label class=\"checkbox-line\"><input data-setting-alert-enabled type=\"checkbox\"" + (draft.alert?.enabled === true ? " checked" : "") + " /> Enable local alert</label><div class=\"drawing-settings-form-grid\"><label class=\"field-label\">Condition<select data-setting-alert-condition><option value=\"crossing\">Crossing</option><option value=\"touching\">Touching</option><option value=\"entering\">Entering</option><option value=\"leaving\">Leaving</option></select></label><label class=\"field-label\">Message<input data-setting-alert-message value=\"" + escapeHtml(draft.alert?.message ?? "Drawing level reached") + "\" /></label></div><p class=\"settings-hint\">Alerts are evaluated locally by the chart integration.</p></div><div class=\"settings-error\" data-setting-error hidden></div>";
+  }
+  const lineStyle = $("[data-setting-line-style]");
+  if (lineStyle instanceof HTMLSelectElement) lineStyle.value = draft.style.lineStyle ?? "solid";
+  const alertCondition = $("[data-setting-alert-condition]");
+  if (alertCondition instanceof HTMLSelectElement) alertCondition.value = draft.alert?.condition ?? "crossing";
+  const preset = $("[data-setting-preset]");
+  if (preset instanceof HTMLSelectElement) preset.value = draft.visibility?.preset ?? "all";
+  renderDrawingSettingsError();
+}
+
+function openDrawingSettings(id = runtime.chart?.getSelectedDrawingId() ?? null) {
+  if (id === null || runtime.chart === null) return;
+  const drawing = runtime.chart.getDrawings().find((item) => item.id === id);
+  if (drawing === undefined) return;
+  runtime.drawingSettingsId = id;
+  runtime.drawingSettingsTab = "inputs";
+  runtime.drawingSettingsDraft = createDrawingSettingsDraft(drawing);
+  runtime.drawingSettingsOriginal = createDrawingSettingsDraft(drawing);
+  runtime.drawingSettingsError = null;
+  $("#drawing-settings-title").textContent = (drawing.name ?? drawing.type.replaceAll("-", " ")) + " settings";
+  renderDrawingSettingsBody();
+  $("#drawing-settings-dialog").showModal();
+}
+
+function captureDrawingSettingsDraft() {
+  const body = $("#drawing-settings-body");
+  const draft = runtime.drawingSettingsDraft;
+  if (!(body instanceof HTMLElement) || draft === null) return;
+  const name = $("[data-setting-name]", body);
+  if (name instanceof HTMLInputElement) draft.name = name.value;
+  const template = $("[data-setting-template]", body);
+  if (template instanceof HTMLSelectElement) {
+    if (template.value !== draft.templateId && template.value !== "") {
+      const selectedTemplate = runtime.chart?.getDrawingTemplates(draft.type).find((item) => item.id === template.value);
+      if (selectedTemplate !== undefined) {
+        draft.style = { ...selectedTemplate.style };
+        draft.inputs = { ...(selectedTemplate.inputs ?? {}) };
+      }
+    }
+    draft.templateId = template.value;
+  }
+  const style = draft.style;
+  const styleFields = [["data-setting-color", "color"], ["data-setting-fill-color", "fillColor"], ["data-setting-width", "lineWidth"], ["data-setting-line-style", "lineStyle"], ["data-setting-opacity", "opacity"], ["data-setting-text-color", "textColor"]];
+  styleFields.forEach(([selector, key]) => {
+    const control = $("[" + selector + "]", body);
+    if (!(control instanceof HTMLInputElement || control instanceof HTMLSelectElement)) return;
+    const value = key === "lineWidth" ? Number(control.value) : key === "opacity" ? Number(control.value) / 100 : control.value;
+    if (key !== "lineWidth" && key !== "opacity" || Number.isFinite(value)) style[key] = value;
+  });
+  const text = $("[data-setting-text]", body);
+  if (text instanceof HTMLTextAreaElement) draft.text = text.value;
+  $$("[data-setting-prop]", body).forEach((control) => {
+    const id = control.dataset.settingProp;
+    const scope = control.dataset.settingScope;
+    if (id === undefined || scope === undefined) return;
+    let value;
+    if (control instanceof HTMLInputElement && control.type === "checkbox") value = control.checked;
+    else if (id === "levels") value = control.value.split(",").map((item) => Number(item.trim())).filter((item) => Number.isFinite(item));
+    else if (control instanceof HTMLInputElement && control.type === "number") {
+      if (control.value === "" && scope !== "inputs") {
+        if (scope === "style") delete style[id];
+        else if (scope === "textStyle" && draft.style.textStyle !== undefined) delete draft.style.textStyle[id];
+        return;
+      }
+      value = control.value === "" ? null : Number(control.value);
+    }
+    else value = control.value;
+    if (scope === "style") {
+      if (id === "levelVisibility") style.showLabels = value;
+      else style[id] = value;
+    }
+    else if (scope === "textStyle") style.textStyle = { ...(style.textStyle ?? {}), [id]: value };
+    else draft.inputs[id] = value;
+  });
+  const levelRows = $$("[data-level-row]", body);
+  if (levelRows.length > 0) {
+    draft.style.levelStyles = levelRows.map((row) => {
+      const value = $("[data-level-value]", row);
+      const enabled = $("[data-level-enabled]", row);
+      const color = $("[data-level-color]", row);
+      const name = $("[data-level-name]", row);
+      return {
+        value: value instanceof HTMLInputElement && value.value.trim() !== "" ? Number(value.value) : Number.NaN,
+        ...(enabled instanceof HTMLInputElement && enabled.checked ? {} : { enabled: false }),
+        ...(color instanceof HTMLInputElement && color.value !== "" ? { color: color.value } : {}),
+        ...(name instanceof HTMLInputElement && name.value !== "" ? { name: name.value } : {}),
+      };
+    });
+    draft.style.levels = draft.style.levelStyles.map((level) => level.value);
+  }
+  draft.points = draft.points.map((point, index) => {
+    const time = $("[data-setting-point-time=\"" + index + "\"]", body);
+    const price = $("[data-setting-point-price=\"" + index + "\"]", body);
+    const nextTime = time instanceof HTMLInputElement ? (time.value.trim() === "" ? Number.NaN : Number(time.value)) : point.time;
+    const nextPrice = price instanceof HTMLInputElement ? (price.value.trim() === "" ? Number.NaN : Number(price.value)) : point.price;
+    return { time: nextTime, price: nextPrice };
+  });
+  if (["long-position", "short-position", "risk-reward"].includes(draft.type)) {
+    const positionKeys = ["entry", "stopLoss", "takeProfit"];
+    draft.points = draft.points.map((point, index) => {
+      const value = draft.inputs[positionKeys[index]];
+      return typeof value === "number" && Number.isFinite(value) ? { ...point, price: value } : point;
+    });
+  }
+  const min = $("[data-setting-min-interval]", body);
+  const max = $("[data-setting-max-interval]", body);
+  const preset = $("[data-setting-preset]", body);
+  const visibility = { ...(draft.visibility ?? {}) };
+  if (min instanceof HTMLInputElement) visibility.minIntervalMs = min.value === "" ? undefined : Number(min.value);
+  if (max instanceof HTMLInputElement) visibility.maxIntervalMs = max.value === "" ? undefined : Number(max.value);
+  if (preset instanceof HTMLSelectElement && preset.value !== "all") visibility.preset = preset.value;
+  if (min instanceof HTMLInputElement || max instanceof HTMLInputElement || preset instanceof HTMLSelectElement) draft.visibility = visibility;
+  const visible = $("[data-setting-visible]", body);
+  if (visible instanceof HTMLInputElement) style.visible = visible.checked;
+  const alertEnabled = $("[data-setting-alert-enabled]", body);
+  if (alertEnabled instanceof HTMLInputElement) {
+    const condition = $("[data-setting-alert-condition]", body);
+    const message = $("[data-setting-alert-message]", body);
+    draft.alert = alertEnabled.checked ? { enabled: true, condition: condition instanceof HTMLSelectElement ? condition.value : "crossing", message: message instanceof HTMLInputElement ? message.value : "Drawing level reached" } : null;
+  }
+}
+
+function previewDrawingSettings() {
+  const draft = runtime.drawingSettingsDraft;
+  if (runtime.chart === null || draft === null) return false;
+  try {
+    runtime.chart.previewDrawing(draft.id, { name: draft.name, points: draft.points, style: draft.style, inputs: draft.inputs, text: draft.text, visibility: draft.visibility, alert: draft.alert, templateId: draft.templateId || null });
+    runtime.drawingSettingsError = null;
+    renderDrawingSettingsError();
+    renderDrawingToolbar();
+    renderSidebar();
+    return true;
+  } catch (error) {
+    runtime.drawingSettingsError = error instanceof Error ? error.message : String(error);
+    renderDrawingSettingsError();
+    return false;
+  }
+}
+
+function cancelDrawingSettings() {
+  if (runtime.chart !== null && runtime.drawingSettingsId !== null) runtime.chart.clearDrawingPreview?.(runtime.drawingSettingsId);
+  runtime.drawingSettingsId = null;
+  runtime.drawingSettingsDraft = null;
+  runtime.drawingSettingsOriginal = null;
+  runtime.drawingSettingsError = null;
+  renderDrawingToolbar();
+  renderSidebar();
+}
+
+function applyDrawingSettings() {
+  const draft = runtime.drawingSettingsDraft;
+  if (runtime.chart === null || draft === null) return false;
+  captureDrawingSettingsDraft();
+  if (!previewDrawingSettings()) return false;
+  try {
+    runtime.chart.commitDrawingPreview(draft.id);
+  } catch (error) {
+    runtime.drawingSettingsError = error instanceof Error ? error.message : String(error);
+    renderDrawingSettingsError();
+    return false;
+  }
+  runtime.drawingSettingsApplying = true;
+  runtime.drawingSettingsId = null;
+  runtime.drawingSettingsDraft = null;
+  runtime.drawingSettingsOriginal = null;
+  runtime.drawingSettingsError = null;
+  renderDrawingToolbar();
+  renderSidebar();
+  scheduleSave();
+  toast("Drawing settings applied");
+  return true;
+}
+
+function renderDataWindow() {
+  const event = runtime.crosshair;
+  const time = event?.time ?? latestCandle(runtime.candles)?.time ?? null;
+  const candle = time === null ? null : runtime.candles.reduce((closest, item) => Math.abs(item.time - time) < Math.abs(closest.time - time) ? item : closest, runtime.candles[0]);
+  const range = runtime.chart?.getVisibleRange() ?? { from: 0, to: 0 };
+  const scale = runtime.chart?.getPriceScaleState();
+  return `<div class="panel-heading"><div><h2>Data window</h2><p>Crosshair and viewport diagnostics</p></div></div><table class="data-table"><tbody><tr><td>Time</td><td>${candle ? formatTime(candle.time, state.timeframe) : "—"}</td></tr><tr><td>Open</td><td>${candle ? formatPrice(candle.open, state.symbol) : "—"}</td></tr><tr><td>High</td><td>${candle ? formatPrice(candle.high, state.symbol) : "—"}</td></tr><tr><td>Low</td><td>${candle ? formatPrice(candle.low, state.symbol) : "—"}</td></tr><tr><td>Close</td><td>${candle ? formatPrice(candle.close, state.symbol) : "—"}</td></tr><tr><td>Volume</td><td>${candle ? Math.round(candle.volume ?? 0).toLocaleString() : "—"}</td></tr><tr><td>Visible bars</td><td>${range.from} – ${range.to}</td></tr><tr><td>Scale</td><td>${scale?.activeMode ?? state.scaleMode}</td></tr></tbody></table><div class="panel-note">All values are raw fixture data. Display scales do not mutate financial values.</div>`;
+}
+
+function bindSidebarEvents() {
+  $("[data-watchlist-more]")?.addEventListener("click", (event) => openFloatingMenu("watchlist", event.currentTarget));
+  $("[data-details-data]")?.addEventListener("click", () => { state.sidebarPanel = "data"; state.sidebarOpen = true; updateSidebarVisibility(); closeFloatingMenu(); renderSidebar(); });
+  $("[data-details-edit]")?.addEventListener("click", () => openSymbolDialog());
+  $("[data-details-more]")?.addEventListener("click", (event) => openFloatingMenu("watchlist", event.currentTarget));
+  $("[data-watchlist-expand]")?.addEventListener("click", () => {
+    const expanded = state.sidebarWidth < SIDEBAR_MAX_WIDTH;
+    state.sidebarWidth = expanded ? SIDEBAR_MAX_WIDTH : DEFAULT_STATE.sidebarWidth;
+    applySidebarWidth();
+    renderSidebar();
+    toast(expanded ? "Watchlist expanded" : "Watchlist width restored");
+    scheduleSave();
+  });
+  $("[data-watchlist-search]")?.addEventListener("input", (event) => { runtime.query = event.target.value; renderSidebar(); });
+  $("[data-add-symbol]")?.addEventListener("click", () => openSymbolDialog());
+  $$('[data-select-symbol]').forEach((button) => button.addEventListener("click", () => selectSymbol(button.dataset.selectSymbol)));
+  $$('[data-remove-symbol]').forEach((button) => button.addEventListener("click", (event) => { event.stopPropagation(); state.watchlist = state.watchlist.filter((symbol) => symbol !== button.dataset.removeSymbol); if (state.watchlist.length === 0) state.watchlist = [state.symbol]; renderSidebar(); scheduleSave(); }));
+  $$('[data-move-symbol]').forEach((button) => button.addEventListener("click", () => { const [symbol, direction] = button.dataset.moveSymbol.split(":"); const index = state.watchlist.indexOf(symbol); const next = index + (direction === "up" ? -1 : 1); if (index >= 0 && next >= 0 && next < state.watchlist.length) [state.watchlist[index], state.watchlist[next]] = [state.watchlist[next], state.watchlist[index]]; renderSidebar(); scheduleSave(); }));
+  $("[data-alert-form]")?.addEventListener("submit", (event) => { event.preventDefault(); const form = new FormData(event.target); const threshold = Number(form.get("threshold")); if (!Number.isFinite(threshold)) return; try { runtime.chart.addAlert({ id: `workbench-alert-${Date.now().toString(36)}`, name: String(form.get("name") || "Price alert"), condition: { type: "price-cross-above", field: "close", value: threshold }, frequency: "once-per-bar", symbol: state.symbol, timeframe: state.timeframe }); renderSidebar(); scheduleSave(); toast("Local price alert created"); } catch (error) { toast(`Alert could not be created: ${error instanceof Error ? error.message : String(error)}`, "error"); } });
+  $$('[data-toggle-alert]').forEach((button) => button.addEventListener("click", () => { const alert = runtime.chart.getAlerts().find((item) => item.id === button.dataset.toggleAlert); if (alert) runtime.chart.getAlert(alert.id).setEnabled(alert.enabled === false); renderSidebar(); scheduleSave(); }));
+  $$('[data-remove-alert]').forEach((button) => button.addEventListener("click", () => { runtime.chart.removeAlert(button.dataset.removeAlert); renderSidebar(); scheduleSave(); }));
+  $$('[data-select-drawing]').forEach((button) => button.addEventListener("click", () => { runtime.chart.selectDrawing(button.dataset.selectDrawing); renderSidebar(); }));
+  $$('[data-multi-select]').forEach((input) => input.addEventListener("change", () => { const ids = runtime.chart.getSelectedDrawingIds?.() ?? []; const next = new Set(ids); if (input.checked) next.add(input.dataset.multiSelect); else next.delete(input.dataset.multiSelect); runtime.chart.selectDrawings?.([...next]); renderSidebar(); scheduleSave(); }));
+  $$('[data-settings-drawing]').forEach((button) => button.addEventListener("click", () => openDrawingSettings(button.dataset.settingsDrawing)));
+  $$('[data-clone-drawing]').forEach((button) => button.addEventListener("click", () => { runtime.chart.cloneDrawing?.(button.dataset.cloneDrawing); renderSidebar(); scheduleSave(); }));
+  $$('[data-toggle-drawing]').forEach((button) => button.addEventListener("click", () => { const drawing = runtime.chart.getDrawings().find((item) => item.id === button.dataset.toggleDrawing); if (drawing) runtime.chart.setDrawingVisibility(drawing.id, drawing.style.visible === false); renderSidebar(); scheduleSave(); }));
+  $$('[data-lock-drawing]').forEach((button) => button.addEventListener("click", () => { const drawing = runtime.chart.getDrawings().find((item) => item.id === button.dataset.lockDrawing); if (drawing) runtime.chart.setDrawingLocked(drawing.id, !drawing.style.locked); renderSidebar(); scheduleSave(); }));
+  $$('[data-remove-drawing]').forEach((button) => button.addEventListener("click", () => { runtime.chart.removeDrawing(button.dataset.removeDrawing); renderSidebar(); scheduleSave(); }));
+  $("[data-lock-all]")?.addEventListener("click", lockAllDrawings);
+  $("[data-hide-all]")?.addEventListener("click", hideAllDrawings);
+  $("[data-apply-drawing-style]")?.addEventListener("click", () => { const drawing = selectedDrawing(); const color = $("[data-drawing-color]")?.value; if (drawing && color) runtime.chart.setDrawingStyle(drawing.id, { color }); renderSidebar(); scheduleSave(); });
+  $("[data-object-search]")?.addEventListener("input", (event) => { runtime.objectQuery = event.target.value; renderSidebar(); });
+  $("[data-new-group]")?.addEventListener("click", () => { const name = window.prompt("Group name", "New group"); if (name?.trim()) runtime.chart.createDrawingGroup?.(name.trim()); renderSidebar(); scheduleSave(); });
+  $("[data-group-selected]")?.addEventListener("click", () => { const groups = runtime.chart.getDrawingGroups?.() ?? []; const id = groups[0]?.id ?? runtime.chart.createDrawingGroup?.("Annotations")?.id ?? null; runtime.chart.groupSelectedDrawings?.(id); renderSidebar(); scheduleSave(); });
+  $("[data-clone-selected]")?.addEventListener("click", () => { runtime.chart.cloneSelectedDrawings?.(); renderSidebar(); scheduleSave(); });
+}
+
+function renderBottomPanel() {
+  const body = $("#bottom-panel-body");
+  const event = runtime.crosshair;
+  if (event?.time === null || event === null || event === undefined) { body.textContent = "Hover a candle to inspect its OHLC values."; return; }
+  const candle = runtime.candles.reduce((closest, item) => Math.abs(item.time - event.time) < Math.abs(closest.time - event.time) ? item : closest, runtime.candles[0]);
+  body.textContent = candle === undefined ? "No candle at this coordinate." : `${formatTime(candle.time, state.timeframe)} · Open ${formatPrice(candle.open, state.symbol)} · High ${formatPrice(candle.high, state.symbol)} · Low ${formatPrice(candle.low, state.symbol)} · Close ${formatPrice(candle.close, state.symbol)} · Volume ${Math.round(candle.volume ?? 0).toLocaleString()}`;
+}
+
+function escapeHtml(value) {
+  return String(value).replace(/[&<>'"]/g, (character) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "'": "&#39;", '"': "&quot;" }[character]));
+}
+
+function openSymbolDialog(mode = "symbol") {
+  runtime.symbolDialogMode = mode;
+  const dialog = $("#symbol-dialog");
+  $("#symbol-dialog-title").textContent = mode === "compare" ? "Compare with symbol" : "Search symbol";
+  $("#symbol-dialog .recent-label").textContent = mode === "compare" ? "Comparison instruments" : "Favorites & instruments";
+  const input = $("#symbol-search");
+  input.value = "";
+  renderSymbolResults();
+  dialog.showModal();
+  input.focus();
+}
+
+function renderSymbolResults() {
+  const query = $("#symbol-search")?.value?.toLowerCase() ?? "";
+  const results = SYMBOLS.filter((item) => `${item.symbol} ${item.name} ${item.exchange}`.toLowerCase().includes(query));
+  $("#symbol-results").innerHTML = results.map((item) => `<button class="symbol-result ${item.symbol === state.symbol ? "selected" : ""}" data-dialog-symbol="${item.symbol}" type="button"><span class="symbol-icon">${icon(iconForInstrument(item.category), "instrument-icon")}</span><span><strong>${item.symbol}</strong><small>${item.name} · ${item.category}</small></span><span class="exchange">${item.exchange}</span></button>`).join("") || `<div class="empty-panel">No instruments found.</div>`;
+  $$("[data-dialog-symbol]").forEach((button) => button.addEventListener("click", () => { const symbol = button.dataset.dialogSymbol; if (runtime.symbolDialogMode === "compare") setComparisonSymbol(symbol); else selectSymbol(symbol); runtime.symbolDialogMode = "symbol"; $("#symbol-dialog").close(); }));
+}
+
+function renderIndicatorDialog() {
+  const target = $("#indicator-results");
+  const query = $("#indicator-search")?.value?.toLowerCase() ?? "";
+  const list = INDICATORS.filter((definition) => (runtime.indicatorCategory === "All" || definition.category === runtime.indicatorCategory) && `${definition.id} ${definition.name} ${definition.description}`.toLowerCase().includes(query));
+  const active = new Set((runtime.chart?.serializeWorkspace().indicators ?? []).map((item) => item.indicatorId));
+  target.innerHTML = list.map((definition) => {
+    const isFavorite = state.favoriteIndicators.includes(definition.id);
+    const isActive = active.has(definition.id);
+    return `<div class="indicator-row"><span class="indicator-title"><span class="indicator-icon">${icon("chartLine")}</span><span><strong>${definition.name}</strong><small>${definition.description} · ${definition.pane === "main" ? "Overlay" : "New pane"}${isActive ? " · Active" : ""}</small></span></span><span class="indicator-actions"><button class="tiny-button ${isFavorite ? "favorite-indicator" : ""}" data-favorite-indicator="${definition.id}" title="Favorite" type="button">${icon("star")}</button><button class="tiny-button" data-add-indicator="${definition.id}" type="button">${isActive ? "Add again" : "Add"}</button></span></div>`;
+  }).join("") || `<div class="empty-panel">No indicators match this search.</div>`;
+  $$("[data-add-indicator]").forEach((button) => button.addEventListener("click", () => { const definition = INDICATORS.find((item) => item.id === button.dataset.addIndicator); if (definition) addIndicator(definition); }));
+  $$("[data-favorite-indicator]").forEach((button) => button.addEventListener("click", () => { const id = button.dataset.favoriteIndicator; state.favoriteIndicators = state.favoriteIndicators.includes(id) ? state.favoriteIndicators.filter((item) => item !== id) : [...state.favoriteIndicators, id]; renderIndicatorDialog(); scheduleSave(); }));
+}
+
+function openIndicatorDialog() {
+  const dialog = $("#indicator-dialog");
+  renderIndicatorCategories();
+  renderIndicatorDialog();
+  dialog.showModal();
+  $("#indicator-search").value = "";
+  $("#indicator-search").focus();
+}
+
+function renderIndicatorCategories() {
+  const categories = ["All", ...new Set(INDICATORS.map((item) => item.category))];
+  $("#indicator-categories").innerHTML = categories.map((category) => `<button class="indicator-category ${category === runtime.indicatorCategory ? "active" : ""}" data-indicator-category="${category}" type="button">${category}</button>`).join("");
+  $$('[data-indicator-category]').forEach((button) => button.addEventListener("click", () => { runtime.indicatorCategory = button.dataset.indicatorCategory; renderIndicatorCategories(); renderIndicatorDialog(); }));
+}
+
+function renderChartSettingsPanels() {
+  const activeTab = runtime.chartSettingsTab ?? "symbol";
+  $$('[data-chart-settings-tab]').forEach((button) => {
+    const active = button.dataset.chartSettingsTab === activeTab;
+    button.classList.toggle("active", active);
+    button.setAttribute("aria-selected", String(active));
+  });
+  $$('[data-chart-settings-panel]').forEach((panel) => {
+    panel.hidden = panel.dataset.chartSettingsPanel !== activeTab;
+  });
+}
+
+function openSettingsDialog() {
+  const info = currentSymbol();
+  runtime.chartSettingsTab = "symbol";
+  $("#settings-symbol-label").textContent = info.symbol;
+  $("#settings-symbol-meta").textContent = `${info.name} · ${info.exchange}`;
+  $("#settings-chart-type").value = state.chartType;
+  $("#settings-volume-visible").checked = state.volumeVisible;
+  $("#up-color").value = state.upColor;
+  $("#down-color").value = state.downColor;
+  $("#grid-opacity").value = String(state.gridOpacity);
+  $("#precision-select").value = String(state.precision);
+  $("#settings-scale-mode").value = state.scaleMode;
+  $("#settings-timezone").value = state.timezone;
+  $("#settings-scale-invert").checked = state.scaleInvert;
+  $("#settings-scale-price-only").checked = state.scalePriceChartOnly;
+  renderChartSettingsPanels();
+  $("#settings-dialog").showModal();
+}
+
+function applySettings() {
+  const chartType = $("#settings-chart-type").value;
+  if (CHART_TYPES.some((item) => item.id === chartType)) state.chartType = chartType;
+  state.volumeVisible = $("#settings-volume-visible").checked;
+  state.upColor = $("#up-color").value;
+  state.downColor = $("#down-color").value;
+  state.gridOpacity = Number($("#grid-opacity").value);
+  state.precision = Number($("#precision-select").value);
+  state.scaleMode = $("#settings-scale-mode").value;
+  state.timezone = $("#settings-timezone").value;
+  state.scaleInvert = $("#settings-scale-invert").checked;
+  state.scalePriceChartOnly = $("#settings-scale-price-only").checked;
+  if (runtime.chart !== null) {
+    runtime.chart.setOptions({ theme: buildChartTheme(), pricePrecision: state.precision, timeZone: state.timezone });
+    applyChartType();
+    applyScaleToChart();
+  }
+  $("#timezone-select").value = state.timezone;
+  updateSummary();
+  scheduleSave();
+  toast("Chart settings applied");
+}
+
+function openWorkspaceDialog() {
+  const list = $("#workspace-list");
+  const saved = loadState();
+  list.innerHTML = saved === null ? `<div class="empty-panel">No saved workspace exists yet. Save this workspace to create a local snapshot.</div>` : `<div class="workspace-record"><span><strong>Local workspace</strong><small>${saved.state.symbol} · ${saved.state.timeframe} · ${saved.state.theme} theme</small></span><button class="primary-button" data-restore-workspace type="button">Restore</button></div>`;
+  $("[data-restore-workspace]")?.addEventListener("click", () => { if (saved === null) return; Object.assign(state, saved.state); $("#workspace-dialog").close(); location.reload(); });
+  $("#workspace-dialog").showModal();
+}
+
+function removeAllIndicators() {
+  if (runtime.chart === null) return;
+  const indicators = runtime.chart.serializeWorkspace().indicators;
+  indicators.forEach((indicator) => runtime.chart.removeIndicator(indicator.id));
+  runtime.indicatorApis.clear();
+  syncIndicatorState();
+}
+
+function applyTemplate(template) {
+  if (runtime.chart === null) return;
+  const active = new Set(runtime.chart.serializeWorkspace().indicators.map((item) => item.indicatorId));
+  const addIfMissing = (id) => {
+    const definition = INDICATORS.find((item) => item.id === id);
+    if (definition !== undefined && !active.has(id)) addIndicator(definition);
+  };
+  if (template === "clean") {
+    removeAllIndicators();
+    toast("Clean chart template applied");
+  } else if (template === "trend-momentum") {
+    addIfMissing("SMA");
+    addIfMissing("RSI");
+    toast("Trend & momentum template applied");
+  } else if (template === "volume-trend") {
+    addIfMissing("EMA");
+    addIfMissing("VWAP");
+    state.volumeVisible = true;
+    runtime.chart.setSeriesStyle(SERIES.volume, { visible: true });
+    toast("Volume & trend template applied");
+  }
+  closeFloatingMenu();
+  renderSidebar();
+  scheduleSave();
+}
+
+function openFloatingMenu(kind, anchor) {
+  closeFloatingMenu();
+  const menu = document.createElement("div");
+  menu.className = "tool-popover floating-menu";
+  menu.dataset.floatingMenu = kind;
+  if (kind === "timeframe") menu.innerHTML = TIMEFRAMES.map((item) => `<button type="button" data-menu-timeframe="${item.id}"><span>${item.id}</span><span class="tool-note">${item.label}</span></button>`).join("");
+  if (kind === "chart-type") menu.innerHTML = CHART_TYPES.map((item) => `<button type="button" data-menu-chart-type="${item.id}"><span class="tool-glyph">${icon(item.icon)}</span><span>${item.label}</span></button>`).join("");
+  if (kind === "templates") menu.innerHTML = `<button type="button" data-template="clean"><span>Clean chart</span><span class="tool-note">Reset indicators</span></button><button type="button" data-template="trend-momentum"><span>Trend &amp; momentum</span><span class="tool-note">SMA · RSI</span></button><button type="button" data-template="volume-trend"><span>Volume &amp; trend</span><span class="tool-note">EMA · VWAP</span></button>`;
+  if (kind === "more") menu.innerHTML = `<button type="button" data-more-action="workspace">Workspace library</button><button type="button" data-more-action="reset">Reset local workspace</button><button type="button" data-more-action="about">About OpenKline engine</button>`;
+  if (kind === "save") menu.innerHTML = `<button type="button" data-save-action="save"><span class="tool-glyph">${icon("save")}</span><span>Save workspace</span><span class="tool-note">Ctrl+S</span></button><button type="button" data-save-action="workspace"><span class="tool-glyph">${icon("sidebar")}</span><span>Workspace library</span></button>`;
+  if (kind === "replay") menu.innerHTML = `<button type="button" data-replay-action="play"><span class="tool-glyph">${icon("replay")}</span><span>Resume replay</span><span class="tool-note">Local fixture</span></button><button type="button" data-replay-action="pause"><span class="tool-glyph">${icon("pause")}</span><span>Pause replay</span></button><button type="button" data-replay-action="reset"><span class="tool-glyph">${icon("repeat")}</span><span>Reset replay</span></button>`;
+  if (kind === "watchlist") { const searchLabel = runtime.watchlistSearchOpen ? "Close search" : "Search watchlist"; const searchIcon = runtime.watchlistSearchOpen ? "close" : "search"; menu.innerHTML = `<button type="button" data-watchlist-menu-action="search"><span class="tool-glyph">${icon(searchIcon)}</span><span>${searchLabel}</span><span class="tool-note">/</span></button><button type="button" data-watchlist-menu-action="add"><span class="tool-glyph">${icon("plus")}</span><span>Add instrument</span></button><button type="button" data-watchlist-menu-action="sort"><span class="tool-glyph">${icon("sort")}</span><span>Sort by symbol</span></button>`; }
+  document.body.append(menu);
+  const rect = anchor.getBoundingClientRect();
+  menu.style.position = "fixed";
+  menu.style.left = `${Math.min(window.innerWidth - menu.offsetWidth - 9, Math.max(8, rect.left))}px`;
+  menu.style.top = `${Math.min(window.innerHeight - menu.offsetHeight - 9, rect.bottom + 5)}px`;
+  runtime.openMenu = menu;
+  menu.querySelectorAll("[data-menu-timeframe]").forEach((button) => button.addEventListener("click", () => selectTimeframe(button.dataset.menuTimeframe)));
+  menu.querySelectorAll("[data-menu-chart-type]").forEach((button) => button.addEventListener("click", () => { state.chartType = button.dataset.menuChartType; applyChartType(); closeFloatingMenu(); toast(`${activeChartType().label} view enabled`); }));
+  menu.querySelectorAll("[data-template]").forEach((button) => button.addEventListener("click", () => applyTemplate(button.dataset.template)));
+  menu.querySelectorAll("[data-save-action]").forEach((button) => button.addEventListener("click", () => { const action = button.dataset.saveAction; closeFloatingMenu(); if (action === "save") saveState(); else if (action === "workspace") openWorkspaceDialog(); }));
+  menu.querySelectorAll("[data-more-action]").forEach((button) => button.addEventListener("click", () => { const action = button.dataset.moreAction; closeFloatingMenu(); if (action === "workspace") openWorkspaceDialog(); else if (action === "reset") resetWorkspace(); else toast("OpenKline canvas engine · deterministic offline provider"); }));
+  menu.querySelectorAll("[data-watchlist-menu-action]").forEach((button) => button.addEventListener("click", () => { const action = button.dataset.watchlistMenuAction; closeFloatingMenu(); if (action === "search") { state.sidebarPanel = "watchlist"; state.sidebarOpen = true; runtime.watchlistSearchOpen = !runtime.watchlistSearchOpen; if (!runtime.watchlistSearchOpen) runtime.query = ""; renderSidebar(); if (runtime.watchlistSearchOpen) window.setTimeout(() => $("[data-watchlist-search]")?.focus(), 0); } else if (action === "add") openSymbolDialog(); else if (action === "sort") { state.watchlist = [...state.watchlist].sort(); renderSidebar(); scheduleSave(); toast("Watchlist sorted by symbol"); } }));
+  menu.querySelectorAll("[data-replay-action]").forEach((button) => button.addEventListener("click", () => { const action = button.dataset.replayAction; closeFloatingMenu(); if (action === "play") setReplayPaused(false); else if (action === "pause") setReplayPaused(true); else if (action === "reset") resetReplay(); }));
+}
+
+function closeFloatingMenu() {
+  runtime.openMenu?.remove();
+  runtime.openMenu = null;
+  $$(".floating-menu").forEach((item) => item.remove());
+}
+
+function resetWorkspace() {
+  localStorage.removeItem(STORAGE_KEY);
+  toast("Local workspace reset; reloading defaults");
+  window.setTimeout(() => location.reload(), 250);
+}
+
+function setCursorTool(tool) {
+  runtime.activeTool = tool;
+  runtime.eraseMode = tool === "eraser";
+  runtime.chart?.setDrawingCursorMode?.(tool);
+  $$("[data-tool],[data-favorite-start-tool]").forEach((button) => button.classList.toggle("active", (button.dataset.tool ?? button.dataset.favoriteStartTool) === tool));
+  if (tool === "eraser") toast("Eraser active · click a drawing to remove it");
+  else if (tool === "crosshair") toast("Crosshair active");
+  else toast("Cursor active");
+  renderDevDiagnostics();
+}
+
+function cycleMagnetMode() {
+  if (runtime.chart === null) return;
+  const current = runtime.chart.getDrawingWorkspaceState().snapMode;
+  const modes = ["none", "weak", "strong", "indicator"];
+  const normalized = current === "visible-ohlc" ? "strong" : current;
+  const next = modes[(modes.indexOf(normalized) + 1) % modes.length];
+  runtime.chart.setDrawingSnapMode(next);
+  syncDrawingWorkspaceControls();
+  renderDevDiagnostics();
+  toast(snapModeLabel(next));
+  scheduleSave();
+}
+
+function repeatLastDrawing() {
+  if (runtime.lastDrawingTool === null) {
+    toast("No drawing tool has been used yet", "error");
+    return;
+  }
+  startDrawing(runtime.lastDrawingTool);
+  toast(`Repeating ${runtime.lastDrawingTool.replaceAll("-", " ")}`);
+}
+
+function bindChrome() {
+  bindSidebarResizer();
+  $("#symbol-button").addEventListener("click", openSymbolDialog);
+  $("#timeframe-button").addEventListener("click", (event) => openFloatingMenu("timeframe", event.currentTarget));
+  $("#chart-type-button").addEventListener("click", (event) => openFloatingMenu("chart-type", event.currentTarget));
+  $("#indicators-button").addEventListener("click", openIndicatorDialog);
+  $("#templates-button").addEventListener("click", (event) => openFloatingMenu("templates", event.currentTarget));
+  $("#compare-button").addEventListener("click", () => openSymbolDialog("compare"));
+  $("#workspace-menu-button").addEventListener("click", (event) => openFloatingMenu("more", event.currentTarget));
+  $("#clear-comparison").addEventListener("click", clearComparison);
+  $("#alert-button").addEventListener("click", () => { state.sidebarPanel = "alerts"; state.sidebarOpen = true; updateSidebarVisibility(); renderSidebar(); });
+  $("#replay-button").addEventListener("click", (event) => openFloatingMenu("replay", event.currentTarget));
+  $("#undo-button").addEventListener("click", () => { runtime.chart?.undoDrawing(); renderSidebar(); toast("Undo"); });
+  $("#redo-button").addEventListener("click", () => { runtime.chart?.redoDrawing(); renderSidebar(); toast("Redo"); });
+  $("#save-button").addEventListener("click", () => saveState());
+  $("#save-menu-button").addEventListener("click", (event) => openFloatingMenu("save", event.currentTarget));
+  $("#screenshot-button").addEventListener("click", () => { const canvas = chartHost.querySelector("canvas"); if (!canvas) return; const link = document.createElement("a"); link.download = `${state.symbol}-${state.timeframe}-openkline.png`; link.href = canvas.toDataURL("image/png"); link.click(); toast("Chart image exported"); });
+  $("#settings-button").addEventListener("click", openSettingsDialog);
+  $("#theme-button").addEventListener("click", () => setTheme(state.theme === "dark" ? "light" : "dark"));
+  $("#fullscreen-button").addEventListener("click", () => { if (document.fullscreenElement) document.exitFullscreen(); else appShell.requestFullscreen?.(); });
+  $("#more-button").addEventListener("click", (event) => openFloatingMenu("more", event.currentTarget));
+  $("#auto-scale-button").addEventListener("click", () => {
+    setScale("auto");
+    $("#auto-scale-button").classList.add("active");
+    toast("Automatic price scale restored; time viewport preserved");
+  });
+  $("#fit-button").addEventListener("click", () => {
+    runtime.chart?.fitContent();
+    toast("All loaded data fitted horizontally and vertically");
+  });
+  $("#reset-view-button").addEventListener("click", () => {
+    if (typeof runtime.chart?.resetZoom === "function") runtime.chart.resetZoom();
+    else {
+      runtime.chart?.resetView();
+      runtime.chart?.resetPriceScale();
+    }
+    toast("Chart viewport, candle spacing, and price scale reset");
+  });
+  $("#lock-drawings-button").addEventListener("click", lockAllDrawings);
+  $("#keep-drawing-button").addEventListener("click", () => { if (runtime.chart === null) return; const active = !runtime.chart.getDrawingWorkspaceState().keepDrawing; runtime.chart.setDrawingKeepActive(active); syncDrawingWorkspaceControls(); toast(active ? "Keep drawing enabled" : "Keep drawing disabled"); scheduleSave(); });
+  $("#magnet-button").addEventListener("click", cycleMagnetMode);
+  $("#repeat-drawing-button").addEventListener("click", repeatLastDrawing);
+  $("#hide-drawings-button").addEventListener("click", hideAllDrawings);
+  $("#remove-drawing-button").addEventListener("click", deleteSelectedDrawing);
+  $("#sidebar-collapse").addEventListener("click", () => { state.sidebarOpen = false; updateSidebarVisibility(); });
+  $("#sidebar-toggle-button").addEventListener("click", () => { state.sidebarOpen = !state.sidebarOpen; updateSidebarVisibility(); });
+  $("#go-latest-button").addEventListener("click", () => { runtime.chart?.resetView(); toast("Following latest candle"); });
+  $("#bottom-panel-button").addEventListener("click", () => { state.bottomPanelOpen = !state.bottomPanelOpen; $("#bottom-panel").hidden = !state.bottomPanelOpen; if (state.bottomPanelOpen) renderBottomPanel(); scheduleSave(); });
+  $("#bottom-panel-close").addEventListener("click", () => { state.bottomPanelOpen = false; $("#bottom-panel").hidden = true; scheduleSave(); });
+  $("#scale-button").addEventListener("click", () => { const next = state.scaleMode === "linear" ? "logarithmic" : state.scaleMode === "logarithmic" ? "percentage" : state.scaleMode === "percentage" ? "indexed" : "linear"; setScale(next); });
+  $("#timezone-select").addEventListener("change", (event) => { state.timezone = event.target.value; runtime.chart?.setOptions({ timeZone: state.timezone }); updateSummary(); scheduleSave(); });
+  $$('[data-range]').forEach((button) => button.addEventListener("click", () => setRange(Number(button.dataset.range))));
+  $$(".sidebar-tab[data-panel]").forEach((button) => button.addEventListener("click", () => { state.sidebarPanel = button.dataset.panel; state.sidebarOpen = true; updateSidebarVisibility(); renderSidebar(); }));
+  $("[data-tool=cursor]").addEventListener("click", () => setCursorTool("cursor"));
+  $("[data-tool=crosshair]").addEventListener("click", () => setCursorTool("crosshair"));
+  $("[data-tool=demonstration]").addEventListener("click", () => setCursorTool("demonstration"));
+  $("[data-tool=magic]").addEventListener("click", () => setCursorTool("magic"));
+  $("[data-tool=eraser]").addEventListener("click", () => setCursorTool("eraser"));
+  $("#drawing-tool-search")?.addEventListener("input", renderDrawingGroups);
+  $("#drawing-groups")?.addEventListener("click", (event) => {
+    const favoriteTool = event.target.closest("[data-favorite-start-tool]");
+    if (favoriteTool instanceof HTMLElement) {
+      event.stopPropagation();
+      startDrawing(favoriteTool.dataset.startTool);
+      return;
+    }
+    const button = event.target.closest("[data-group]");
+    if (!(button instanceof HTMLElement)) return;
+    event.stopPropagation();
+    openDrawingMenu(button.dataset.group, button);
+  });
+  $("#drawing-menu-root")?.addEventListener("click", (event) => {
+    const favorite = event.target.closest("[data-favorite-tool]");
+    if (favorite instanceof HTMLElement) {
+      event.stopPropagation();
+      const type = favorite.dataset.favoriteTool;
+      if (type === undefined) return;
+      const isFavorite = state.favoriteTools.includes(type);
+      state.favoriteTools = isFavorite ? state.favoriteTools.filter((item) => item !== type) : [...state.favoriteTools, type];
+      favorite.classList.toggle("active", !isFavorite);
+      favorite.setAttribute("aria-pressed", String(!isFavorite));
+      renderFavoriteRail();
+      favorite.setAttribute("aria-label", `${isFavorite ? "Remove" : "Add"} ${type.replaceAll("-", " ")} favorite`);
+      favorite.setAttribute("title", `${isFavorite ? "Remove from" : "Add to"} favorites`);
+      scheduleSave();
+      return;
+    }
+    const button = event.target.closest("[data-start-tool]");
+    if (!(button instanceof HTMLElement)) return;
+    event.stopPropagation();
+    startDrawing(button.dataset.startTool);
+  });
+
+  $("#symbol-search").addEventListener("input", renderSymbolResults);
+  $("#indicator-search").addEventListener("input", renderIndicatorDialog);
+  $$('[data-chart-settings-tab]').forEach((button) => button.addEventListener("click", () => { runtime.chartSettingsTab = button.dataset.chartSettingsTab ?? "symbol"; renderChartSettingsPanels(); }));
+  $("#apply-settings").addEventListener("click", (event) => { event.preventDefault(); applySettings(); $("#settings-dialog").close(); });
+  $$('[data-drawing-settings-tab]').forEach((button) => button.addEventListener("click", () => { captureDrawingSettingsDraft(); runtime.drawingSettingsTab = button.dataset.drawingSettingsTab; renderDrawingSettingsBody(); }));
+  $("#drawing-settings-body")?.addEventListener("input", () => { captureDrawingSettingsDraft(); previewDrawingSettings(); });
+  $("#drawing-settings-body")?.addEventListener("change", () => { captureDrawingSettingsDraft(); previewDrawingSettings(); });
+  $("#apply-drawing-settings").addEventListener("click", (event) => { event.preventDefault(); if (applyDrawingSettings()) $("#drawing-settings-dialog").close(); });
+  $("#drawing-settings-dialog")?.addEventListener("cancel", () => cancelDrawingSettings());
+  $("#drawing-settings-dialog")?.addEventListener("close", () => { if (!runtime.drawingSettingsApplying) cancelDrawingSettings(); runtime.drawingSettingsApplying = false; });
+  $("#save-workspace-dialog").addEventListener("click", (event) => { event.preventDefault(); saveState(); $("#workspace-dialog").close(); });
+  $("#reset-workspace").addEventListener("click", resetWorkspace);
+
+  chartHost.addEventListener("dblclick", () => {
+    const drawing = selectedDrawing();
+    if (drawing !== null && runtime.chart?.getDrawingCursorMode?.() === "cursor") openDrawingSettings(drawing.id);
+  });
+
+  chartHost.addEventListener("contextmenu", (event) => {
+    event.preventDefault();
+    const menu = $("#context-menu");
+    const canvas = chartHost.querySelector("canvas");
+    const pane = runtime.chart?.getPrimaryDrawingPaneBounds();
+    const rect = canvas?.getBoundingClientRect();
+    const x = rect === undefined ? 0 : event.clientX - rect.left;
+    const y = rect === undefined ? 0 : event.clientY - rect.top;
+    const priceAxis = pane !== null && pane !== undefined && ((x >= 0 && x < pane.left) || (x > pane.right && x <= pane.chartWidth)) && y >= pane.top && y <= pane.bottom;
+    runtime.contextMenuMode = priceAxis ? "price-scale" : "chart";
+    const drawing = selectedDrawing();
+    $("#context-menu-title").textContent = priceAxis ? "Price scale" : drawing === null ? "Chart actions" : "Drawing actions";
+    $("#generic-context-actions").hidden = priceAxis;
+    $("#drawing-context-actions").hidden = priceAxis || drawing === null;
+    $("#price-scale-context-actions").hidden = !priceAxis;
+    updatePriceScaleMenu();
+    menu.hidden = false;
+    menu.style.left = `${Math.min(window.innerWidth - 225, Math.max(4, event.clientX))}px`;
+    menu.style.top = `${Math.min(window.innerHeight - 260, Math.max(4, event.clientY))}px`;
+  });
+  $$('[data-context-action]').forEach((button) => button.addEventListener("click", () => { const action = button.dataset.contextAction; $("#context-menu").hidden = true; if (action === "fit") runtime.chart?.fitContent(); if (action === "reset") runtime.chart?.resetView(); if (action === "delete") deleteSelectedDrawing(); if (action === "hide") hideAllDrawings(); }));
+  $$('[data-drawing-context-action]').forEach((button) => button.addEventListener("click", () => { const drawing = selectedDrawing(); const action = button.dataset.drawingContextAction; $("#context-menu").hidden = true; if (!drawing || !runtime.chart) return; if (action === "settings") openDrawingSettings(drawing.id); else if (action === "clone") runtime.chart.cloneDrawing(drawing.id); else if (action === "copy") runtime.chart.copySelectedDrawings?.(); else if (action === "group") { const groups = runtime.chart.getDrawingGroups?.() ?? []; const id = groups[0]?.id ?? runtime.chart.createDrawingGroup?.("Annotations")?.id; if (id) runtime.chart.groupSelectedDrawings?.(id); } else if (action === "lock") runtime.chart.setDrawingLocked(drawing.id, drawing.style.locked !== true); else if (action === "hide") runtime.chart.setDrawingVisibility(drawing.id, drawing.style.visible === false); renderDrawingToolbar(); renderSidebar(); scheduleSave(); }));
+  $$('[data-scale-action]').forEach((button) => button.addEventListener("click", () => {
+    const action = button.dataset.scaleAction;
+    $("#context-menu").hidden = true;
+    if (action === "mode") setScale(button.dataset.scaleMode);
+    else if (action === "auto") setScale("auto");
+    else if (action === "reset") runtime.chart?.resetPriceScale();
+    else if (action === "invert") {
+      state.scaleInvert = !state.scaleInvert;
+      applyScaleToChart();
+      scheduleSave();
+    } else if (action === "price-only") {
+      state.scalePriceChartOnly = !state.scalePriceChartOnly;
+      applyScaleToChart();
+      scheduleSave();
+    }
+  }));
+  document.addEventListener("click", (event) => {
+    if (runtime.openMenu && !runtime.openMenu.contains(event.target) && !event.target.closest("#timeframe-button,#chart-type-button,#templates-button,#replay-button,#more-button,#workspace-menu-button,#save-menu-button,[data-watchlist-more],[data-details-more]")) closeFloatingMenu();
+    if (runtime.drawingMenu && !runtime.drawingMenu.contains(event.target) && !event.target.closest("#drawing-groups")) closeDrawingMenu();
+    if (!event.target.closest("#context-menu")) $("#context-menu").hidden = true;
+  });
+  document.addEventListener("keydown", (event) => {
+    if (event.key === "Escape") { closeFloatingMenu(); closeDrawingMenu(); $("#context-menu").hidden = true; runtime.chart?.cancelDrawing(); }
+    if (event.key === "/" && !["INPUT", "TEXTAREA"].includes(document.activeElement?.tagName)) { event.preventDefault(); openSymbolDialog(); }
+    if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "s") { event.preventDefault(); saveState(); }
+    if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "z") { event.preventDefault(); runtime.chart?.undoDrawing(); renderSidebar(); }
+    if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "y") { event.preventDefault(); runtime.chart?.redoDrawing(); renderSidebar(); }
+    if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "d" && !["INPUT", "TEXTAREA"].includes(document.activeElement?.tagName)) { event.preventDefault(); runtime.chart?.cloneSelectedDrawings?.(); renderSidebar(); renderDrawingToolbar(); scheduleSave(); }
+    if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "c" && !["INPUT", "TEXTAREA"].includes(document.activeElement?.tagName)) { event.preventDefault(); runtime.chart?.copySelectedDrawings?.(); toast("Selected drawings copied"); }
+    if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "v" && !["INPUT", "TEXTAREA"].includes(document.activeElement?.tagName)) { event.preventDefault(); runtime.chart?.pasteCopiedDrawings?.(); renderSidebar(); renderDrawingToolbar(); scheduleSave(); }
+    if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "a" && !["INPUT", "TEXTAREA"].includes(document.activeElement?.tagName)) { event.preventDefault(); runtime.chart?.selectAllDrawings?.(); renderSidebar(); renderDrawingToolbar(); }
+    if ((event.ctrlKey || event.metaKey) && !event.shiftKey && event.key.toLowerCase() === "g" && !["INPUT", "TEXTAREA"].includes(document.activeElement?.tagName)) { event.preventDefault(); const groups = runtime.chart?.getDrawingGroups?.() ?? []; const id = groups[0]?.id ?? runtime.chart?.createDrawingGroup?.("Annotations")?.id; if (id) runtime.chart?.groupSelectedDrawings?.(id); renderSidebar(); scheduleSave(); }
+    if ((event.ctrlKey || event.metaKey) && event.shiftKey && event.key.toLowerCase() === "g" && !["INPUT", "TEXTAREA"].includes(document.activeElement?.tagName)) { event.preventDefault(); runtime.chart?.ungroupSelectedDrawings?.(); renderSidebar(); scheduleSave(); }
+    if (event.key === "Delete" && !["INPUT", "TEXTAREA"].includes(document.activeElement?.tagName)) deleteSelectedDrawing();
+  });
+}
+
+function updateSidebarVisibility() {
+  const sidebar = $("#right-sidebar");
+  const mobile = window.matchMedia("(max-width: 820px)").matches;
+  applySidebarWidth();
+  sidebar.classList.toggle("collapsed", !state.sidebarOpen && !mobile);
+  sidebar.classList.toggle("mobile-open", state.sidebarOpen && mobile);
+  const collapse = $("#sidebar-collapse");
+  if (collapse instanceof HTMLElement) collapse.innerHTML = icon(mobile ? "close" : state.sidebarOpen ? "chevronRight" : "chevronLeft");
+  $("#bottom-panel").hidden = !state.bottomPanelOpen;
+  scheduleSave();
+}
+
+function bootstrap() {
+  const saved = loadState();
+  if (saved !== null) Object.assign(state, saved.state);
+  if (saved === null && window.matchMedia("(max-width: 820px)").matches) state.sidebarOpen = false;
+  const tokenStyle = document.createElement("style");
+  tokenStyle.dataset.openklineTokens = "";
+  tokenStyle.textContent = designSystemTokenCss;
+  document.head.append(tokenStyle);
+  installDesignTheme(document.documentElement, state.theme);
+  applySidebarWidth();
+  const diagnostics = $("#dev-diagnostic");
+  if (diagnostics instanceof HTMLElement && new URLSearchParams(window.location.search).get("diagnostics") !== "1") diagnostics.hidden = true;
+  renderStaticIcons();
+  bindChrome();
+  initializeChart(saved?.chart ?? null);
+  updateSidebarVisibility();
+  $("#bottom-panel").hidden = !state.bottomPanelOpen;
+  if (state.bottomPanelOpen) renderBottomPanel();
+  window.addEventListener("resize", updateSidebarVisibility);
+  window.addEventListener("beforeunload", () => {
+    runtime.unsubscribe?.forEach((unsubscribe) => unsubscribe());
+    window.clearInterval(runtime.streamTimer);
+    window.clearTimeout(runtime.saveTimer);
+    saveState(false);
+    const chart = runtime.chart;
+    runtime.chart = null;
+    chart?.destroy();
+  });
+}
+
+bootstrap();

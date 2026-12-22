@@ -23,6 +23,12 @@ evidence and remaining gates are recorded in
 
 The authoritative product vision is a professional, framework-independent,
 client-side financial charting library that application developers can embed as
+an independent alternative to existing commercial chart suites. OpenKline is not a hosted
+trading website, SaaS platform, broker, market-data service, or standalone cloud
+product. It must not require an OpenKline-operated backend, account system,
+database, cloud service, billing, authentication infrastructure, or mandatory
+network request. Hosts own their data, providers, persistence, credentials, and
+optional external services.
 
 ## 1. Repository state and scope boundary
 
@@ -824,6 +830,9 @@ accounts, authentication, billing, telemetry, cloud storage, or a network
 connection. A host may add its own alerts, accounts, or service integrations;
 those remain host responsibilities and are not OpenKline-operated services.
 
+The design uses general industry feature discovery to define OpenKline's
+product requirements. It does not copy third-party code, assets, branding, or
+interaction implementation, and it makes no drop-in API promise.
 
 ## 19. Existing capability and gap matrix
 
@@ -1029,6 +1038,9 @@ interface OpenKlineWidget {
 
 The final API must use the repository's existing `Chart`, `Datafeed`, indicator,
 drawing, plugin, workspace, and cancellation types where compatible. It must
+not promise drop-in compatibility with other charting APIs. Symbol and timeframe
+changes must define whether datafeed replacement is atomic, how stale responses
+are ignored, and which workspace fields remain stable.
 
 Every imperative method must have deterministic disposal behavior and explicit
 error/status events. UI actions must call the same methods rather than adding a
@@ -1216,6 +1228,8 @@ direction explicitly excludes:
   required exchange integration;
 - broker connectivity, live order placement, actual exchange execution, or a
   claim that simulated fills are observed transactions;
+- copying third-party code, assets, branding, proprietary behavior, or promising
+  unsupported drop-in API compatibility;
 - copying the private Next.js Studio application directly into a public package;
 - public exports, protected API-baseline changes, package publication, npm
   release, tags, GitHub releases, or GitHub Actions without separate approval;
@@ -1249,6 +1263,14 @@ roadmap or public API adoption:
 >
 > This authorization does not permit an OpenKline backend, SaaS/cloud/account/
 > billing/authentication service, mandatory network calls, broker/live
+> execution, untrusted plugin execution, copied third-party code/assets/
+> branding, direct copying of the private Studio, protected API-baseline
+> changes, unapproved public exports, npm publication, tags, releases, GitHub
+> Actions, license changes, Phase 16.5, or closure of browser/device/
+> accessibility/legal/release gates. All data, credentials, persistence, and
+> optional host services remain host-owned. Any simulated results remain
+> explicitly distinct from observed exchange transactions. Any scope change
+> requires separate explicit authorization.
 
 The current authorizations cover source, focused tests, technical
 documentation, Conventional Commits, and direct pushes for the bounded

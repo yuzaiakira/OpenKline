@@ -1,4 +1,5 @@
 /** Shared Widget DOM control helpers. */
+import { createDesignButton } from "../design-system/components.js";
 
 let controlSerial = 0;
 
@@ -32,9 +33,5 @@ export function select(document: Document, label: string, values: readonly strin
 }
 
 export function button(document: Document, label: string, text: string): HTMLButtonElement {
-  const element = document.createElement("button");
-  element.type = "button";
-  element.setAttribute("aria-label", label);
-  element.textContent = text;
-  return element;
+  return createDesignButton(document, { label, text });
 }

@@ -1,18 +1,22 @@
+import { designSystemComponentCss } from "../design-system/components.js";
+import { designTokensToCss } from "../design-system/tokens.js";
+
 export const STYLE_MARKER = "data-openkline-widget-style";
 
 const widgetStyleRegistry = new WeakMap<Document, { element: HTMLStyleElement; count: number; owned: boolean }>();
 
 export const WIDGET_CSS = `
 [data-openkline-widget] {
-  --openkline-widget-bg: #0f172a;
-  --openkline-widget-panel: #111827;
+${designTokensToCss("dark")}
+  --openkline-widget-bg: var(--ok-color-canvas);
+  --openkline-widget-panel: var(--ok-color-surface);
   /* Border tokens target WCAG 2.2 AA 1.4.11 (≥3:1) against panel/bg surfaces. */
-  --openkline-widget-border: #64748b;
-  --openkline-widget-text: #e2e8f0;
-  --openkline-widget-muted: #cbd5e1;
-  --openkline-widget-focus: #38bdf8;
-  --openkline-widget-active: #1d4ed8;
-  --openkline-widget-danger: #fecaca;
+  --openkline-widget-border: var(--ok-color-border-strong);
+  --openkline-widget-text: var(--ok-color-text);
+  --openkline-widget-muted: var(--ok-color-text-muted);
+  --openkline-widget-focus: var(--ok-color-focus);
+  --openkline-widget-active: var(--ok-color-accent-soft);
+  --openkline-widget-danger: var(--ok-color-negative);
   box-sizing: border-box;
   position: relative;
   display: flex;
@@ -29,14 +33,15 @@ export const WIDGET_CSS = `
   font: 13px/1.4 system-ui, sans-serif;
 }
 [data-openkline-widget][data-theme="light"] {
-  --openkline-widget-bg: #f8fafc;
-  --openkline-widget-panel: #ffffff;
-  --openkline-widget-border: #64748b;
-  --openkline-widget-text: #0f172a;
-  --openkline-widget-muted: #334155;
-  --openkline-widget-focus: #0369a1;
-  --openkline-widget-active: #93c5fd;
-  --openkline-widget-danger: #b91c1c;
+${designTokensToCss("light")}
+  --openkline-widget-bg: var(--ok-color-canvas);
+  --openkline-widget-panel: var(--ok-color-surface);
+  --openkline-widget-border: var(--ok-color-border-strong);
+  --openkline-widget-text: var(--ok-color-text);
+  --openkline-widget-muted: var(--ok-color-text-muted);
+  --openkline-widget-focus: var(--ok-color-focus);
+  --openkline-widget-active: var(--ok-color-accent-soft);
+  --openkline-widget-danger: var(--ok-color-negative);
 }
 @media (prefers-reduced-motion: reduce) {
   [data-openkline-widget],
@@ -394,6 +399,7 @@ export const WIDGET_CSS = `
     width: 100%;
   }
 }
+${designSystemComponentCss}
 `;
 
 export interface AcquireWidgetStylesOptions {

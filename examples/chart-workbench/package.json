@@ -1,0 +1,9 @@
+{
+  "name": "openkline-chart-workbench-demo",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "node ../../scripts/serve-example.mjs",
+    "build": "npm --prefix ../.. run build"
+  }
+}

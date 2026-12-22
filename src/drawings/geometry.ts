@@ -308,6 +308,7 @@ export const flagMarkerTool = createMarkerTool("flag-marker", "flag");
 export const verticalAnnotationLabelTool = createAnnotationTool("vertical-annotation-label", 1, 1, false, "vertical");
 export const horizontalAnnotationLabelTool = createAnnotationTool("horizontal-annotation-label", 1, 1, false, "horizontal");
 
+// Additional drawing tools. Each has a dedicated definition so it can be
 // independently configured, rendered and hit-tested through the public API.
 export const disjointChannelTool = createDisjointChannelTool();
 export const doubleCurveTool = createDoubleCurveTool();

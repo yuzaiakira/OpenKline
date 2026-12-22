@@ -91,3 +91,9 @@ This report is delivered in the subsequent documentation handoff commit.
 
 ## Remaining work
 
+The repository must not be described as a complete professional charting Phase 1
+platform yet. Remaining work includes volume/line/area series, external REST
+and WebSocket adapters, session/timeframe normalization, drawing tools,
+indicators, plugin SDK, KlineScript, accessibility UI, visual regression, and
+Canvas2D/browser performance profiling. These are recorded as deferred rather
+than represented by placeholders.

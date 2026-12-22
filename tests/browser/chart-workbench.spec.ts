@@ -1,0 +1,527 @@
+import { expect, test } from "@playwright/test";
+
+declare global {
+  interface Window {
+    __openklineDemo: {
+      readonly chart: {
+        addDrawing(type: string, options: { points: readonly { time: number; price: number }[] }): { getSnapshot(): { points: readonly { time: number; price: number }[] } };
+        getDrawings(): readonly { points: readonly { time: number; price: number }[] }[];
+        getPrimaryDrawingPaneBounds(): { left: number; right: number; top: number; bottom: number; chartHeight: number };
+        getPriceScaleOptions(): { autoScale?: boolean; axisTickCount?: number; range?: { min: number; max: number } };
+        getPriceScaleState(): { activeMode: string };
+        getVisibleRange(): { from: number; to: number };
+        resetPriceScale(): void;
+      };
+      readonly state: { readonly gridOpacity: number };
+      readonly candles: readonly { time: number; close: number }[];
+    };
+    readonly __openklineChartWorkbenchChart: any;
+  }
+}
+
+const route = "/examples/chart-workbench/index.html";
+
+test.describe("independently designed OpenKline example", () => {
+  test("loads the real chart and switches symbol, timeframe, type, and indicator", async ({ page }) => {
+    await page.goto(route, { waitUntil: "networkidle" });
+    await expect(page.locator("#chart-host canvas")).toHaveCount(1);
+    await expect.poll(() => page.evaluate(() => window.__openklineDemo.chart.getPriceScaleOptions().axisTickCount)).toBe(24);
+
+    await page.locator("#symbol-button").click();
+    await page.locator("#symbol-search").fill("ETH");
+    await page.locator('[data-dialog-symbol="ETHUSDT"]').click();
+    await expect(page.locator("#chart-symbol")).toHaveText("ETHUSDT");
+
+    await page.locator("#timeframe-button").click();
+    await page.locator('[data-menu-timeframe="1h"]').click();
+    await expect(page.locator("#toolbar-timeframe")).toHaveText("1h");
+
+    await page.locator("#chart-type-button").click();
+    await page.locator('[data-menu-chart-type="line"]').click();
+    await page.locator("#indicators-button").click();
+    await page.locator('[data-add-indicator="SMA"]').click();
+    await expect(page.locator("#indicator-dialog")).toBeVisible();
+    await page.locator("#indicator-dialog .modal-close").click();
+    await expect(page.locator("#status-message")).toContainText("Line");
+  });
+
+  test("creates coordinate-anchored drawings and manages them in the object tree", async ({ page }) => {
+    await page.goto(route, { waitUntil: "networkidle" });
+    await page.locator("[data-group=trend]").click();
+    await page.locator('.drawing-menu [data-start-tool="trend-line"]').click();
+    const canvas = page.locator("#chart-host canvas");
+    await canvas.click({ position: { x: 440, y: 260 } });
+    await canvas.click({ position: { x: 760, y: 400 } });
+    await page.locator('[data-panel="objects"]').click();
+    await expect(page.locator(".object-item")).toHaveCount(1);
+    await page.locator("[data-hide-all]").click();
+    await expect(page.locator(".object-item.is-hidden")).toHaveCount(1);
+    await page.locator('[data-remove-drawing]').click();
+    await expect(page.locator(".object-item")).toHaveCount(0);
+  });
+
+  test("persists theme and chart workspace state", async ({ page }) => {
+    await page.goto(route, { waitUntil: "networkidle" });
+    await page.locator("#theme-button").click();
+    await page.locator("#save-button").click();
+    await expect(page.locator("#toast-region")).toContainText("Workspace saved locally");
+    await page.reload({ waitUntil: "networkidle" });
+    await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
+  });
+
+  test("applies the chart grid opacity setting through the real chart theme", async ({ page }) => {
+    await page.goto(route, { waitUntil: "networkidle" });
+    await page.locator("#settings-button").click();
+    await page.locator('[data-chart-settings-tab="appearance"]').click();
+    await page.locator("#grid-opacity").fill("28");
+    await page.locator("#apply-settings").click();
+    await expect.poll(() => page.evaluate(() => window.__openklineDemo.state.gridOpacity)).toBe(28);
+    await page.reload({ waitUntil: "networkidle" });
+    await expect.poll(() => page.evaluate(() => window.__openklineDemo.state.gridOpacity)).toBe(28);
+  });
+
+  test("keeps comparison, templates, and eraser controls connected to chart state", async ({ page }) => {
+    await page.goto(route, { waitUntil: "networkidle" });
+
+    await page.locator("#compare-button").click();
+    await page.locator('[data-dialog-symbol="ETHUSDT"]').click();
+    await expect(page.locator("#chart-comparison")).toBeVisible();
+    await expect(page.locator("#chart-comparison-symbol")).toHaveText("ETHUSDT");
+    await page.locator("#clear-comparison").click();
+    await expect(page.locator("#chart-comparison")).toBeHidden();
+
+    await page.locator("#templates-button").click();
+    await page.locator('[data-template="trend-momentum"]').click();
+    await page.locator("#indicators-button").click();
+    await expect(page.locator("#indicator-results .indicator-row").filter({ hasText: "Active" })).toHaveCount(2);
+    await page.locator("#indicator-dialog .modal-close").click();
+
+    await page.locator("[data-group=trend]").click();
+    await page.locator('.drawing-menu [data-start-tool="trend-line"]').click();
+    const canvas = page.locator("#chart-host canvas");
+    await canvas.click({ position: { x: 440, y: 260 } });
+    await canvas.click({ position: { x: 760, y: 400 } });
+    await page.locator("[data-tool=eraser]").click();
+    await canvas.click({ position: { x: 600, y: 330 } });
+    await page.locator('[data-panel="objects"]').click();
+    await expect(page.locator(".object-item")).toHaveCount(0);
+  });
+
+  test("keeps the compact workspace entry point connected to the workspace menu", async ({ page }) => {
+    await page.goto(route, { waitUntil: "networkidle" });
+    await page.locator("#workspace-menu-button").click();
+    await expect(page.locator('[data-floating-menu="more"]')).toContainText("Workspace library");
+    await page.keyboard.press("Escape");
+    await expect(page.locator('[data-floating-menu="more"]')).toHaveCount(0);
+  });
+
+  test("keeps the workspace usable on mobile without horizontal overflow", async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto(route, { waitUntil: "networkidle" });
+    await expect(page.locator("#right-sidebar")).not.toHaveClass(/mobile-open/);
+    await page.locator("#sidebar-toggle-button").click();
+    await expect(page.locator("#right-sidebar")).toHaveClass(/mobile-open/);
+    const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+    expect(overflow).toBeLessThanOrEqual(1);
+    await page.locator("#sidebar-collapse").click();
+    await expect(page.locator("#right-sidebar")).not.toHaveClass(/mobile-open/);
+  });
+
+  test("resizes and persists the desktop right sidebar", async ({ page }) => {
+    await page.goto(route, { waitUntil: "networkidle" });
+    const sidebar = page.locator("#right-sidebar");
+    const handle = page.locator("#sidebar-resizer");
+    await expect(handle).toBeVisible();
+    const initialWidth = await sidebar.evaluate((element) => element.getBoundingClientRect().width);
+    await handle.focus();
+    await page.keyboard.press("ArrowLeft");
+    const expandedWidth = await sidebar.evaluate((element) => element.getBoundingClientRect().width);
+    expect(expandedWidth).toBeGreaterThan(initialWidth);
+    await expect(handle).toHaveAttribute("aria-valuenow", String(Math.round(expandedWidth)));
+    await page.waitForTimeout(650);
+    await page.reload({ waitUntil: "networkidle" });
+    const restoredWidth = await sidebar.evaluate((element) => element.getBoundingClientRect().width);
+    expect(Math.abs(restoredWidth - expandedWidth)).toBeLessThanOrEqual(1);
+    const handleBox = await handle.boundingBox();
+    expect(handleBox).not.toBeNull();
+    await page.mouse.move((handleBox?.x ?? 0) + 4, (handleBox?.y ?? 0) + 160);
+    await page.mouse.down();
+    await page.mouse.move((handleBox?.x ?? 0) - 48, (handleBox?.y ?? 0) + 160, { steps: 4 });
+    await page.mouse.up();
+    const draggedWidth = await sidebar.evaluate((element) => element.getBoundingClientRect().width);
+    expect(draggedWidth).toBeGreaterThan(restoredWidth);
+    await handle.focus();
+    await page.keyboard.press("Home");
+    await expect(handle).toHaveAttribute("aria-valuenow", "286");
+    await page.keyboard.press("End");
+    await expect(handle).toHaveAttribute("aria-valuenow", "480");
+    await page.keyboard.press("Enter");
+    const resetWidth = await sidebar.evaluate((element) => element.getBoundingClientRect().width);
+    expect(Math.abs(resetWidth - 348)).toBeLessThanOrEqual(1);
+  });
+
+  test("moves the price viewport vertically without mutating candles or drawing anchors", async ({ page }) => {
+    await page.goto(route, { waitUntil: "networkidle" });
+    const before = await page.evaluate(() => {
+      const demo = window.__openklineDemo;
+      const drawing = demo.chart.addDrawing("trend-line", {
+        points: [
+          { time: demo.candles[20]!.time, price: demo.candles[20]!.close },
+          { time: demo.candles[60]!.time, price: demo.candles[60]!.close },
+        ],
+      });
+      const canvas = document.querySelector<HTMLCanvasElement>("#chart-host canvas")!.getBoundingClientRect();
+      return {
+        canvas: { left: canvas.left, top: canvas.top },
+        pane: demo.chart.getPrimaryDrawingPaneBounds(),
+        close: demo.candles.at(-1)!.close,
+        points: drawing.getSnapshot().points,
+        autoScale: demo.chart.getPriceScaleOptions().autoScale,
+      };
+    });
+    const x = before.canvas.left + (before.pane.left + before.pane.right) / 2;
+    const y = before.canvas.top + (before.pane.top + before.pane.bottom) / 2;
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x, y + 70, { steps: 4 });
+    await page.mouse.up();
+    const after = await page.evaluate(() => {
+      const demo = window.__openklineDemo;
+      return {
+        close: demo.candles.at(-1)!.close,
+        points: demo.chart.getDrawings()[0]!.points,
+        autoScale: demo.chart.getPriceScaleOptions().autoScale,
+        range: demo.chart.getPriceScaleOptions().range,
+      };
+    });
+    expect(after.close).toBe(before.close);
+    expect(after.points).toEqual(before.points);
+    expect(after.autoScale).toBe(false);
+    expect(after.range).toBeDefined();
+    await page.evaluate(() => window.__openklineDemo.chart.resetPriceScale());
+    await expect.poll(() => page.evaluate(() => window.__openklineDemo.chart.getPriceScaleOptions().autoScale)).toBe(true);
+  });
+
+  test("resizes the price and time axes independently", async ({ page }) => {
+    await page.goto(route, { waitUntil: "networkidle" });
+    const geometry = await page.evaluate(() => {
+      const canvas = document.querySelector<HTMLCanvasElement>("#chart-host canvas")!.getBoundingClientRect();
+      const pane = window.__openklineDemo.chart.getPrimaryDrawingPaneBounds();
+      return { canvas: { left: canvas.left, top: canvas.top }, pane };
+    });
+    const priceX = geometry.canvas.left + geometry.pane.left / 2;
+    const priceY = geometry.canvas.top + (geometry.pane.top + geometry.pane.bottom) / 2;
+    const initialPrice = await page.evaluate(() => window.__openklineDemo.chart.getPriceScaleOptions());
+    await page.mouse.move(priceX, priceY);
+    await page.mouse.down();
+    await page.mouse.move(priceX, priceY - 60, { steps: 4 });
+    await page.mouse.up();
+    const scaledPrice = await page.evaluate(() => window.__openklineDemo.chart.getPriceScaleOptions());
+    expect(scaledPrice.autoScale).toBe(false);
+    expect(scaledPrice.range).not.toEqual(initialPrice.range);
+
+    await page.evaluate(() => window.__openklineDemo.chart.resetPriceScale());
+    const initialTime = await page.evaluate(() => window.__openklineDemo.chart.getVisibleRange());
+    const timeX = geometry.canvas.left + (geometry.pane.left + geometry.pane.right) / 2;
+    const timeY = geometry.canvas.top + geometry.pane.chartHeight - 12;
+    await page.mouse.move(timeX, timeY);
+    await page.mouse.down();
+    await page.mouse.move(timeX + 100, timeY, { steps: 4 });
+    await page.mouse.up();
+    const scaledTime = await page.evaluate(() => window.__openklineDemo.chart.getVisibleRange());
+    expect(scaledTime.to - scaledTime.from).not.toBe(initialTime.to - initialTime.from);
+  });
+
+  test("switches real price-scale modes and exposes the price-axis menu", async ({ page }) => {
+    await page.goto(route, { waitUntil: "networkidle" });
+    const initialClose = await page.evaluate(() => window.__openklineDemo.candles.at(-1)!.close);
+    for (const [button, mode] of [["Log", "logarithmic"], ["Percent", "percentage"], ["Indexed 100", "indexed"], ["Regular", "linear"]] as const) {
+      await page.locator("#scale-button").click();
+      await expect(page.locator("#scale-button")).toHaveText(button);
+      await expect.poll(() => page.evaluate(() => window.__openklineDemo.chart.getPriceScaleState().activeMode)).toBe(mode);
+    }
+    expect(await page.evaluate(() => window.__openklineDemo.candles.at(-1)!.close)).toBe(initialClose);
+
+    const geometry = await page.evaluate(() => {
+      const canvas = document.querySelector<HTMLCanvasElement>("#chart-host canvas")!.getBoundingClientRect();
+      const pane = window.__openklineDemo.chart.getPrimaryDrawingPaneBounds();
+      return { x: canvas.left + pane.left / 2, y: canvas.top + (pane.top + pane.bottom) / 2 };
+    });
+    await page.mouse.click(geometry.x, geometry.y, { button: "right" });
+    await expect.poll(() => page.locator("#price-scale-context-actions").evaluate((element) => !(element as HTMLElement).hidden)).toBe(true);
+    await page.locator('[data-scale-mode="logarithmic"]').click();
+    await expect.poll(() => page.evaluate(() => window.__openklineDemo.chart.getPriceScaleState().activeMode)).toBe("logarithmic");
+  });
+
+  test("connects Auto, Fit, and Reset controls to the real viewport engine", async ({ page }) => {
+    await page.goto(route, { waitUntil: "networkidle" });
+    await page.waitForFunction(() => Boolean((globalThis as { __openklineChartWorkbenchChart?: unknown }).__openklineChartWorkbenchChart));
+    const initial = await page.evaluate(() => {
+      const chart = (globalThis as unknown as {
+        __openklineChartWorkbenchChart: {
+          getData(): unknown[];
+          getViewportState(): { visibleCount: number; priceScale: { autoScale: boolean } };
+        };
+      }).__openklineChartWorkbenchChart;
+      return { length: chart.getData().length, viewport: chart.getViewportState() };
+    });
+    await page.evaluate(() => (globalThis as unknown as { __openklineChartWorkbenchChart: { setVerticalZoom(scale: number): void } }).__openklineChartWorkbenchChart.setVerticalZoom(0.5));
+    await page.locator("#auto-scale-button").click();
+    const auto = await page.evaluate(() => (globalThis as unknown as { __openklineChartWorkbenchChart: { getViewportState(): { priceScale: { autoScale: boolean } } } }).__openklineChartWorkbenchChart.getViewportState());
+    expect(auto.priceScale.autoScale).toBe(true);
+
+    await page.locator("#fit-button").click();
+    const fit = await page.evaluate(() => {
+      const chart = (globalThis as unknown as { __openklineChartWorkbenchChart: { getVisibleRange(): { from: number; to: number }; getViewportState(): { priceScale: { autoScale: boolean } } } }).__openklineChartWorkbenchChart;
+      return { range: chart.getVisibleRange(), auto: chart.getViewportState().priceScale.autoScale };
+    });
+    expect(fit.range).toEqual({ from: 0, to: initial.length });
+    expect(fit.auto).toBe(true);
+
+    await page.locator("#reset-view-button").click();
+    const reset = await page.evaluate(() => (globalThis as unknown as { __openklineChartWorkbenchChart: { getViewportState(): { visibleCount: number; priceScale: { autoScale: boolean } } } }).__openklineChartWorkbenchChart.getViewportState());
+    expect(reset.visibleCount).toBeLessThanOrEqual(initial.viewport.visibleCount);
+    expect(reset.priceScale.autoScale).toBe(true);
+  });
+
+  test("exposes the professional drawing toolbar, settings tabs, and multi-select object actions", async ({ page }) => {
+    await page.goto(route, { waitUntil: "networkidle" });
+    await page.locator("[data-group=trend]").click();
+    await page.locator('.drawing-menu [data-start-tool="trend-line"]').click();
+    const canvas = page.locator("#chart-host canvas");
+    await canvas.click({ position: { x: 430, y: 250 } });
+    await canvas.click({ position: { x: 760, y: 390 } });
+    await expect(page.locator("#drawing-floating-toolbar")).toBeVisible();
+    await page.locator("[data-toolbar-settings]").click();
+    await expect(page.locator("#drawing-settings-dialog")).toBeVisible();
+    await page.locator('[data-drawing-settings-tab="style"]').click();
+    await expect(page.locator("[data-setting-line-style]")).toBeVisible();
+    await page.locator('[data-drawing-settings-tab="inputs"]').click();
+    await page.locator("[data-setting-name]").fill("Primary trend");
+    await page.locator("#apply-drawing-settings").click();
+    await page.locator('[data-panel="objects"]').click();
+    await expect(page.locator(".object-item")).toContainText("Primary trend");
+    await page.locator("[data-multi-select]").check();
+    await expect(page.locator(".panel-heading")).toContainText("1 selected");
+  });
+
+  test("renders the complete Core drawing catalog through unclipped delegated menus", async ({ page }) => {
+    await page.goto(route, { waitUntil: "networkidle" });
+    await page.waitForFunction(() => Boolean(window.__openklineChartWorkbenchChart));
+    const catalog: Array<{ type: string; category: string }> = await page.evaluate(() => window.__openklineChartWorkbenchChart.getDrawingTools().filter((tool: { aliasOf?: string }) => tool.aliasOf === undefined).map((tool: { type: string; category?: string }) => ({ type: tool.type, category: tool.category ?? "trend" })));
+    expect(catalog.length).toBe(96);
+    for (const category of [...new Set(catalog.map((tool) => tool.category))]) {
+      const group = page.locator("[data-group=\"" + category + "\"]");
+      await group.click();
+      const menu = page.locator("#drawing-menu-root .drawing-menu");
+      await expect(menu).toBeVisible();
+      expect(await menu.evaluate((element) => element.parentElement?.id)).toBe("drawing-menu-root");
+      const menuTypes = await menu.locator("[data-start-tool]").evaluateAll((buttons) => buttons.map((button) => (button as HTMLElement).dataset.startTool));
+      expect(new Set(menuTypes)).toEqual(new Set(catalog.filter((tool) => tool.category === category).map((tool) => tool.type)));
+      const box = await menu.boundingBox();
+      expect(box).not.toBeNull();
+      expect(box!.x).toBeGreaterThanOrEqual(0);
+      expect(box!.y).toBeGreaterThanOrEqual(0);
+      expect(box!.x + box!.width).toBeLessThanOrEqual(await page.evaluate(() => window.innerWidth));
+      await page.keyboard.press("Escape");
+    }
+    await expect(page.locator("[data-dev-registered-count]")).toHaveText("99");
+    await expect(page.locator("[data-dev-ui-count]")).toHaveText("96");
+    await expect(page.locator("[data-dev-missing-ui]")).toHaveText("none");
+    await expect(page.locator("[data-dev-missing-core]")).toHaveText("none");
+  });
+
+  test("does not duplicate delegated tool activation after repeated menu opens", async ({ page }) => {
+    await page.goto(route, { waitUntil: "networkidle" });
+    await page.evaluate(() => {
+      const chart = window.__openklineChartWorkbenchChart;
+      let activations = 0;
+      chart.subscribe("toolActivation", (event: { active: boolean; type: string }) => {
+        if (event.active && event.type === "trend-line") activations += 1;
+      });
+      (window as unknown as { __drawingActivationCount: () => number }).__drawingActivationCount = () => activations;
+    });
+    for (let index = 0; index < 5; index += 1) {
+      await page.locator("[data-group=trend]").click();
+      await page.keyboard.press("Escape");
+    }
+    await page.locator("[data-group=trend]").click();
+    await page.locator('.drawing-menu [data-start-tool="trend-line"]').click();
+    await expect.poll(() => page.evaluate(() => (window as unknown as { __drawingActivationCount: () => number }).__drawingActivationCount())).toBe(1);
+    await expect.poll(() => page.evaluate(() => window.__openklineChartWorkbenchChart.getActiveDrawingTool())).toBe("trend-line");
+    await page.keyboard.press("Escape");
+  });
+
+  test("arbitrates crosshair, drawing anchors, keep-drawing, and magnet modes", async ({ page }) => {
+    await page.goto(route, { waitUntil: "networkidle" });
+    const geometry = await page.evaluate(() => {
+      const canvas = document.querySelector<HTMLCanvasElement>("#chart-host canvas")!.getBoundingClientRect();
+      const pane = window.__openklineChartWorkbenchChart.getPrimaryDrawingPaneBounds();
+      return {
+        first: { x: canvas.left + pane.left + 80, y: canvas.top + pane.top + 80 },
+        second: { x: canvas.left + pane.left + 280, y: canvas.top + pane.top + 160 },
+      };
+    });
+    await page.evaluate(() => {
+      const chart = window.__openklineChartWorkbenchChart;
+      chart.setDrawingCursorMode("crosshair");
+      chart.startDrawing("trend-line");
+    });
+    await page.mouse.click(geometry.first.x, geometry.first.y);
+    await page.mouse.click(geometry.second.x, geometry.second.y);
+    await expect.poll(() => page.evaluate(() => window.__openklineChartWorkbenchChart.getDrawings().length)).toBe(1);
+
+    await page.locator("#keep-drawing-button").click();
+    await expect.poll(() => page.evaluate(() => window.__openklineChartWorkbenchChart.getDrawingWorkspaceState().keepDrawing)).toBe(true);
+    await page.locator("#magnet-button").click();
+    await expect.poll(() => page.evaluate(() => window.__openklineChartWorkbenchChart.getDrawingWorkspaceState().snapMode)).toBe("weak");
+    await page.locator("#magnet-button").click();
+    await expect.poll(() => page.evaluate(() => window.__openklineChartWorkbenchChart.getDrawingWorkspaceState().snapMode)).toBe("strong");
+    await page.locator("#repeat-drawing-button").click();
+    await expect.poll(() => page.evaluate(() => window.__openklineChartWorkbenchChart.getActiveDrawingTool())).toBe("trend-line");
+    await page.keyboard.press("Escape");
+  });
+
+  test("creates every canonical drawing through its rendered toolbar workflow", async ({ page }) => {
+    test.setTimeout(120_000);
+    const pageErrors: string[] = [];
+    const consoleErrors: string[] = [];
+    page.on("pageerror", (error) => pageErrors.push(error.message));
+    page.on("console", (message) => { if (message.type() === "error") consoleErrors.push(message.text()); });
+    await page.goto(route, { waitUntil: "networkidle" });
+    await page.waitForFunction(() => Boolean((globalThis as { __openklineChartWorkbenchChart?: unknown }).__openklineChartWorkbenchChart));
+    const tools: Array<{ type: string; category: string; minPoints: number; maxPoints: number; anchorCreation?: string }> = await page.evaluate(() => window.__openklineChartWorkbenchChart.getDrawingTools()
+      .filter((tool: { aliasOf?: string }) => tool.aliasOf === undefined)
+      .map((tool: { type: string; category?: string; minPoints: number; maxPoints: number; anchorCreation?: string }) => ({ type: tool.type, category: tool.category ?? "trend", minPoints: tool.minPoints, maxPoints: tool.maxPoints, anchorCreation: tool.anchorCreation })));
+    expect(tools).toHaveLength(96);
+    await page.evaluate(() => {
+      const chart = window.__openklineChartWorkbenchChart;
+      chart.setDrawingSnapMode("none");
+      chart.setDrawingKeepActive(false);
+    });
+    const canvas = page.locator("#chart-host canvas");
+    const positions = await page.evaluate(() => {
+      const canvas = document.querySelector<HTMLCanvasElement>("#chart-host canvas")!.getBoundingClientRect();
+      const pane = window.__openklineChartWorkbenchChart.getPrimaryDrawingPaneBounds();
+      const x = [0.12, 0.24, 0.36, 0.48, 0.60, 0.72, 0.82, 0.90].map((ratio) => canvas.left + pane.left + (pane.right - pane.left) * ratio);
+      const y = [0.20, 0.32, 0.44, 0.56, 0.68, 0.78, 0.30, 0.62].map((ratio) => canvas.top + pane.top + (pane.bottom - pane.top) * ratio);
+      return x.map((value, index) => ({ x: value, y: y[index]! }));
+    });
+
+    for (const tool of tools) {
+      await test.step(tool.type, async () => {
+        await page.locator(`[data-group="${tool.category}"]`).click();
+        await page.locator(`.drawing-menu [data-start-tool="${tool.type}"]`).click();
+        await expect.poll(() => page.evaluate(() => window.__openklineChartWorkbenchChart.getActiveDrawingTool())).toBe(tool.type);
+        if (tool.anchorCreation === "freehand") {
+          await page.mouse.move(positions[0]!.x, positions[0]!.y);
+          await page.mouse.down();
+          for (const position of positions.slice(1, 3)) await page.mouse.move(position!.x, position!.y, { steps: 2 });
+          await page.mouse.up();
+        } else {
+          const anchorPositions = tool.type === "long-position"
+            ? [positions[3]!, positions[4]!, positions[1]!]
+            : tool.type === "short-position"
+              ? [positions[2]!, positions[1]!, positions[4]!]
+              : tool.type === "risk-reward"
+                ? [positions[3]!, positions[4]!, positions[1]!]
+              : positions.slice(0, tool.minPoints);
+          for (const position of anchorPositions) await page.mouse.click(position!.x, position!.y);
+          if (tool.maxPoints > tool.minPoints) {
+            await canvas.focus();
+            await page.keyboard.press("Enter");
+          }
+        }
+        await expect.poll(() => page.evaluate(() => window.__openklineChartWorkbenchChart.getDrawings().length)).toBe(1);
+        await page.locator("[data-toolbar-settings]").click();
+        await page.locator('[data-drawing-settings-tab="style"]').click();
+        await page.locator("[data-setting-color]").fill("#ff00aa");
+        await page.locator("#apply-drawing-settings").click();
+        const result = await page.evaluate(() => {
+          const chart = window.__openklineChartWorkbenchChart;
+          const drawing = chart.getDrawings()[0];
+          if (drawing === undefined) return null;
+          const renderItem = chart.getDrawingRenderItems().find((item: { snapshot: { id: string } }) => item.snapshot.id === drawing.id);
+          return {
+            id: drawing.id,
+            type: drawing.type,
+            pointCount: drawing.points.length,
+            selected: chart.getSelectedDrawingId() === drawing.id,
+            geometryCount: renderItem?.geometries.length ?? 0,
+            color: drawing.style.color,
+          };
+        });
+        expect(result?.type).toBe(tool.type);
+        expect(result?.pointCount).toBeGreaterThanOrEqual(tool.minPoints);
+        expect(result?.selected).toBe(true);
+        expect(result?.geometryCount).toBeGreaterThan(0);
+        expect(result?.color).toBe("#ff00aa");
+        await page.evaluate((id) => window.__openklineChartWorkbenchChart.removeDrawing(id), result!.id);
+        await expect.poll(() => page.evaluate(() => window.__openklineChartWorkbenchChart.getDrawings().length)).toBe(0);
+      });
+    }
+    expect(pageErrors).toEqual([]);
+    expect(consoleErrors).toEqual([]);
+  });
+
+  test("keeps settings drafts across tabs and applies coordinate/style edits as one commit", async ({ page }) => {
+    await page.goto(route, { waitUntil: "networkidle" });
+    await page.locator("[data-group=trend]").click();
+    await page.locator('.drawing-menu [data-start-tool="trend-line"]').click();
+    const canvas = page.locator("#chart-host canvas");
+    await canvas.click({ position: { x: 420, y: 250 } });
+    await canvas.click({ position: { x: 740, y: 390 } });
+    await page.locator("[data-toolbar-settings]").click();
+    await page.locator('[data-drawing-settings-tab="coordinates"]').click();
+    await page.locator('[data-setting-point-time="0"]').fill("123");
+    await page.locator('[data-setting-point-price="0"]').fill("456.5");
+    await page.locator('[data-drawing-settings-tab="style"]').click();
+    await page.locator("[data-setting-color]").fill("#ff00aa");
+    await page.locator('[data-drawing-settings-tab="coordinates"]').click();
+    await expect(page.locator('[data-setting-point-time="0"]')).toHaveValue("123");
+    await expect(page.locator('[data-setting-point-price="0"]')).toHaveValue("456.5");
+    await page.locator('[data-drawing-settings-tab="inputs"]').click();
+    await page.locator("[data-setting-name]").fill("Edited trend");
+    await page.locator("#apply-drawing-settings").click();
+    const snapshot = await page.evaluate(() => window.__openklineChartWorkbenchChart.getDrawings()[0]);
+    expect(snapshot.name).toBe("Edited trend");
+    expect(snapshot.points[0]).toEqual({ time: 123, price: 456.5 });
+    expect(snapshot.style.color).toBe("#ff00aa");
+  });
+
+  test("cancels drawing drafts and restores committed objects after reload", async ({ page }) => {
+    await page.goto(route, { waitUntil: "networkidle" });
+    await page.locator("[data-group=trend]").click();
+    await page.locator('.drawing-menu [data-start-tool="trend-line"]').click();
+    const canvas = page.locator("#chart-host canvas");
+    await canvas.click({ position: { x: 420, y: 250 } });
+    await canvas.click({ position: { x: 740, y: 390 } });
+    await page.locator("[data-toolbar-settings]").click();
+    await page.locator("[data-setting-name]").fill("Discarded draft");
+    await page.keyboard.press("Escape");
+    await expect(page.locator("#drawing-settings-dialog")).toBeHidden();
+    let snapshot = await page.evaluate(() => window.__openklineChartWorkbenchChart.getDrawings()[0]);
+    expect(snapshot.name).toBeUndefined();
+
+    await page.locator("[data-toolbar-settings]").click();
+    await page.locator("[data-setting-name]").fill("Persisted trend");
+    await page.locator("#apply-drawing-settings").click();
+    await page.locator("#save-button").click();
+    await page.reload({ waitUntil: "networkidle" });
+    await page.locator('[data-panel="objects"]').click();
+    await expect(page.locator(".object-item")).toContainText("Persisted trend");
+    snapshot = await page.evaluate(() => window.__openklineChartWorkbenchChart.getDrawings()[0]);
+    expect(snapshot.name).toBe("Persisted trend");
+  });
+
+  test("exposes build provenance in the development server and diagnostic panel", async ({ page, request }) => {
+    await page.goto(route, { waitUntil: "networkidle" });
+    const response = await request.get("/__openkline/diagnostics");
+    expect(response.ok()).toBe(true);
+    const diagnostics = await response.json();
+    expect(diagnostics.gitSha).toMatch(/^[0-9a-f]{40}$/);
+    expect(diagnostics.coreBuildIdentifier).toContain("openkline-core@");
+    expect(response.headers()["cache-control"]).toContain("no-store");
+    await expect(page.locator("[data-dev-core-build]")).not.toHaveText("loading…");
+  });
+});

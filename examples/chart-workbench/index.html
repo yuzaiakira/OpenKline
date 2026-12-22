@@ -1,0 +1,288 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="description" content="OpenKline independently designed professional charting demo" />
+    <title>OpenKline Chart Workbench</title>
+    <link rel="icon" href="./brand-mark.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="./styles.css" />
+  </head>
+  <body>
+    <div class="app-shell" id="app-shell">
+      <header class="topbar" aria-label="Chart workspace toolbar">
+        <div class="brand-lockup" title="OpenKline offline demo">
+          <button class="brand-mark brand-menu" id="workspace-menu-button" aria-haspopup="menu" aria-label="Open workspace menu" title="Open workspace menu" type="button"><span data-icon="menu"></span></button>
+          <span class="brand-name">OpenKline</span>
+          <span class="brand-divider" aria-hidden="true"></span>
+          <span class="brand-context">Chart Workbench</span>
+        </div>
+        <div class="toolbar-group primary-toolbar">
+          <button class="toolbar-button symbol-button" id="symbol-button" aria-haspopup="dialog" title="Change symbol (/)" type="button">
+            <span class="symbol-star" aria-hidden="true"><span data-icon="star"></span></span>
+            <span id="toolbar-symbol">AAPL</span>
+            <span class="toolbar-muted" id="toolbar-exchange">SAMPLE</span>
+            <span class="chevron" aria-hidden="true"><span data-icon="chevronDown"></span></span>
+          </button>
+          <button class="toolbar-button icon-button" id="compare-button" type="button" title="Compare another symbol"><span data-icon="compare"></span></button>
+          <span class="toolbar-divider chrome-divider" aria-hidden="true"></span>
+          <button class="toolbar-button compact-button" id="timeframe-button" aria-haspopup="menu" title="Time interval" type="button"><span id="toolbar-timeframe">1D</span><span class="chevron" aria-hidden="true"><span data-icon="chevronDown"></span></span></button>
+          <span class="toolbar-divider chrome-divider" aria-hidden="true"></span>
+          <button class="toolbar-button icon-button chart-type-button" id="chart-type-button" aria-haspopup="menu" title="Chart type" type="button"><span id="toolbar-chart-type-icon" aria-hidden="true"></span><span class="chevron" aria-hidden="true"><span data-icon="chevronDown"></span></span></button>
+          <span class="toolbar-divider" aria-hidden="true"></span>
+          <button class="toolbar-button" id="indicators-button" type="button" title="Indicators and strategies"><span class="toolbar-leading-icon" data-icon="chartLine"></span><span>Indicators</span></button>
+          <button class="toolbar-button" id="templates-button" type="button" title="Apply chart template"><span class="toolbar-leading-icon" data-icon="save"></span><span>Templates</span></button>
+          <button class="toolbar-button" id="alert-button" type="button" title="Create alert"><span class="toolbar-leading-icon" data-icon="bell"></span><span>Alert</span></button>
+          <button class="toolbar-button replay-button" id="replay-button" aria-haspopup="menu" aria-pressed="false" type="button" title="Deterministic replay controls"><span class="toolbar-leading-icon" data-icon="replay"></span><span>Replay</span></button>
+        </div>
+        <div class="toolbar-group history-toolbar" aria-label="Chart history">
+          <button class="toolbar-button icon-button" id="undo-button" title="Undo drawing (Ctrl+Z)" type="button"><span data-icon="undo"></span></button>
+          <button class="toolbar-button icon-button" id="redo-button" title="Redo drawing (Ctrl+Y)" type="button"><span data-icon="redo"></span></button>
+        </div>
+        <div class="toolbar-spacer"></div>
+        <div class="toolbar-group utility-toolbar">
+          <span class="demo-badge"><span class="status-dot"></span> DEMO DATA</span>
+          <span class="save-control"><button class="toolbar-button save-button" id="save-button" title="Save workspace (Ctrl+S)" type="button"><span data-icon="save"></span><span class="save-label">Save</span></button><button class="toolbar-button icon-button save-menu-button" id="save-menu-button" aria-haspopup="menu" title="Save workspace options" type="button"><span class="chevron" aria-hidden="true"><span data-icon="chevronDown"></span></span></button></span>
+          <button class="toolbar-button icon-button" id="screenshot-button" title="Export chart image" type="button"><span data-icon="camera"></span></button>
+          <button class="toolbar-button icon-button" id="settings-button" title="Chart settings" type="button"><span data-icon="settings"></span></button>
+          <button class="toolbar-button icon-button" id="theme-button" title="Toggle theme" type="button"><span data-icon="moon"></span></button>
+          <button class="toolbar-button icon-button" id="fullscreen-button" title="Fullscreen" type="button"><span data-icon="fullscreen"></span></button>
+          <button class="toolbar-button menu-button" id="more-button" aria-haspopup="menu" title="More workspace actions" type="button"><span data-icon="more"></span></button>
+        </div>
+      </header>
+
+      <main class="workspace" id="workspace">
+        <aside class="left-rail" aria-label="Drawing tools">
+          <div class="rail-section rail-cursor-tools">
+            <button class="rail-button active" data-tool="cursor" title="Cursor" aria-label="Cursor" type="button"><span data-icon="cursor"></span></button>
+          </div>
+          <div class="rail-divider"></div>
+          <label class="rail-tool-search" title="Search drawing tools"><span data-icon="search" aria-hidden="true"></span><input id="drawing-tool-search" aria-label="Search drawing tools" placeholder="Tools" /></label>
+          <div class="rail-groups" id="drawing-groups"></div>
+          <div class="rail-footer">
+            <button class="rail-button" data-tool="crosshair" title="Crosshair" aria-label="Crosshair" type="button"><span data-icon="crosshair"></span></button>
+            <button class="rail-button" data-tool="demonstration" title="Demonstration cursor" aria-label="Demonstration cursor" type="button"><span data-icon="dot"></span></button>
+            <button class="rail-button" data-tool="magic" title="Magic cursor" aria-label="Magic cursor" type="button"><span data-icon="magic"></span></button>
+            <button class="rail-button" data-tool="eraser" title="Eraser" aria-label="Eraser" type="button"><span data-icon="eraser"></span></button>
+            <button class="rail-button" id="keep-drawing-button" title="Keep drawing active" aria-label="Keep drawing active" type="button"><span data-icon="infinity"></span></button>
+            <button class="rail-button" id="magnet-button" title="Magnet snap" aria-label="Magnet snap" type="button"><span data-icon="magnet"></span></button>
+            <button class="rail-button" id="repeat-drawing-button" title="Repeat last drawing tool" aria-label="Repeat last drawing tool" type="button"><span data-icon="repeat"></span></button>
+            <button class="rail-button" id="lock-drawings-button" title="Lock all drawings" aria-label="Lock all drawings" type="button"><span data-icon="lock"></span></button>
+            <button class="rail-button" id="hide-drawings-button" title="Hide all drawings" aria-label="Hide all drawings" type="button"><span data-icon="eye"></span></button>
+            <button class="rail-button" id="remove-drawing-button" title="Remove selected drawing" aria-label="Remove selected drawing" type="button"><span data-icon="trash"></span></button>
+          </div>
+        </aside>
+
+        <section class="chart-stage" aria-label="OpenKline chart workspace">
+          <div class="chart-header-overlay">
+            <div class="chart-instrument">
+              <span class="chart-instrument-mark" id="chart-instrument-mark" aria-hidden="true"></span>
+              <span class="chart-symbol" id="chart-symbol">AAPL</span>
+              <span class="chart-exchange" id="chart-exchange">Sample Equity A · 1D · SAMPLE</span>
+              <span class="chart-session-badges" aria-label="Local session status">
+                <span class="chart-session-badge" id="chart-session-badge">EXTENDED</span>
+              </span>
+              <span class="chart-feed-badge" id="chart-feed-badge">LOCAL DATA</span>
+              <span class="chart-last" id="chart-last">—</span>
+              <span class="chart-change positive" id="chart-change">—</span>
+              <span class="chart-ohlc" id="chart-ohlc" aria-label="Open high low close values">O — H — L — C —</span>
+              <span class="chart-comparison" id="chart-comparison" hidden>vs <strong id="chart-comparison-symbol"></strong><button id="clear-comparison" type="button" aria-label="Remove comparison"><span data-icon="close"></span></button></span>
+            </div>
+            <div class="chart-status-actions">
+              <button class="header-action active" id="auto-scale-button" title="Automatic price scale; keep the current time viewport" type="button">Auto</button>
+              <button class="header-action" id="fit-button" title="Fit all loaded data horizontally and vertically" type="button">Fit</button>
+              <button class="header-action" id="reset-view-button" title="Reset time range, candle spacing, and price scale" type="button">Reset</button>
+            </div>
+          </div>
+          <div class="chart-quote-badges" id="chart-quote-badges" role="group" aria-label="Local fixture bid and ask quotes">
+            <span class="chart-quote-badge chart-quote-sell"><strong id="chart-sell-price">—</strong><small>SELL</small></span>
+            <span class="chart-quote-badge chart-quote-buy"><strong id="chart-buy-price">—</strong><small>BUY</small></span>
+          </div>
+          <div class="chart-volume-overlay" id="chart-volume" aria-label="Volume"><span>Vol</span> <strong id="chart-volume-value">—</strong></div>
+          <div class="chart-host" id="chart-host" tabindex="-1" aria-label="Interactive OpenKline financial chart"></div>
+          <details class="dev-diagnostic" id="dev-diagnostic">
+            <summary>DEV DIAGNOSTICS</summary>
+            <div id="dev-diagnostic-body" class="dev-diagnostic-body"><div class="dev-diagnostic-row"><span>Core</span><code>Loading…</code></div></div>
+          </details>
+          <div class="drawing-floating-toolbar" id="drawing-floating-toolbar" hidden aria-label="Selected drawing toolbar"></div>
+          <div class="crosshair-readout" id="crosshair-readout" aria-live="polite" hidden></div>
+          <div class="chart-watermark" aria-hidden="true">OPENKLINE</div>
+          <div class="context-menu" id="context-menu" role="menu" hidden>
+            <div class="context-menu-title" id="context-menu-title">Chart actions</div>
+            <div id="generic-context-actions">
+              <button type="button" data-context-action="fit"><span data-icon="expand"></span>Fit chart to data</button>
+              <button type="button" data-context-action="reset"><span data-icon="repeat"></span>Reset chart view</button>
+              <span class="context-separator"></span>
+              <button type="button" data-context-action="delete"><span data-icon="trash"></span>Delete selected drawing</button>
+              <button type="button" data-context-action="hide"><span data-icon="eyeOff"></span>Hide all drawings</button>
+            </div>
+            <div id="drawing-context-actions" hidden>
+              <span class="context-separator"></span>
+              <div class="context-menu-section-label">Selected drawing</div>
+              <button type="button" data-drawing-context-action="settings"><span data-icon="settings"></span>Open drawing settings</button>
+              <button type="button" data-drawing-context-action="clone"><span data-icon="copy"></span>Clone drawing</button>
+              <button type="button" data-drawing-context-action="copy"><span data-icon="copy"></span>Copy selection</button>
+              <button type="button" data-drawing-context-action="group"><span data-icon="objectTree"></span>Add selection to group</button>
+              <button type="button" data-drawing-context-action="lock"><span data-icon="lock"></span>Toggle lock</button>
+              <button type="button" data-drawing-context-action="hide"><span data-icon="eye"></span>Toggle visibility</button>
+            </div>
+            <div id="price-scale-context-actions" hidden>
+              <div class="context-menu-section-label">Price scale</div>
+              <button type="button" data-scale-action="auto"><span data-icon="chartLine"></span>Auto scale <span class="context-check" data-scale-check="auto"><span data-icon="check"></span></span></button>
+              <button type="button" data-scale-action="reset"><span data-icon="repeat"></span>Reset scale</button>
+              <span class="context-separator"></span>
+              <button type="button" data-scale-mode="linear" data-scale-action="mode"><span data-icon="chartLine"></span>Regular <span class="context-check"><span data-icon="check"></span></span></button>
+              <button type="button" data-scale-mode="logarithmic" data-scale-action="mode"><span data-icon="chartLine"></span>Logarithmic <span class="context-check"><span data-icon="check"></span></span></button>
+              <button type="button" data-scale-mode="percentage" data-scale-action="mode"><span data-icon="chartLine"></span>Percent <span class="context-check"><span data-icon="check"></span></span></button>
+              <button type="button" data-scale-mode="indexed" data-scale-action="mode"><span data-icon="chartLine"></span>Indexed to 100 <span class="context-check"><span data-icon="check"></span></span></button>
+              <button type="button" data-scale-action="invert"><span data-icon="redo"></span>Invert scale <span class="context-check" data-scale-check="invert"><span data-icon="check"></span></span></button>
+              <button type="button" data-scale-action="price-only"><span data-icon="chartCandles"></span>Scale price chart only <span class="context-check" data-scale-check="price-only"><span data-icon="check"></span></span></button>
+            </div>
+          </div>
+        </section>
+
+        <aside class="right-sidebar" id="right-sidebar" aria-label="Workspace panels">
+          <div class="sidebar-resizer" id="sidebar-resizer" role="separator" aria-orientation="vertical" aria-valuemin="286" aria-valuemax="480" aria-valuenow="348" aria-label="Resize right sidebar" title="Resize right sidebar" tabindex="0"></div>
+          <div class="sidebar-tabs" role="tablist" aria-label="Chart panels">
+            <button class="sidebar-tab active" data-panel="watchlist" role="tab" aria-selected="true" title="Watchlist" type="button"><span data-icon="watchlist"></span></button>
+            <button class="sidebar-tab" data-panel="details" role="tab" aria-selected="false" title="Symbol details" type="button"><span data-icon="info"></span></button>
+            <button class="sidebar-tab" data-panel="alerts" role="tab" aria-selected="false" title="Alerts" type="button"><span data-icon="bell"></span></button>
+            <button class="sidebar-tab" data-panel="objects" role="tab" aria-selected="false" title="Object tree" type="button"><span data-icon="objectTree"></span></button>
+            <button class="sidebar-tab" data-panel="data" role="tab" aria-selected="false" title="Data window" type="button"><span data-icon="data"></span></button>
+            <button class="sidebar-tab sidebar-collapse" id="sidebar-collapse" title="Collapse sidebar" aria-label="Collapse sidebar" type="button"><span data-icon="chevronRight"></span></button>
+          </div>
+          <div class="sidebar-content" id="sidebar-content"></div>
+        </aside>
+      </main>
+
+      <nav class="bottom-toolbar" aria-label="Chart navigation controls">
+        <div class="range-buttons" role="group" aria-label="Visible range">
+          <button class="bottom-button" data-range="0.03" type="button">1D</button>
+          <button class="bottom-button" data-range="0.12" type="button">5D</button>
+          <button class="bottom-button" data-range="0.25" type="button">1M</button>
+          <button class="bottom-button" data-range="0.5" type="button">3M</button>
+          <button class="bottom-button" data-range="0.75" type="button">6M</button>
+          <button class="bottom-button" data-range="0.9" type="button">YTD</button>
+          <button class="bottom-button" data-range="0.96" type="button">1Y</button>
+          <button class="bottom-button" data-range="0.985" type="button">5Y</button>
+          <button class="bottom-button active" data-range="1" type="button">All</button>
+        </div>
+        <span class="bottom-divider"></span>
+        <button class="bottom-button" id="go-latest-button" type="button"><span data-icon="chevronRight"></span><span>Go to latest</span></button>
+        <button class="bottom-button" id="bottom-panel-button" type="button"><span data-icon="panel"></span><span>Panel</span></button>
+        <span class="bottom-spacer"></span>
+        <label class="bottom-select-label">Timezone <select id="timezone-select" aria-label="Timezone"><option value="UTC">UTC</option><option value="America/New_York">New York</option><option value="Europe/London">London</option><option value="Asia/Tokyo">Tokyo</option></select></label>
+        <button class="bottom-button" id="scale-button" title="Cycle price scale" type="button">Regular</button>
+        <button class="bottom-button" id="sidebar-toggle-button" title="Toggle right sidebar" type="button"><span data-icon="sidebar"></span><span>Sidebar</span></button>
+      </nav>
+      <section class="bottom-panel" id="bottom-panel" hidden aria-label="Bottom chart panel">
+        <div class="bottom-panel-header"><strong id="bottom-panel-title">Data window</strong><button class="icon-button" id="bottom-panel-close" type="button" aria-label="Close bottom panel"><span data-icon="close"></span></button></div>
+        <div class="bottom-panel-body" id="bottom-panel-body">Hover a candle to inspect its OHLC values.</div>
+      </section>
+      <footer class="status-bar">
+        <span><span class="status-dot"></span> Connected to deterministic local provider</span>
+        <span id="status-message">Ready</span>
+        <span class="status-spacer"></span>
+        <span id="status-bars">360 bars</span>
+        <span>UTC</span>
+        <span>OpenKline Canvas</span>
+      </footer>
+    </div>
+
+    <div id="drawing-menu-root" class="drawing-menu-root" aria-live="polite"></div>
+
+    <dialog class="modal" id="symbol-dialog" aria-labelledby="symbol-dialog-title">
+      <form method="dialog" class="modal-card" id="symbol-form">
+        <div class="modal-header"><div><span class="eyebrow">MARKET</span><h2 id="symbol-dialog-title">Search symbol</h2></div><button class="modal-close" value="cancel" aria-label="Close symbol dialog" type="submit"><span data-icon="close"></span></button></div>
+        <label class="modal-search"><span data-icon="search"></span><input id="symbol-search" autocomplete="off" placeholder="Search symbol or company" aria-label="Search symbol" /></label>
+        <div class="recent-label">Favorites &amp; instruments</div>
+        <div class="symbol-results" id="symbol-results"></div>
+      </form>
+    </dialog>
+
+    <dialog class="modal" id="indicator-dialog" aria-labelledby="indicator-dialog-title">
+      <form method="dialog" class="modal-card indicator-card" id="indicator-form">
+        <div class="modal-header"><div><span class="eyebrow">OPENKLINE LIBRARY</span><h2 id="indicator-dialog-title">Indicators &amp; strategies</h2></div><button class="modal-close" value="cancel" aria-label="Close indicator dialog" type="submit"><span data-icon="close"></span></button></div>
+        <label class="modal-search"><span data-icon="search"></span><input id="indicator-search" autocomplete="off" placeholder="Search indicators" aria-label="Search indicators" /></label>
+        <div class="indicator-layout"><div class="indicator-categories" id="indicator-categories"></div><div class="indicator-results" id="indicator-results"></div></div>
+      </form>
+    </dialog>
+
+    <dialog class="modal" id="settings-dialog" aria-labelledby="settings-dialog-title">
+      <form method="dialog" class="modal-card settings-card" id="settings-form">
+        <div class="modal-header"><div><span class="eyebrow">CHART CONFIGURATION</span><h2 id="settings-dialog-title">Chart settings</h2></div><button class="modal-close" value="cancel" aria-label="Close chart settings" type="submit"><span data-icon="close"></span></button></div>
+        <div class="chart-settings-layout">
+          <nav class="chart-settings-tabs" role="tablist" aria-label="Chart settings sections">
+            <button type="button" class="chart-settings-tab active" data-chart-settings-tab="symbol" role="tab" aria-selected="true">Symbol</button>
+            <button type="button" class="chart-settings-tab" data-chart-settings-tab="status" role="tab" aria-selected="false">Status line</button>
+            <button type="button" class="chart-settings-tab" data-chart-settings-tab="scales" role="tab" aria-selected="false">Scales</button>
+            <button type="button" class="chart-settings-tab" data-chart-settings-tab="appearance" role="tab" aria-selected="false">Appearance</button>
+          </nav>
+          <div class="chart-settings-panels">
+            <section class="chart-settings-panel" data-chart-settings-panel="symbol" role="tabpanel">
+              <div class="settings-panel-heading"><div><strong id="settings-symbol-label">AAPL</strong><span id="settings-symbol-meta">Sample Equity A · SAMPLE</span></div><span class="settings-panel-badge">LOCAL</span></div>
+              <div class="settings-grid">
+                <label>Chart type<select id="settings-chart-type"><option value="candles">Candles</option><option value="ohlc">Bars</option><option value="hollow">Hollow candles</option><option value="heikin">Heikin Ashi</option><option value="line">Line</option><option value="area">Area</option><option value="baseline">Baseline</option></select></label>
+                <label>Volume<input type="checkbox" id="settings-volume-visible" /></label>
+                <label>Up candle color<input type="color" id="up-color" value="#26a69a" /></label>
+                <label>Down candle color<input type="color" id="down-color" value="#ef5350" /></label>
+              </div>
+              <p class="settings-panel-note">Candle and volume changes apply to the active chart without changing the source fixture.</p>
+            </section>
+            <section class="chart-settings-panel" data-chart-settings-panel="status" role="tabpanel" hidden>
+              <div class="settings-panel-heading"><div><strong>Status line</strong><span>Compact chart readouts</span></div></div>
+              <div class="settings-status-list"><div><span class="status-list-mark">OHLC</span><span><strong>OHLC values</strong><small>Displayed beside the instrument header.</small></span><span class="settings-state">Visible</span></div><div><span class="status-list-mark">VOL</span><span><strong>Volume readout</strong><small>Uses compact axis labels and the local fixture.</small></span><span class="settings-state">Visible</span></div><div><span class="status-list-mark">FX</span><span><strong>Session context</strong><small>Extended-session labels remain explicitly local.</small></span><span class="settings-state">Local</span></div></div>
+              <p class="settings-panel-note">The status line is intentionally read-only here; each displayed value is backed by the current OpenKline chart state.</p>
+            </section>
+            <section class="chart-settings-panel" data-chart-settings-panel="scales" role="tabpanel" hidden>
+              <div class="settings-panel-heading"><div><strong>Scales</strong><span>Price and time presentation</span></div></div>
+              <div class="settings-grid">
+                <label>Price scale<select id="settings-scale-mode"><option value="linear">Regular</option><option value="logarithmic">Logarithmic</option><option value="percentage">Percentage</option><option value="indexed">Indexed to 100</option></select></label>
+                <label>Timezone<select id="settings-timezone"><option value="UTC">UTC</option><option value="America/New_York">New York</option><option value="Europe/London">London</option><option value="Asia/Tokyo">Tokyo</option></select></label>
+                <label class="settings-checkbox"><input type="checkbox" id="settings-scale-invert" /> Invert price scale</label>
+                <label class="settings-checkbox"><input type="checkbox" id="settings-scale-price-only" /> Price chart only</label>
+                <label>Price precision<select id="precision-select"><option value="0">0</option><option value="1">1</option><option value="2" selected>2</option><option value="3">3</option><option value="4">4</option><option value="5">5</option></select></label>
+              </div>
+            </section>
+            <section class="chart-settings-panel" data-chart-settings-panel="appearance" role="tabpanel" hidden>
+              <div class="settings-panel-heading"><div><strong>Appearance</strong><span>Neutral workspace contrast</span></div></div>
+              <div class="settings-grid">
+                <label>Gridline opacity<input type="range" id="grid-opacity" min="0" max="100" value="100" /></label>
+                <label>Surface theme<span class="settings-token-preview"><i></i><i></i><i></i><span>Semantic theme tokens</span></span></label>
+              </div>
+              <p class="settings-panel-note">Theme surfaces and chart colors stay synchronized through the shared semantic token bridge.</p>
+            </section>
+          </div>
+        </div>
+        <div class="settings-footer"><button class="secondary-button" value="cancel" type="submit">Cancel</button><button class="primary-button" id="apply-settings" value="default" type="submit">Apply settings</button></div>
+      </form>
+    </dialog>
+
+    <dialog class="modal" id="drawing-settings-dialog" aria-labelledby="drawing-settings-title">
+      <form method="dialog" class="modal-card drawing-settings-card" id="drawing-settings-form">
+        <div class="modal-header"><div><span class="eyebrow">DRAWING OBJECT</span><h2 id="drawing-settings-title">Drawing settings</h2></div><button class="modal-close" value="cancel" aria-label="Close drawing settings" type="submit"><span data-icon="close"></span></button></div>
+        <div class="drawing-settings-tabs" role="tablist" aria-label="Drawing settings tabs">
+          <button type="button" class="drawing-settings-tab active" data-drawing-settings-tab="inputs" data-drawing-settings-capability="inputs">Inputs</button>
+          <button type="button" class="drawing-settings-tab" data-drawing-settings-tab="style" data-drawing-settings-capability="style">Style</button>
+          <button type="button" class="drawing-settings-tab" data-drawing-settings-tab="text" data-drawing-settings-capability="text">Text</button>
+          <button type="button" class="drawing-settings-tab" data-drawing-settings-tab="coordinates" data-drawing-settings-capability="coordinates">Coordinates</button>
+          <button type="button" class="drawing-settings-tab" data-drawing-settings-tab="visibility" data-drawing-settings-capability="visibility">Visibility</button>
+          <button type="button" class="drawing-settings-tab" data-drawing-settings-tab="alert" data-drawing-settings-capability="alert">Alert</button>
+        </div>
+        <div id="drawing-settings-body" class="drawing-settings-body"></div>
+        <div class="settings-footer"><button class="secondary-button" value="cancel" type="submit">Cancel</button><button class="primary-button" id="apply-drawing-settings" value="default" type="submit">Apply drawing settings</button></div>
+      </form>
+    </dialog>
+
+    <dialog class="modal" id="workspace-dialog" aria-labelledby="workspace-dialog-title">
+      <form method="dialog" class="modal-card workspace-card" id="workspace-form">
+        <div class="modal-header"><div><span class="eyebrow">LOCAL STORAGE</span><h2 id="workspace-dialog-title">Workspace library</h2></div><button class="modal-close" value="cancel" aria-label="Close workspace dialog" type="submit"><span data-icon="close"></span></button></div>
+        <div id="workspace-list" class="workspace-list"></div>
+        <div class="settings-footer"><button class="secondary-button" id="reset-workspace" value="default" type="button">Reset to default</button><button class="primary-button" id="save-workspace-dialog" value="default" type="submit">Save current workspace</button></div>
+      </form>
+    </dialog>
+
+    <div class="toast-region" id="toast-region" aria-live="polite" aria-atomic="true"></div>
+    <script type="module" src="./app.js"></script>
+  </body>
+</html>

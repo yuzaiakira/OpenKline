@@ -2,7 +2,7 @@
 
 ## Classification key
 
-- **COMPLETE**: the scoped capability has a public or documented contract, implementation, and relevant automated coverage. Completion is limited to the scope stated in its inventory row.
+- **COMPLETE**: the scoped capability has a public or documented contract, implementation, and relevant automated coverage. This does not mean feature parity with a hosted platform.
 - **PARTIAL**: the core path exists and has evidence, with material scope, usability, integration, or compatibility limits.
 - **EXPERIMENTAL**: explicitly private, internal, simulated, research-oriented, or without a stable package/compatibility promise.
 - **NOT IMPLEMENTED**: no implemented capability was found for the scoped function.
@@ -15,9 +15,12 @@ The classifications below concern the actual scope stated in each row. “Comple
 
 | Capability | Status | Evidence and scope limits |
 | --- | --- | --- |
-| Chart types and series | **COMPLETE** | Public `Chart` APIs and `docs/api/chart.md` cover candlestick, OHLC, hollow candlestick, Heikin-Ashi, line, area, baseline, volume, and histogram. `tests/browser/chart.spec.ts`, `tests/series.test.ts`, and `scripts/dense-ohlcv-browser-benchmark.mjs` exercise the implementations. The documented chart-type scope does not include Renko or range bars. |
+| Chart types and series | **COMPLETE** | Public `Chart` APIs and `docs/api/chart.md` cover candlestick, OHLC, hollow candlestick, Heikin-Ashi, line, area, baseline, volume, and histogram. `tests/browser/chart.spec.ts`, `tests/series.test.ts`, and `scripts/dense-ohlcv-browser-benchmark.mjs` exercise the implementations. No claim is made for Renko, range bars, or every chart type in competing products. |
+| Price and time scales | **COMPLETE** | Linear, logarithmic, percentage, indexed, inverted, manual range, fit/reset, time range and zoom/pan contracts are in `src/chart.ts` and `docs/api/chart.md`; `tests/browser/chart-workbench.spec.ts` covers scale controls and navigation. |
+| Pan, zoom, crosshair, and navigation | **COMPLETE** | Shared viewport/controller behavior, axis gestures, wheel and touch/pinch paths are documented and tested in `tests/browser/chart.spec.ts` and `tests/browser/chart-workbench.spec.ts`. Mobile compatibility is separately limited below. |
 | Rendering and animation | **PARTIAL** | The browser renderer is Canvas2D (`src/renderer/canvas-renderer.ts`) with requestAnimationFrame scheduling in `src/chart.ts`; screenshots and browser benchmarks confirm rendering. There is no backend-neutral renderer port or WebGL2 implementation, and current dense-series timing has outliers. |
 | Technical indicators | **PARTIAL** | 17 built-in definitions are registered in `src/indicators/builtins.ts` (8 basic + anchored VWAP + 8 advanced), including SMA, EMA, RSI, MACD, Bollinger, ATR, stochastic, VWAP, ROC, CCI, Williams %R, OBV, MFI, ADX, Donchian and Keltner. Custom typed definitions and multi-output/pane rendering are tested. This is a useful base, not professional-library breadth; no indicator packs or hosted script library are supplied. |
+| Drawing tools | **PARTIAL** | The Chart Workbench browser test reports 96 core drawing types and 99 UI-registered tools, and core definitions support custom registration. Drawing creation, serialization, undo/redo, hit testing, styles, and selection are covered by `tests/drawings.test.ts`, `tests/browser/chart-workbench.spec.ts`, and `tests/react-browser/multi-chart-studio.spec.ts`. Ergonomics, mobile workflows, and advanced chart-anchored object behavior still need separate evidence. |
 | Drawing settings and object management | **PARTIAL** | Selection, object tree, layers/groups, templates, style/property dialogs, visibility, lock, deletion and history exist across `src/drawings/`, `src/widget/controller.ts`, and Studio UI. The selected-object toolbar and properties dialog are captured; menu density and overlays still need UX work. |
 | Multi-pane charts | **COMPLETE** | `Chart.addPane`, pane scales, indicator panes, shared time navigation and pane lifecycle are public and tested. Vanilla, Studio, and Terminal captures show pane rendering. |
 | Multi-chart layouts and synchronization | **PARTIAL** | `src/synchronization.ts`, `src/workspace.ts`, Widget, Studio and Terminal support multiple charts and opt-in synchronized time/crosshair. Browser suites cover layouts and synchronization. Widget mobile layout and React fixture error show integration gaps; private Studio/Terminal are not stable packages. |

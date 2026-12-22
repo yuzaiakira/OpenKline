@@ -7,6 +7,7 @@ import type { ChartRenderer, CurrentPriceMarker, RendererInvalidation, RendererS
 import { CANVAS_LAYER_ORDER } from "./renderer/contract.js";
 import { createChartRenderer } from "./renderer/renderer-factory.js";
 import { createBrowserFrameClock, RenderScheduler } from "./renderer/render-scheduler.js";
+import { chartThemeForMode } from "./design-system/tokens.js";
 import { createDefaultIndicatorRegistry } from "./indicators/index.js";
 import { shareIndicatorInputView } from "./indicators/engine.js";
 import { DrawingEngine } from "./drawings/engine.js";
@@ -303,34 +304,6 @@ const DEFAULT_DEPTH_DISPLAY: Required<DepthDisplayOptions> = {
   bidColor: "#22c55e",
   askColor: "#ef4444",
   maxHistory: 2_000,
-};
-
-const LIGHT_THEME: ChartTheme = {
-  background: "#ffffff",
-  text: "#52606d",
-  grid: "#e6eaf0",
-  border: "#d9e0e8",
-  upCandle: "#16a34a",
-  downCandle: "#dc2626",
-  crosshair: "#64748b",
-  volumeUp: "#16a34a",
-  volumeDown: "#dc2626",
-  bandFill: "#2563eb",
-  bandFillOpacity: 0.16,
-};
-
-const DARK_THEME: ChartTheme = {
-  background: "#111827",
-  text: "#aab7c4",
-  grid: "#263244",
-  border: "#334155",
-  upCandle: "#22c55e",
-  downCandle: "#ef4444",
-  crosshair: "#94a3b8",
-  volumeUp: "#22c55e",
-  volumeDown: "#ef4444",
-  bandFill: "#60a5fa",
-  bandFillOpacity: 0.2,
 };
 
 function syncInteractionSize(surface: HTMLElement, currentWidth: number, currentHeight: number, resize: (width: number, height: number) => void): void {
@@ -6063,7 +6036,7 @@ function keyboardShortcut(event: KeyboardEvent): string | null {
 }
 
 function resolveTheme(theme: ChartOptions["theme"]): ChartTheme {
-  const base = theme === "dark" ? DARK_THEME : LIGHT_THEME;
+  const base = chartThemeForMode(theme === "dark" ? "dark" : "light");
   return typeof theme === "object" && theme !== null ? { ...base, ...theme } : { ...base };
 }
 

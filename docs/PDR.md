@@ -8,6 +8,7 @@ file records only the scope that is committed and verified.
 
 OpenKline is a framework-independent TypeScript financial chart engine. It does
 not provide brokerage execution, market data, credentials, telemetry, or a
+widely used chart scripting dialect.
 
 ## Current milestone: Phase 1 foundation — complete
 

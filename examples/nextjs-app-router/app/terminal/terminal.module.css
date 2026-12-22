@@ -1,18 +1,18 @@
 .terminal {
-  --terminal-bg: #0f1117;
-  --terminal-surface: #171a22;
-  --terminal-surface-2: #1d212b;
-  --terminal-hover: #272c37;
-  --terminal-border: #2b303b;
-  --terminal-border-soft: #242934;
-  --terminal-text: #e5e7ee;
-  --terminal-muted: #8b93a3;
-  --terminal-faint: #5f6674;
-  --terminal-accent: #5b8cff;
-  --terminal-accent-soft: rgba(91, 140, 255, .16);
-  --terminal-up: #22c55e;
-  --terminal-down: #ef4444;
-  --terminal-warn: #f4b860;
+  --terminal-bg: var(--ok-color-canvas);
+  --terminal-surface: var(--ok-color-surface);
+  --terminal-surface-2: var(--ok-color-surface-raised);
+  --terminal-hover: var(--ok-color-surface-hover);
+  --terminal-border: var(--ok-color-border-strong);
+  --terminal-border-soft: var(--ok-color-border);
+  --terminal-text: var(--ok-color-text);
+  --terminal-muted: var(--ok-color-text-muted);
+  --terminal-faint: var(--ok-color-text-subtle);
+  --terminal-accent: var(--ok-color-accent);
+  --terminal-accent-soft: var(--ok-color-accent-soft);
+  --terminal-up: var(--ok-color-positive);
+  --terminal-down: var(--ok-color-negative);
+  --terminal-warn: var(--ok-color-caution);
   position: relative;
   display: grid;
   grid-template-rows: 52px minmax(0, 1fr) auto;
@@ -21,27 +21,27 @@
   overflow: hidden;
   background: var(--terminal-bg);
   color: var(--terminal-text);
-  font: 12px/1.4 Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  font: 12px/1.4 var(--ok-type-sans);
   letter-spacing: .005em;
   --terminal-sidebar-width: 316px;
   --terminal-dock-height: 300px;
 }
 
 .terminal[data-theme="light"] {
-  --terminal-bg: #f5f7fb;
-  --terminal-surface: #ffffff;
-  --terminal-surface-2: #f0f3f8;
-  --terminal-hover: #e7ecf5;
-  --terminal-border: #d4dbe7;
-  --terminal-border-soft: #e5e9f0;
-  --terminal-text: #1f2937;
-  --terminal-muted: #667085;
-  --terminal-faint: #9aa3b2;
-  --terminal-accent: #315fc9;
-  --terminal-accent-soft: rgba(49, 95, 201, .11);
-  --terminal-up: #138a55;
-  --terminal-down: #d83b4b;
-  --terminal-warn: #a86300;
+  --terminal-bg: var(--ok-color-canvas);
+  --terminal-surface: var(--ok-color-surface);
+  --terminal-surface-2: var(--ok-color-surface-raised);
+  --terminal-hover: var(--ok-color-surface-hover);
+  --terminal-border: var(--ok-color-border-strong);
+  --terminal-border-soft: var(--ok-color-border);
+  --terminal-text: var(--ok-color-text);
+  --terminal-muted: var(--ok-color-text-muted);
+  --terminal-faint: var(--ok-color-text-subtle);
+  --terminal-accent: var(--ok-color-accent);
+  --terminal-accent-soft: var(--ok-color-accent-soft);
+  --terminal-up: var(--ok-color-positive);
+  --terminal-down: var(--ok-color-negative);
+  --terminal-warn: var(--ok-color-caution);
 }
 
 .terminal[data-density="compact"] .toolbarButton { padding-block: 4px; }
@@ -92,9 +92,9 @@
   place-items: center;
   width: 27px;
   height: 27px;
-  border: 1px solid rgba(91, 140, 255, .65);
+  border: 1px solid color-mix(in srgb, var(--terminal-accent) 65%, transparent);
   border-radius: 7px;
-  background: linear-gradient(135deg, #5b8cff, #264ba3);
+  background: linear-gradient(135deg, var(--terminal-accent), var(--ok-color-accent-strong));
   color: #fff;
   font-size: 10px;
   font-weight: 800;
@@ -292,7 +292,7 @@
 .watchlistRow:hover { background: var(--terminal-hover); }
 .watchlistRemove { width: 22px; height: 22px; padding: 0; border: 1px solid transparent; border-radius: 4px; background: transparent; color: var(--terminal-faint); font-size: 15px; }
 .watchlistRemove:hover { border-color: var(--terminal-border); background: var(--terminal-hover); color: var(--terminal-down); }
-.watchlistSelected { border-color: rgba(91, 140, 255, .5); background: var(--terminal-accent-soft); }
+.watchlistSelected { border-color: color-mix(in srgb, var(--terminal-accent) 50%, transparent); background: var(--terminal-accent-soft); }
 .watchSymbol { display: grid; gap: 1px; min-width: 0; }
 .watchSymbol strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; }
 .watchSymbol small { overflow: hidden; color: var(--terminal-muted); text-overflow: ellipsis; white-space: nowrap; font-size: 9px; }
@@ -366,8 +366,8 @@
 .dockPanelHeader h2 { margin: 2px 0 3px; font-size: 13px; }
 .dockPanelHeader p { margin: 0; color: var(--terminal-muted); font-size: 10px; }
 .panelEyebrow { color: var(--terminal-accent); font-size: 8px; font-weight: 800; letter-spacing: .12em; }
-.dockPanel textarea { width: 100%; min-height: 105px; box-sizing: border-box; resize: vertical; padding: 10px; border: 1px solid var(--terminal-border); border-radius: 5px; outline: 0; background: #10131b; color: #b7c7f7; font: 11px/1.6 ui-monospace, SFMono-Regular, Menlo, monospace; }
-.terminal[data-theme="light"] .dockPanel textarea { background: #f7f9fd; color: #315fc9; }
+.dockPanel textarea { width: 100%; min-height: 105px; box-sizing: border-box; resize: vertical; padding: 10px; border: 1px solid var(--terminal-border); border-radius: 5px; outline: 0; background: var(--terminal-bg); color: var(--terminal-muted); font: 11px/1.6 ui-monospace, SFMono-Regular, Menlo, monospace; }
+.terminal[data-theme="light"] .dockPanel textarea { background: var(--terminal-surface); color: var(--terminal-accent-strong); }
 .dockFootnote { color: var(--terminal-muted); font-size: 9px; }
 .metricStrip { display: grid; grid-template-columns: repeat(4, minmax(120px, 1fr)); gap: 7px; }
 .metricStrip > div,
@@ -383,8 +383,8 @@
 .orderButtons { display: flex; gap: 8px; }
 .buyButton,
 .sellButton { padding: 8px 14px; border-radius: 4px; color: #fff; font-size: 10px; font-weight: 700; }
-.buyButton { border: 1px solid #16864c; background: #16864c; }
-.sellButton { border: 1px solid #c2384a; background: #c2384a; }
+.buyButton { border: 1px solid var(--terminal-up); background: var(--terminal-up); }
+.sellButton { border: 1px solid var(--terminal-down); background: var(--terminal-down); }
 
 @media (max-width: 1120px) {
   .workspace { grid-template-columns: 44px minmax(0, 1fr) 280px; }

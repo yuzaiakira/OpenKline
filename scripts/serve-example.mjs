@@ -91,6 +91,8 @@ const server = createServer((request, response) => {
   const requestPath = decodeURIComponent((request.url ?? "/").split("?")[0] ?? "/");
   if (requestPath === "/__openkline/diagnostics") {
     const payload = {
+      server: "chart-workbench-dev-server",
+      url: `http://${host}:${port}/examples/chart-workbench/index.html`,
       gitSha: build.gitSha,
       coreBuildIdentifier: build.buildIdentifier,
       corePackageVersion: build.packageVersion,
@@ -142,6 +144,7 @@ server.once("error", (error) => {
   process.exitCode = 1;
 });
 server.listen(port, host, () => {
+  console.log(`[OpenKline] URL: http://${host}:${port}/examples/chart-workbench/index.html`);
   console.log(`[OpenKline] Git SHA: ${build.gitSha}`);
   console.log(`[OpenKline] Core build: ${build.buildIdentifier} (built ${build.builtAt})`);
   console.log(`[OpenKline] Diagnostics: http://${host}:${port}/__openkline/diagnostics`);

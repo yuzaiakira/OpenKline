@@ -317,6 +317,8 @@ approved.
 OpenKline is a framework-independent TypeScript financial chart engine. A host
 application supplies market data and owns credentials, persistence, account
 state, and execution. The repository does not provide brokerage execution,
+market data, telemetry, hosted services, or a drop-in compatible scripting
+runtime for any external chart application.
 
 The supported engineering surfaces are:
 

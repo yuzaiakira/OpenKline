@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-labelledby="title">
+  <title id="title">OpenKline Chart Workbench mark</title>
+  <rect x="3" y="3" width="58" height="58" rx="16" fill="#17211c"/>
+  <path d="M16 45V33h8v12M28 45V18h8v27M40 45V26h8v19" fill="#68c8a9"/>
+  <path d="M14 27 25 21l8 3 17-11" fill="none" stroke="#e8f1eb" stroke-linecap="round" stroke-linejoin="round" stroke-width="3"/>
+  <circle cx="50" cy="13" r="3" fill="#e2b764"/>
+</svg>

@@ -669,7 +669,7 @@ export default function StudioClient() {
   };
 
   return (
-    <main className={styles.studio}>
+    <main className={styles.studio} data-theme="dark">
       <header className={styles.topbar}>
         <div className={styles.brand}><span aria-hidden="true">◈</span><strong>OpenKline Studio</strong><small>Phase 6 local workspace</small></div>
         <label>Symbol

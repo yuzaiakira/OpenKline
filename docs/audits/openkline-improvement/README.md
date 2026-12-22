@@ -7,7 +7,7 @@
 - Host: AMD Ryzen 9 7900X3D, 24 logical CPUs, 30.5 GiB RAM; Node `v24.22.1`, npm `11.19.1`.
 - At start, `staging`, `origin/staging`, `main`, and `origin/main` all pointed to `e182daac3a48fbb4e3f2e35c4340fee12e057b9c`; the worktree was clean. Remote is `git@github.com:yuzaiakira/OpenKline.git`. No additional branch was created.
 
-This audit records implementation evidence and actual browser captures. It does not redesign the chart or refactor architecture. The only implementation change is the file-backed output handling and regression test for the local browser diagnostic harness in `scripts/`.
+This is the historical Task 02–06 baseline audit. Its screenshot names and observations describe the 2026-12-20 capture state; Task 07–08 updates to the product UI are recorded in [08 — Design System and Chart Visual Redesign](08-task-07-08-design-system.md). The only implementation change in the original audit was file-backed output handling and a regression test for the local browser diagnostic harness in `scripts/`.
 
 ## Findings
 
@@ -46,6 +46,7 @@ All six requested commands were run on the audited working tree after the harnes
 | `npm run package:check` | **PASS** | `npm pack --dry-run --ignore-scripts`: 522 files, 685.7 kB packed / 4.1 MB unpacked. This does not publish and does not resolve the existing license gate. |
 | `npm run release:check` | **FAIL (diagnostic failures exposed after fix)** | Typecheck and 476 unit/integration tests passed. The post-fix local diagnostic produced complete JSON (1,650,903 bytes) and correct exit code 1, then the release gate stopped at “local Chromium browser provenance” because of 9 mobile-Chrome unexpected results. |
 
+The 9 mobile-Chrome results are 8 15-second timeouts in desktop-heavy Chart Workbench workflows (layout checks, drawing/object tree, compare/templates, sidebar resize, fit/reset, drawing/settings, draft apply, and draft reload) plus a desktop right-sidebar-resizer visibility assertion in mobile emulation. All 9 are in the private diagnostic report preserved with the original audit evidence. A prior post-fix standalone diagnostic also completed with the same 148 expected / 17 skipped / 9 unexpected result counts. The earlier baseline issue was `ENOBUFS` before a valid report was available; these are failures observed at the audited baseline after the harness became able to retain them. The original file-capture change did not touch mobile UI, test definitions, package APIs, or chart code.
 
 ### Failure attribution
 

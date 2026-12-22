@@ -115,6 +115,10 @@ This audit is generated from the registered OpenKline catalog (99 tools). “Tes
 - Visibility, groups, templates, favorites, recent tools, keep-drawing, and `none`/`weak`/`strong`/`indicator` magnet state are persisted in the versioned workspace drawingState while legacy `visible-ohlc` and DrawingDocument version 1 remain readable.
 - Settings dialogs edit a draft through non-history Core previews; Apply commits one undoable transaction, Cancel discards the preview, and workspace serialization excludes uncommitted previews.
 
-## Reference baseline
+## OpenKline engineering basis
 
-
+The catalog is defined by the OpenKline drawing registry, its public geometry
+contracts, user-facing names, and the behavior exercised in the drawing test
+suite. Tool families are organized for discoverability; no cross-product parity
+is claimed. New entries require independently implemented geometry, settings,
+serialization, and interaction coverage.

@@ -259,7 +259,8 @@ export interface DrawingStartOptions {
   readonly alert?: DrawingAlert;
 }
 
-
+/** Drawing magnet modes. `visible-ohlc` is the legacy name
+ * for the strong OHLC mode and remains supported for backwards compatibility. */
 export type DrawingSnapMode = "none" | "weak" | "strong" | "visible-ohlc" | "indicator";
 export type DrawingCursorMode = "cursor" | "crosshair" | "demonstration" | "magic" | "eraser";
 

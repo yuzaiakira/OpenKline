@@ -6,6 +6,7 @@
 - Host: AMD Ryzen 9 7900X3D, 12 cores / 24 logical CPUs, 30.5 GiB RAM; Node `v24.22.1`, npm `11.19.1`; Linux x64.
 - Browser: system Chromium `158.0.8127.36`, launched headless through Playwright with `--disable-gpu`; `navigator.userAgent` reported HeadlessChrome 158.0.0.0. Browser viewport and data vary by benchmark below.
 - Datasets are deterministic synthetic OHLCV bars beginning 2026-01-01. Results are one local run, not a cross-machine performance guarantee or a cross-project comparison.
+- Existing benchmark source: `scripts/browser-benchmark.mjs`, `scripts/dense-ohlcv-browser-benchmark.mjs`, `scripts/chart-workbench-drawing-benchmark.mjs`, and `scripts/multi-chart-lifecycle-benchmark.mjs`.
 
 ## Chart load, navigation, updates, crosshair, and memory
 
@@ -32,6 +33,7 @@ At 100k, the exact correction path is notably expensive relative to chronologica
 | Volume | 100,000 | 105.4 ms | 59.4 ms | 200,002 / 52 | Points are intentionally not candle-aggregated in this benchmark. |
 | Histogram | 100,000 | 99.1 ms | 60.1 ms | 200,002 / 52 | Points are intentionally not candle-aggregated in this benchmark. |
 
+All six series removed their one owned canvas on destroy. `npm run benchmark:drawings` creates 10/100/1,000 trend lines on 1,000 candles in a 920×560 chart. Add totals were 12.5/104.6/1,302.8 ms (per-object p50 1.0–1.1 ms, p95 1.5–2.1 ms); pan-to-next-frame p95 stayed 16.9–17.4 ms. The chart reported all drawings and left zero canvases after destroy.
 
 ## Multi-chart, synchronization, workspace and disposal
 

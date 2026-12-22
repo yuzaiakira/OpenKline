@@ -56,6 +56,7 @@ Benchmark and lifecycle evidence also includes `/tmp/openkline-task06-dense-fina
 
 ## Mobile compatibility comparison
 
+The full Mobile Chrome project was also run at the Task 06 starting commit and final worktree with four workers. Baseline: 97 tests, 75 passed, 13 skipped, 9 failed. Final: 100 tests, 78 passed, 13 skipped, 9 failed. The exact same nine Chart Workbench cases failed at both revisions: the two visual cases (dark desktop shell/menus/drawings and context-sensitive drawing editor values), plus coordinate-anchored drawing/object tree, comparison/templates/eraser, desktop sidebar resize under mobile emulation, Auto/Fit/Reset, professional drawing toolbar/multiselect, drawing-settings draft edits, and cancel/reload persistence. The three added Task 06 browser cases passed. The one-worker 20-case Workbench suite independently reproduced the same seven common shell/drawing failures at both revisions (13 passed each). The Task 05 historical full-project count of 11 is preserved; Task 06 did not introduce or resolve the nine failures present at its actual starting commit.
 
 The full compatibility command produced 172 passes, 19 skips and 209 failures: 200 WebKit/Mobile Safari launch failures due to missing host libraries and nine Mobile Chrome shell failures. Firefox completed successfully. These environment-blocked launch attempts are not product failures and are not represented as successful verification.
 
