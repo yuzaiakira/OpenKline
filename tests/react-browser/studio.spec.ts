@@ -102,7 +102,7 @@ test("Studio preserves chart type, price scale, indicator, and drawing state thr
     drawings: { drawings: Array<{ points: Array<{ time: number; price: number }> }> };
   });
   expect(saved.chart.priceScale?.mode).toBe("linear");
-  expect(saved.chart.theme.background).toBe("#ffffff");
+  expect(saved.chart.theme.background).toBe("#fbfcfa");
   expect(saved.series.find((series) => series.id === "studio-heikin")?.style.visible).not.toBe(false);
   expect(saved.indicators.some((indicator) => indicator.indicatorId === "EMA")).toBe(true);
   const anchors = saved.drawings.drawings[0]?.points;

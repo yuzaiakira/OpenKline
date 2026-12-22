@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { clickChartPriceAxis, clickPrimaryChartPane } from "./chart-workbench-helpers.js";
 
 const route = "/examples/chart-workbench/index.html";
 const primaryGlyphPattern = /[←→↑↓↔↕⌘⚙★☆✕×÷✓]/;
@@ -84,7 +85,32 @@ async function assertWorkspace(page: import("@playwright/test").Page, theme: "da
 }
 
 test.describe("Chart Workbench design system and layout", () => {
+  test("dedicated icon gallery renders every registry entry in all preview states and themes", async ({ page }, testInfo) => {
+    await page.goto("/examples/chart-workbench/icon-gallery.html", { waitUntil: "networkidle" });
+    await expect(page.locator("#icon-count")).toContainText("icons");
+    await expect(page.locator(".icon-card[data-id]:not([data-id^='ui:'])")).toHaveCount(96);
+    expect(await page.locator(".icon-card").count()).toBeGreaterThan(150);
+    await expect(page.locator(".icon-card").first().locator(".preview-cell")).toHaveCount(8);
+    await expect(page.locator(".icon-card .preview-cell[data-state=active]").first()).toBeVisible();
+    await expect(page.locator(".icon-card .preview-cell[data-state=disabled]").first()).toBeVisible();
+    const darkScreenshot = testInfo.outputPath("complete-icon-gallery-dark.png");
+    await page.screenshot({ path: darkScreenshot, fullPage: true });
+    await testInfo.attach("complete-icon-gallery-dark", { path: darkScreenshot, contentType: "image/png" });
+    await page.locator("#icon-search").fill("pitchfork");
+    await expect(page.locator("#icon-count")).toContainText("icons");
+    expect(await page.locator(".icon-card").count()).toBeGreaterThan(0);
+    await page.locator("#icon-search").fill("");
+    await page.locator("#theme-toggle").click();
+    await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
+    await expect(page.locator(".preview-light").first()).toBeVisible();
+    await expect(page.locator(".preview-dark").first()).toBeVisible();
+    const lightScreenshot = testInfo.outputPath("complete-icon-gallery-light.png");
+    await page.screenshot({ path: lightScreenshot, fullPage: true });
+    await testInfo.attach("complete-icon-gallery-light", { path: lightScreenshot, contentType: "image/png" });
+  });
+
   test("dark desktop keeps the chart shell, search, watchlist, and sidebar usable", async ({ page }, testInfo) => {
+    test.skip(testInfo.project.name === "mobile-chrome", "This case verifies desktop-only Workbench shell geometry; mobile layout has separate responsive and drawing coverage");
     const consoleErrors: string[] = [];
     const pageErrors: string[] = [];
     page.on("console", (message) => { if (message.type() === "error") consoleErrors.push(message.text()); });
@@ -101,6 +127,9 @@ test.describe("Chart Workbench design system and layout", () => {
     await expect(toolSearch).toHaveCSS("width", "126px");
     await toolSearch.fill("fibonacci");
     await expect(page.locator("#drawing-groups [data-group=fibonacci]")).toBeVisible();
+    if (testInfo.project.name === "chromium") {
+      await page.screenshot({ path: testInfo.outputPath("drawing-tool-search-fibonacci-desktop.png"), animations: "disabled" });
+    }
     await toolSearch.fill("");
     await page.locator("#chart-host canvas").focus();
     await page.locator("[data-watchlist-more]").click();
@@ -200,25 +229,31 @@ test.describe("Chart Workbench design system and layout", () => {
     await page.locator("#workspace-dialog .modal-close").click();
   });
 
-  test("drawing tools, properties, and context menus stay attached to the chart", async ({ page }) => {
+  test("drawing tools, properties, and context menus stay attached to the chart", async ({ page }, testInfo) => {
     await assertWorkspace(page, "dark");
-    const canvas = page.locator("#chart-host canvas");
     await page.locator("[data-group=trend]").click();
+    if (testInfo.project.name === "chromium") {
+      await page.screenshot({ path: testInfo.outputPath("drawing-toolbar-trend-category-desktop.png"), animations: "disabled" });
+    }
     await page.locator('.drawing-menu [data-start-tool="trend-line"]').click();
-    await canvas.click({ position: { x: 360, y: 240 } });
-    await canvas.click({ position: { x: 680, y: 390 } });
+    await clickPrimaryChartPane(page, 0.28, 0.34);
+    await clickPrimaryChartPane(page, 0.76, 0.66);
     await expect(page.locator("#drawing-floating-toolbar")).toBeVisible();
+    if (testInfo.project.name === "chromium") {
+      await page.screenshot({ path: testInfo.outputPath("drawing-selected-floating-toolbar-desktop.png"), animations: "disabled" });
+    }
     await page.locator("[data-toolbar-settings]").click();
     await expect(page.locator("#drawing-settings-dialog[open]")).toBeVisible();
+    if (testInfo.project.name === "chromium") {
+      await page.screenshot({ path: testInfo.outputPath("drawing-properties-dialog-desktop.png"), animations: "disabled" });
+    }
     await page.locator("#drawing-settings-dialog .modal-close").click();
 
-    await canvas.click({ position: { x: 580, y: 320 }, button: "right" });
+    await clickPrimaryChartPane(page, 0.55, 0.5, "right");
     await expect(page.locator("#context-menu:not([hidden])")).toBeVisible();
     await expect(page.locator("#drawing-context-actions")).toBeVisible();
     await page.keyboard.press("Escape");
-    const canvasBox = await canvas.boundingBox();
-    expect(canvasBox).not.toBeNull();
-    await canvas.click({ position: { x: Math.max(1, (canvasBox?.width ?? 100) - 20), y: 300 }, button: "right" });
+    await clickChartPriceAxis(page, 0.5);
     await expect(page.locator("#price-scale-context-actions")).toBeVisible();
     await page.keyboard.press("Escape");
 
@@ -245,12 +280,11 @@ test.describe("Chart Workbench design system and layout", () => {
 
   test("renders context-sensitive drawing editors and commits specialized values", async ({ page }) => {
     await page.goto(route, { waitUntil: "networkidle" });
-    const canvas = page.locator("#chart-host canvas");
 
     await page.locator("[data-group=fibonacci]").click();
     await page.locator('.drawing-menu [data-start-tool="fibonacci-retracement"]').click();
-    await canvas.click({ position: { x: 430, y: 250 } });
-    await canvas.click({ position: { x: 760, y: 390 } });
+    await clickPrimaryChartPane(page, 0.28, 0.34);
+    await clickPrimaryChartPane(page, 0.76, 0.66);
     await page.locator("[data-toolbar-settings]").click();
     await page.locator('[data-drawing-settings-tab="style"]').click();
     await expect(page.locator(".drawing-settings-context")).toContainText("Fibonacci Retracement");
@@ -263,9 +297,9 @@ test.describe("Chart Workbench design system and layout", () => {
     await page.reload({ waitUntil: "networkidle" });
     await page.locator("[data-group=trend]").click();
     await page.locator('.drawing-menu [data-start-tool="long-position"]').click();
-    await canvas.click({ position: { x: 480, y: 380 } });
-    await canvas.click({ position: { x: 480, y: 480 } });
-    await canvas.click({ position: { x: 760, y: 260 } });
+    await clickPrimaryChartPane(page, 0.36, 0.5);
+    await clickPrimaryChartPane(page, 0.36, 0.72);
+    await clickPrimaryChartPane(page, 0.76, 0.3);
     await page.locator("[data-toolbar-settings]").click();
     await expect(page.locator('[data-drawing-settings-tab="text"]')).toBeVisible();
     await expect(page.locator('[data-setting-prop="entry"]')).toHaveValue(/\d/);
@@ -279,7 +313,7 @@ test.describe("Chart Workbench design system and layout", () => {
     await page.reload({ waitUntil: "networkidle" });
     await page.locator("[data-group=annotation]").click();
     await page.locator('.drawing-menu [data-start-tool="text"]').click();
-    await canvas.click({ position: { x: 520, y: 320 } });
+    await clickPrimaryChartPane(page, 0.48, 0.5);
     await page.locator("[data-toolbar-settings]").click();
     await expect(page.locator('[data-drawing-settings-tab="inputs"]')).toBeHidden();
     await page.locator('[data-drawing-settings-tab="text"]').click();
@@ -307,14 +341,32 @@ test.describe("Chart Workbench design system and layout", () => {
     await testInfo.attach("icon-gallery", { body: await page.locator("#icon-gallery").screenshot(), contentType: "image/png" });
   });
 
-  test("tablet and mobile layouts do not overflow and keep the chart/tool rails accessible", async ({ page }) => {
-    for (const viewport of [{ width: 768, height: 1024 }, { width: 390, height: 844 }]) {
+  test("tablet and mobile layouts do not overflow and keep the chart/tool rails accessible", async ({ page }, testInfo) => {
+    for (const viewport of [{ width: 768, height: 1024 }, { width: 390, height: 844 }, { width: 320, height: 568 }]) {
       await page.setViewportSize(viewport);
       await assertWorkspace(page, "dark");
       await expect(page.locator(".left-rail")).toBeVisible();
       await expect(page.locator("#chart-host canvas")).toBeVisible();
       expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(1);
       expect(await page.evaluate(() => document.documentElement.scrollHeight - innerHeight)).toBeLessThanOrEqual(1);
+      if (testInfo.project.name === "mobile-chrome" && viewport.width === 390) {
+        const toast = page.locator("#toast-region .toast").first();
+        if (await toast.count() > 0) await toast.waitFor({ state: "detached" });
+        await page.locator("[data-group=trend]").click();
+        await page.locator('.drawing-menu [data-start-tool="trend-line"]').click();
+        await clickPrimaryChartPane(page, 0.3, 0.35);
+        await clickPrimaryChartPane(page, 0.72, 0.68);
+        await expect(page.locator("#drawing-floating-toolbar")).toBeVisible();
+        await expect(page.locator("#drawing-floating-toolbar .drawing-toolbar-label")).toContainText("trend line");
+        await page.mouse.move(200, 30);
+        await page.screenshot({ path: testInfo.outputPath("drawing-workbench-mobile-390x844-dpr.png"), scale: "device", animations: "disabled" });
+        const floatingToolbar = page.locator("#drawing-floating-toolbar");
+        const toolbarMetrics = await floatingToolbar.evaluate((element) => ({ clientWidth: element.clientWidth, scrollWidth: element.scrollWidth }));
+        expect(toolbarMetrics.scrollWidth).toBeGreaterThan(toolbarMetrics.clientWidth);
+        await floatingToolbar.evaluate((element) => { element.scrollLeft = element.scrollWidth; });
+        await expect(page.locator("#drawing-floating-toolbar [data-toolbar-delete]")).toBeInViewport();
+        await page.screenshot({ path: testInfo.outputPath("drawing-workbench-mobile-toolbar-scroll-end.png"), scale: "device", animations: "disabled" });
+      }
     }
   });
 

@@ -53,7 +53,7 @@ test("buildStudioDrawingToolbarCatalog discovers grounded engine tools in Studio
   const trend = catalog.find((entry) => entry.type === "trend-line");
   assert.ok(trend);
   assert.equal(trend.label, "Trend");
-  assert.equal(trend.group, "lines");
+  assert.equal(trend.group, "trend");
   assert.equal(trend.minPoints, 2);
   assert.equal(trend.maxPoints, 2);
 });
@@ -66,15 +66,24 @@ test("filterStudioDrawingToolbarCatalog searches type, label, group, and descrip
   assert.ok(fib.every((entry) => entry.group === "fibonacci" || entry.description.toLowerCase().includes("fibonacci") || entry.type.includes("fibonacci")));
   const empty = filterStudioDrawingToolbarCatalog(catalog, { query: "zzz-no-match" });
   assert.equal(empty.length, 0);
-  const lines = filterStudioDrawingToolbarCatalog(catalog, { group: "lines" });
-  assert.ok(lines.every((entry) => entry.group === "lines"));
+  const lines = filterStudioDrawingToolbarCatalog(catalog, { group: "trend" });
+  assert.ok(lines.every((entry) => entry.group === "trend"));
   assert.ok(lines.length >= 4);
 });
 
 test("listStudioDrawingToolGroups preserves stable product order", () => {
   const catalog = buildStudioDrawingToolbarCatalog(builtInDrawingTools, SUPPORTED);
-  assert.deepEqual(listStudioDrawingToolGroups(catalog), ["lines", "shapes", "fibonacci", "measure", "trade", "annotate"]);
+  assert.deepEqual(listStudioDrawingToolGroups(catalog), ["trend", "channels", "fibonacci", "shapes", "measurement", "position", "annotations"]);
   assert.equal(studioDrawingToolGroupLabel("fibonacci"), "Fibonacci");
+});
+
+test("default Studio drawing toolbar catalog exposes every canonical registered tool", () => {
+  const catalog = buildStudioDrawingToolbarCatalog(builtInDrawingTools);
+  const canonical = builtInDrawingTools.filter((tool) => tool.aliasOf === undefined).map((tool) => tool.canonicalType ?? tool.type);
+  assert.deepEqual(catalog.map((entry) => entry.canonicalType), canonical);
+  assert.equal(catalog.length, 96);
+  assert.ok(catalog.some((entry) => entry.type === "fixed-range-volume-profile" && entry.group === "volume"));
+  assert.ok(catalog.some((entry) => entry.type === "long-position" && entry.group === "position"));
 });
 
 test("cancelStudioInteractiveDrawing invokes a registered chart cancellation hook", () => {

@@ -1,12 +1,16 @@
 import { expect, test } from "@playwright/test";
+import { placeVisibleChartPoint } from "./studio-test.js";
 
 test.describe("OpenKline terminal", () => {
   test("renders a populated OpenKline chart and supports core controls", async ({ page }) => {
     await page.goto("/terminal");
+    const mobile = test.info().project.name.includes("mobile");
     await expect(page.getByRole("heading", { name: "BTC-USD · 1H" })).toBeVisible();
     const canvas = page.locator("[data-terminal-chart] canvas");
     await expect(canvas).toBeVisible();
-    await expect(page.getByText("OpenKline canvas · no exchange connection")).toBeVisible();
+    const connectionSummary = page.getByText("OpenKline canvas · no exchange connection");
+    if (mobile) await expect(connectionSummary).toBeHidden();
+    else await expect(connectionSummary).toBeVisible();
 
     await page.getByRole("button", { name: "Open symbol search" }).click();
     await page.getByRole("textbox", { name: "Search symbols" }).fill("ETH");
@@ -27,12 +31,20 @@ test.describe("OpenKline terminal", () => {
     await volume.click();
     await expect(volume).toHaveAttribute("aria-pressed", "false");
 
+    if (mobile) await page.getByRole("button", { name: "Show sidebar" }).click();
+    await expect(page.getByRole("button", { name: "Hide sidebar" })).toBeVisible();
+    await expect(page.getByRole("tab", { name: "Watchlist" })).toBeVisible();
     await page.getByRole("button", { name: "Hide sidebar" }).click();
     await expect(page.getByRole("button", { name: "Show sidebar" })).toBeVisible();
-    await page.getByRole("button", { name: "Show sidebar" }).click();
-    await expect(page.getByRole("tab", { name: "Watchlist" })).toBeVisible();
-    await page.getByRole("button", { name: "Indicators" }).click();
-    await page.keyboard.press("Escape");
+    if (!mobile) {
+      await page.getByRole("button", { name: "Show sidebar" }).click();
+      await expect(page.getByRole("tab", { name: "Watchlist" })).toBeVisible();
+    }
+    if (mobile) await page.getByRole("button", { name: "Indicators" }).tap();
+    else {
+      await page.getByRole("button", { name: "Indicators" }).click();
+      await page.keyboard.press("Escape");
+    }
     await expect(page.getByRole("dialog", { name: "Indicators menu" })).toBeHidden();
   });
 
@@ -59,18 +71,23 @@ test.describe("OpenKline terminal", () => {
 
   test("supports watchlist edits and drawing lifecycle", async ({ page }) => {
     await page.goto("/terminal");
+    const mobile = test.info().project.name.includes("mobile");
+    if (mobile) await page.getByRole("button", { name: "Show sidebar" }).click();
     await page.getByRole("button", { name: "Remove AAPL from watchlist" }).click();
     await expect(page.getByRole("button", { name: "Remove AAPL from watchlist" })).toHaveCount(0);
     await page.getByRole("button", { name: "Add watchlist symbol" }).click();
     await page.getByRole("dialog", { name: "Symbol search" }).getByRole("button", { name: /AAPL/ }).click();
     await expect(page.getByRole("button", { name: "Remove AAPL from watchlist" })).toBeVisible();
+    if (mobile) await page.getByRole("button", { name: "Hide sidebar" }).click();
 
     const canvas = page.locator("[data-terminal-chart] canvas");
     await expect(canvas).toBeVisible();
-    await page.waitForTimeout(250);
-    await page.getByRole("button", { name: "Trend line" }).click();
-    await canvas.last().click({ position: { x: 300, y: 100 } });
-    await canvas.last().click({ position: { x: 500, y: 180 } });
+    const trend = page.getByRole("button", { name: "Trend line" });
+    if (mobile) await trend.tap();
+    else await trend.click();
+    await expect(trend).toHaveAttribute("aria-pressed", "true");
+    await placeVisibleChartPoint(page, 0.35, 0.3, "[data-terminal-chart] canvas");
+    await placeVisibleChartPoint(page, 0.65, 0.48, "[data-terminal-chart] canvas");
     await expect(page.locator("[class*='toolStatus']")).toHaveText("●");
     await page.getByRole("button", { name: "Delete selected drawing" }).click();
     await expect(page.locator("[class*='toolStatus']")).toHaveText("·");
@@ -135,8 +152,8 @@ test.describe("OpenKline terminal", () => {
 
     await page.getByRole("button", { name: "Customize drawing favorites" }).click();
     const favorites = page.getByRole("dialog", { name: "Favorite drawing tools" });
-    await favorites.getByLabel("Ray").uncheck();
-    await favorites.getByLabel("Rectangle").check();
+    await favorites.getByRole("checkbox", { name: "Ray", exact: true }).uncheck();
+    await favorites.getByRole("checkbox", { name: "Rectangle", exact: true }).check();
     await page.keyboard.press("Escape");
     await page.getByRole("button", { name: "Drawing properties" }).click();
     await expect(page.getByRole("dialog", { name: "Drawing properties" })).toBeVisible();
@@ -169,7 +186,9 @@ test.describe("OpenKline terminal", () => {
     await deleteDialog.getByRole("button", { name: "Cancel" }).click();
     await expect(workspaceDialog.getByRole("button").filter({ hasText: "Scalper desk renamed" }).first()).toBeVisible();
     await page.getByRole("button", { name: "Open workspaces" }).click();
-    await page.getByRole("button", { name: "Resize watchlist sidebar" }).dblclick();
+    const mobile = test.info().project.name.includes("mobile");
+    if (mobile) await page.getByRole("button", { name: "Show sidebar" }).click();
+    else await page.getByRole("button", { name: "Resize watchlist sidebar" }).dblclick();
     await page.getByRole("tab", { name: "Analytics" }).click();
     await page.getByRole("button", { name: "Resize bottom dock" }).dblclick();
   });

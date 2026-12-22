@@ -19,6 +19,7 @@ export default defineConfig({
   outputDir: process.env.PLAYWRIGHT_OUTPUT_DIR ?? "artifacts/playwright-results-react",
   timeout: 30_000,
   expect: { timeout: 10_000 },
+  workers: 4,
   use: {
     baseURL: testBaseUrl,
     headless: true,

@@ -79,7 +79,11 @@ test("professional widget exposes behavioral indicator, drawing, object, propert
   const drawingTrigger = page.locator('[data-openkline-panel-trigger="drawing-toolbar"]');
   await drawingTrigger.click();
   const drawingPanel = page.locator('[data-openkline-panel="drawing-toolbar"]');
-  await drawingPanel.locator('[data-openkline-drawing-tool="trend-line"]').click();
+  const trendTool = drawingPanel.locator('[data-openkline-drawing-tool="trend-line"]');
+  await expect(trendTool.locator('[data-icon-name="drawing-trend-line"]')).toBeVisible();
+  await trendTool.click();
+  await expect(trendTool).toHaveAttribute("aria-pressed", "true");
+  await expect(trendTool.locator('[data-icon-state="active"]')).toBeVisible();
   await drawingPanel.locator('[data-openkline-drawing-action="cancel"]').click();
   await expect(drawingPanel.locator('[data-openkline-drawing-tool][data-active="true"]')).toHaveCount(0);
 

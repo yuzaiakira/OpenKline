@@ -1,0 +1,47 @@
+import type { Page } from "@playwright/test";
+
+type MouseButton = "left" | "right" | "middle";
+
+type PaneBounds = {
+  readonly left: number;
+  readonly right: number;
+  readonly top: number;
+  readonly bottom: number;
+  readonly chartWidth: number;
+  readonly chartHeight: number;
+};
+
+async function resolvePrimaryPanePoint(page: Page, xFraction: number, yFraction: number, priceAxis = false): Promise<{ readonly x: number; readonly y: number }> {
+  const canvas = page.locator("#chart-host canvas").first();
+  await canvas.scrollIntoViewIfNeeded();
+  return page.evaluate(({ xFraction: requestedX, yFraction: requestedY, priceAxis: usePriceAxis }) => {
+    const target = document.querySelector<HTMLCanvasElement>("#chart-host canvas");
+    const chart = (globalThis as typeof globalThis & { __openklineChartWorkbenchChart?: { getPrimaryDrawingPaneBounds(): PaneBounds } }).__openklineChartWorkbenchChart;
+    if (target === null || chart === undefined) throw new Error("Chart Workbench drawing target is unavailable");
+    const pane = chart.getPrimaryDrawingPaneBounds();
+    const rect = target.getBoundingClientRect();
+    if (pane.chartWidth <= 0 || pane.chartHeight <= 0 || rect.width <= 0 || rect.height <= 0) throw new Error("Chart Workbench drawing pane has no visible size");
+    const clamp = (value: number): number => Math.max(0.08, Math.min(0.92, value));
+    const localX = usePriceAxis
+      ? Math.min(rect.width - 1, pane.right + Math.max(4, (pane.chartWidth - pane.right) * 0.55))
+      : pane.left + (pane.right - pane.left) * clamp(requestedX);
+    const localY = pane.top + (pane.bottom - pane.top) * clamp(requestedY);
+    const point = { x: rect.left + localX, y: rect.top + localY };
+    if (point.x < 0 || point.x > innerWidth || point.y < 0 || point.y > innerHeight) {
+      throw new Error(`Primary drawing point is outside the viewport: ${JSON.stringify({ point, rect, pane, viewport: { width: innerWidth, height: innerHeight } })}`);
+    }
+    const hit = document.elementFromPoint(point.x, point.y);
+    if (hit !== target) throw new Error(`Primary drawing point is covered by ${hit?.tagName ?? "no element"}`);
+    return point;
+  }, { xFraction, yFraction, priceAxis });
+}
+
+export async function clickPrimaryChartPane(page: Page, xFraction: number, yFraction: number, button: MouseButton = "left"): Promise<void> {
+  const point = await resolvePrimaryPanePoint(page, xFraction, yFraction);
+  await page.mouse.click(point.x, point.y, { button });
+}
+
+export async function clickChartPriceAxis(page: Page, yFraction = 0.5): Promise<void> {
+  const point = await resolvePrimaryPanePoint(page, 0.9, yFraction, true);
+  await page.mouse.click(point.x, point.y, { button: "right" });
+}

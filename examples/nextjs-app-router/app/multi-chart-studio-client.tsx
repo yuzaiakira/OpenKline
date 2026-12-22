@@ -32,6 +32,7 @@ import {
   describeStudioWorkspaceSaveStatus,
   dismissStudioPendingImportedScript,
   filterStudioIndicatorCatalog,
+  filterStudioDrawingToolbarCatalog,
   filterStudioUserScriptCatalog,
   finalizeStudioWorkspaceImport,
   listStudioDrawingToolGroups,
@@ -73,6 +74,7 @@ import {
   type ChartSeriesInfo,
   type CrosshairMoveEvent,
   type DrawingSnapshot,
+  type DrawingSnapMode,
   type DrawingStyle,
   type StudioDrawingLayerAction,
   type PriceScaleMode,
@@ -80,6 +82,7 @@ import {
   type ReplayApi,
   type ReplayStatus,
   type StudioLayout,
+  type StudioDrawingToolGroup,
   type StudioComparisonDocument,
   type StudioWorkspaceDocument,
   type PortfolioBacktestWorkspaceDocument,
@@ -103,6 +106,8 @@ import {
   type SymbolInfo,
   TradingCalendarEngine,
 } from "openkline";
+import { OpenKlineIcon } from "./shared-icon";
+import { chartThemeForMode } from "../../../dist/src/design-system/tokens.js";
 import { binanceStudioInterval, binanceStudioSymbol, createBinanceDatafeed } from "../../shared/binance-datafeed.js";
 import styles from "./studio.module.css";
 import { KlineScriptStudioEditor } from "./klinescript-studio-editor";
@@ -135,6 +140,7 @@ interface PanelSnapshot {
   readonly drawings: readonly DrawingSnapshot[];
   readonly selectedDrawingId: string | null;
   readonly activeDrawingTool: string | null;
+  readonly drawingSnapMode: DrawingSnapMode;
   readonly alerts: readonly AlertDefinition[];
   readonly alertHistory: readonly AlertEvent[];
   readonly replayStatus: ReplayStatus;
@@ -207,6 +213,7 @@ function comparisonSeriesId(assetId: string): string {
 }
 
 const WORKSPACES_KEY = "openkline-studio-workspaces-v1";
+const DRAWING_TOOLBAR_PREFS_KEY = "openkline-studio-drawing-toolbar-v1";
 const LEGACY_WORKSPACE_KEY = "openkline-studio-workspace-v1";
 const DEFAULT_WORKSPACE_ID = "studio-default";
 const symbols = ["BTC-USD", "ETH-USD", "AAPL"] as const;
@@ -233,15 +240,8 @@ const indicatorChoices = [
 const indicatorRegistry = createDefaultIndicatorRegistry();
 const indicatorCatalog = buildStudioIndicatorCatalog(indicatorRegistry, indicatorSupportedIds);
 const indicatorCategories = listStudioIndicatorCategories(indicatorCatalog);
-const drawingSupportedTypes = [
-  "trend-line", "ray", "extended-line", "parallel-channel",
-  "horizontal-line", "vertical-line", "rectangle",
-  "fibonacci-retracement", "fibonacci-extension", "price-range",
-  "date-range", "long-position", "short-position", "text",
-] as const;
-const drawingToolbarCatalog = buildStudioDrawingToolbarCatalog(builtInDrawingTools, drawingSupportedTypes);
+const drawingToolbarCatalog = buildStudioDrawingToolbarCatalog(builtInDrawingTools);
 const drawingToolGroups = listStudioDrawingToolGroups(drawingToolbarCatalog);
-const drawingTools = drawingToolbarCatalog.map((entry) => [entry.type, entry.label] as const);
 const presentationChoices: ReadonlyArray<readonly [Presentation, string]> = [
   ["candles", "Candles"], ["ohlc", "OHLC"], ["hollow", "Hollow"], ["heikin-ashi", "Heikin-Ashi"], ["line", "Line"], ["area", "Area"], ["baseline", "Baseline"],
 ];
@@ -484,13 +484,14 @@ function parseUtcInput(value: string): number | null {
   return Number.isSafeInteger(time) && time >= 0 ? time : null;
 }
 
+
 function toStudioColorInput(value: string | undefined): string {
   return toStudioDrawingColorInput(value);
 }
 
 function emptySnapshot(): PanelSnapshot {
   return {
-    series: [], indicators: [], drawings: [], selectedDrawingId: null, activeDrawingTool: null, alerts: [], alertHistory: [], replayStatus: IDLE_REPLAY_STATUS,
+    series: [], indicators: [], drawings: [], selectedDrawingId: null, activeDrawingTool: null, drawingSnapMode: "none", alerts: [], alertHistory: [], replayStatus: IDLE_REPLAY_STATUS,
     replaySourceLength: 0, replayStartIndex: 84, replayVisibleLatest: null, anchoredVwaps: [], volumeProfiles: [],
     multiTimeframeIndicators: [], multiTimeframeReferences: [], tradingCalendar: null, sessionIndicators: [], sessionReferences: [],
     orderFlow: { tradeCount: 0, tradeCoverage: "empty", footprint: null, cvd: null, depth: null, depthMetrics: null },
@@ -574,7 +575,7 @@ const ChartPanel = forwardRef<ChartPanelHandle, ChartPanelProps>(function ChartP
         parameters: { ...indicator.parameters },
         ...(indicator.script === undefined ? {} : { script: { programId: indicator.script.programId, source: indicator.script.source } }),
       })),
-      drawings: target.getDrawings(), selectedDrawingId: target.getSelectedDrawingId(), activeDrawingTool: activeDrawingToolRef.current, alerts: target.getAlerts(), alertHistory: target.getAlertHistory(), replayStatus, replaySourceLength, replayStartIndex, replayVisibleLatest,
+      drawings: target.getDrawings(), selectedDrawingId: target.getSelectedDrawingId(), activeDrawingTool: activeDrawingToolRef.current, drawingSnapMode: target.getDrawingWorkspaceState().snapMode, alerts: target.getAlerts(), alertHistory: target.getAlertHistory(), replayStatus, replaySourceLength, replayStartIndex, replayVisibleLatest,
       anchoredVwaps: target.getAnchoredVwaps().map((item) => ({ id: item.id, ...item.getOptions() })),
       volumeProfiles: target.getVolumeProfiles().map((item) => item.getOptions()),
       multiTimeframeIndicators: target.getMultiTimeframeIndicators().map((item) => ({ id: item.id, indicatorId: item.indicatorId, targetTimeframe: item.getOptions().targetTimeframe, visible: item.getOptions().visible })),
@@ -927,6 +928,15 @@ export default function MultiChartStudioClient() {
   const [watchlists, setWatchlists] = useState<WatchlistDocument>(() => watchlistModel.getDocument());
   const [quotes, setQuotes] = useState<Record<string, WatchlistQuote>>({});
   const [watchlistSearch, setWatchlistSearch] = useState("");
+  const [drawingToolQuery, setDrawingToolQuery] = useState("");
+  const [drawingToolGroup, setDrawingToolGroup] = useState<StudioDrawingToolGroup | "all">("all");
+  const [drawingPickerOpen, setDrawingPickerOpen] = useState(false);
+  const [favoriteDrawingToolIds, setFavoriteDrawingToolIds] = useState<string[]>(["trend-line", "ray", "horizontal-line", "fibonacci-retracement", "rectangle", "long-position"]);
+  const [recentDrawingToolIds, setRecentDrawingToolIds] = useState<string[]>([]);
+  const drawingPrefsLoadedRef = useRef(false);
+  const drawingPickerRootRef = useRef<HTMLDivElement | null>(null);
+  const drawingPickerTriggerRef = useRef<HTMLButtonElement | null>(null);
+  const drawingSearchInputRef = useRef<HTMLInputElement | null>(null);
   const [workspaceName, setWorkspaceName] = useState("Default workspace");
   const [workspaceId, setWorkspaceId] = useState(DEFAULT_WORKSPACE_ID);
   const [workspaceEntries, setWorkspaceEntries] = useState<ReadonlyArray<{ readonly id: string; readonly name: string }>>([{ id: DEFAULT_WORKSPACE_ID, name: "Default workspace" }]);
@@ -981,7 +991,7 @@ export default function MultiChartStudioClient() {
   const timeZone = "UTC";
   const [interaction, setInteraction] = useState({ wheelZoom: true, pointerPan: true, crosshair: true, keyboardShortcuts: true });
   const replayWasActiveRef = useRef(false);
-  const [snapEnabled, setSnapEnabled] = useState(false);
+  const [drawingSnapMode, setDrawingSnapMode] = useState<DrawingSnapMode>("none");
   const [alertName, setAlertName] = useState("Close crosses threshold");
   const alertNameInputRef = useRef<HTMLInputElement>(null);
   const [lastAlertDiagnostic, setLastAlertDiagnostic] = useState<{ readonly inputValue: string; readonly createdName: string; readonly outcome: "accepted" | "rejected" } | null>(null);
@@ -1005,6 +1015,43 @@ export default function MultiChartStudioClient() {
   const navigationBusyRef = useRef(false);
   /** True for brand-new / detached desks until the first meaningful user edit. */
   const [pristineUnsaved, setPristineUnsaved] = useState(true);
+  const filteredDrawingTools = useMemo(() => filterStudioDrawingToolbarCatalog(drawingToolbarCatalog, { group: drawingToolGroup, query: drawingToolQuery }), [drawingToolGroup, drawingToolQuery]);
+
+  useEffect(() => {
+    try {
+      const saved = JSON.parse(window.localStorage.getItem(DRAWING_TOOLBAR_PREFS_KEY) ?? "null") as { favorites?: unknown; recents?: unknown } | null;
+      if (Array.isArray(saved?.favorites)) setFavoriteDrawingToolIds(saved.favorites.filter((item): item is string => typeof item === "string" && drawingToolbarCatalog.some((tool) => tool.type === item)));
+      if (Array.isArray(saved?.recents)) setRecentDrawingToolIds(saved.recents.filter((item): item is string => typeof item === "string" && drawingToolbarCatalog.some((tool) => tool.type === item)).slice(0, 5));
+    } catch {
+      window.localStorage.removeItem(DRAWING_TOOLBAR_PREFS_KEY);
+    }
+    drawingPrefsLoadedRef.current = true;
+  }, []);
+
+  useEffect(() => {
+    if (!drawingPrefsLoadedRef.current) return;
+    window.localStorage.setItem(DRAWING_TOOLBAR_PREFS_KEY, JSON.stringify({ favorites: favoriteDrawingToolIds, recents: recentDrawingToolIds }));
+  }, [favoriteDrawingToolIds, recentDrawingToolIds]);
+
+  useEffect(() => {
+    if (!drawingPickerOpen) return;
+    drawingSearchInputRef.current?.focus();
+    const onKeyDown = (event: KeyboardEvent): void => {
+      if (event.key !== "Escape") return;
+      event.preventDefault();
+      setDrawingPickerOpen(false);
+      drawingPickerTriggerRef.current?.focus();
+    };
+    const onPointerDown = (event: PointerEvent): void => {
+      if (event.target instanceof Node && !drawingPickerRootRef.current?.contains(event.target)) setDrawingPickerOpen(false);
+    };
+    document.addEventListener("keydown", onKeyDown);
+    document.addEventListener("pointerdown", onPointerDown);
+    return () => {
+      document.removeEventListener("keydown", onKeyDown);
+      document.removeEventListener("pointerdown", onPointerDown);
+    };
+  }, [drawingPickerOpen]);
 
   const rememberDialogTrigger = (trigger?: HTMLElement | null): void => {
     const target = trigger ?? (document.activeElement instanceof HTMLElement ? document.activeElement : null);
@@ -1495,7 +1542,7 @@ export default function MultiChartStudioClient() {
     const firstChart = document.charts[0]?.workspace;
     snapshotsRef.current = {};
     setActiveSnapshotState(emptySnapshot());
-    setWorkspaceId(document.id); setWorkspaceName(document.name); setWorkspaceEntries((current) => current.some((item) => item.id === document.id) ? current.map((item) => item.id === document.id ? { id: document.id, name: document.name } : item) : [...current, { id: document.id, name: document.name }]); setLayout(document.layout); setPanels(document.charts.map((chart) => ({ panelId: chart.panelId, symbol: chart.symbol, timeframe: chart.timeframe as Timeframe }))); setActivePanelId(document.charts[0]?.panelId ?? "chart-1"); setSync({ ...document.synchronization }); setComparisonSettings(document.comparison ?? { active: false, mode: "indexed", baselineTime: buildCandles(document.charts[0]?.symbol ?? "BTC-USD", (document.charts[0]?.timeframe as Timeframe | undefined) ?? "1h")[0]?.time ?? null, baselineMaxAgeMs: intervalFor((document.charts[0]?.timeframe as Timeframe | undefined) ?? "1h"), assetIds: [document.charts[0]?.symbol ?? "BTC-USD", "ETH-USD"] }); setPortfolioConfiguration(document.portfolioBacktest ?? null); setWatchlistModel(new WatchlistModel(document.watchlists, (prefix) => `${prefix}-studio-${serialRef.current++}`)); setWatchlists(document.watchlists); setPendingImportedScripts(document.pendingImportedScripts ?? []); setScriptInspectorNotice(null); setSelectedAppliedIndicatorId(null); if (firstChart !== undefined) { setTheme(firstChart.chart.theme.background === "#ffffff" ? "light" : "dark"); setScaleMode(firstChart.chart.priceScale?.mode ?? "linear"); } pendingRestoreRef.current = document;
+    setWorkspaceId(document.id); setWorkspaceName(document.name); setWorkspaceEntries((current) => current.some((item) => item.id === document.id) ? current.map((item) => item.id === document.id ? { id: document.id, name: document.name } : item) : [...current, { id: document.id, name: document.name }]); setLayout(document.layout); setPanels(document.charts.map((chart) => ({ panelId: chart.panelId, symbol: chart.symbol, timeframe: chart.timeframe as Timeframe }))); setActivePanelId(document.charts[0]?.panelId ?? "chart-1"); setSync({ ...document.synchronization }); setComparisonSettings(document.comparison ?? { active: false, mode: "indexed", baselineTime: buildCandles(document.charts[0]?.symbol ?? "BTC-USD", (document.charts[0]?.timeframe as Timeframe | undefined) ?? "1h")[0]?.time ?? null, baselineMaxAgeMs: intervalFor((document.charts[0]?.timeframe as Timeframe | undefined) ?? "1h"), assetIds: [document.charts[0]?.symbol ?? "BTC-USD", "ETH-USD"] }); setPortfolioConfiguration(document.portfolioBacktest ?? null); setWatchlistModel(new WatchlistModel(document.watchlists, (prefix) => `${prefix}-studio-${serialRef.current++}`)); setWatchlists(document.watchlists); setPendingImportedScripts(document.pendingImportedScripts ?? []); setScriptInspectorNotice(null); setSelectedAppliedIndicatorId(null); if (firstChart !== undefined) { setTheme(firstChart.chart.theme.background === chartThemeForMode("light").background ? "light" : "dark"); setScaleMode(firstChart.chart.priceScale?.mode ?? "linear"); } pendingRestoreRef.current = document;
     if (options?.adoptBaseline !== false) adoptPersistedBaseline(document);
   };
 
@@ -1711,6 +1758,7 @@ export default function MultiChartStudioClient() {
     snapshotsRef.current[panelId] = snapshot;
     if (panelId !== activePanelIdRef.current) return;
     setActiveSnapshotState(snapshot);
+    setDrawingSnapMode(snapshot.drawingSnapMode);
     const visible = snapshot.series.find((series) => series.id.startsWith("studio-") && series.id !== "studio-volume" && series.style.visible !== false);
     const next: Partial<Record<string, Presentation>> = { "studio-price": "candles", "studio-ohlc": "ohlc", "studio-hollow": "hollow", "studio-heikin": "heikin-ashi", "studio-line": "line", "studio-area": "area", "studio-baseline": "baseline" };
     const restored = visible === undefined ? undefined : next[visible.id];
@@ -2096,11 +2144,13 @@ export default function MultiChartStudioClient() {
     try {
       chart.startDrawing(type, {
         style: { color: "#fbbf24", fillColor: "#fbbf2433", lineWidth: 2 },
-        snap: snapEnabled ? "visible-ohlc" : "none",
+        snap: drawingSnapMode,
         ...(type === "text" ? { text: "Studio note" } : {}),
       });
+      setRecentDrawingToolIds((current) => [type, ...current.filter((item) => item !== type)].slice(0, 5));
+      setDrawingPickerOpen(false);
       handle?.refresh();
-      setNotice(`${entry.label} is active on ${sourcePanelId}${snapEnabled ? " with visible OHLC snapping" : ""}. Place ${entry.minPoints} point${entry.minPoints === 1 ? "" : "s"} to complete.`);
+      setNotice(`${entry.label} is active on ${sourcePanelId}${drawingSnapMode === "none" ? "" : ` with ${drawingSnapMode} snapping`}. Place ${entry.minPoints} point${entry.minPoints === 1 ? "" : "s"} to complete.`);
     } catch (error) {
       setNotice(`Could not activate drawing: ${error instanceof Error ? error.message : String(error)}`);
     }
@@ -2834,23 +2884,20 @@ export default function MultiChartStudioClient() {
           <button type="button" aria-label="Cursor selection mode" aria-pressed={activeSnapshot.activeDrawingTool === null} data-drawing-mode="cursor" disabled={replayActive} onClick={() => clearDrawingToolToCursor(activePanel.panelId)}>Cursor</button>
           <button type="button" aria-label="Cancel active drawing tool" data-drawing-mode="cancel" disabled={replayActive || activeSnapshot.activeDrawingTool === null} onClick={() => cancelActiveDrawing(activePanel.panelId)}>Cancel</button>
         </div>
-        {drawingToolGroups.map((group) => (
-          <div key={group} className={styles.toolGroup} aria-label={`${studioDrawingToolGroupLabel(group)} drawing tools`} data-drawing-tool-group={group}>
-            {drawingToolbarCatalog.filter((tool) => tool.group === group).map((tool) => (
-              <button
-                key={tool.type}
-                type="button"
-                title={tool.description}
-                aria-label={tool.label}
-                aria-pressed={activeSnapshot.activeDrawingTool === tool.type}
-                data-drawing-tool={tool.type}
-                data-drawing-min-points={tool.minPoints}
-                disabled={replayActive}
-                onClick={() => activateDrawing(tool.type, activePanel.panelId)}
-              >{tool.label}</button>
-            ))}
-          </div>
-        ))}
+        {favoriteDrawingToolIds.length > 0 ? <div className={styles.drawingQuickTools} role="group" aria-label="Favorite drawing tools">{favoriteDrawingToolIds.map((id) => drawingToolbarCatalog.find((tool) => tool.type === id)).filter((tool): tool is (typeof drawingToolbarCatalog)[number] => tool !== undefined).map((tool) => <button key={tool.type} type="button" title={tool.description} aria-label={tool.label} aria-pressed={activeSnapshot.activeDrawingTool === tool.type} data-drawing-tool={tool.type} disabled={replayActive} onClick={() => activateDrawing(tool.type, activePanel.panelId)}><OpenKlineIcon name={tool.iconId} size={16} /><span>{tool.label}</span></button>)}</div> : null}
+        {recentDrawingToolIds.length > 0 ? <div className={styles.drawingQuickTools} role="group" aria-label="Recently used drawing tools">{recentDrawingToolIds.map((id) => drawingToolbarCatalog.find((tool) => tool.type === id)).filter((tool): tool is (typeof drawingToolbarCatalog)[number] => tool !== undefined).map((tool) => <button key={tool.type} type="button" title={`Recent · ${tool.description}`} aria-label={`Recent ${tool.label}`} aria-pressed={activeSnapshot.activeDrawingTool === tool.type} data-recent-drawing-tool={tool.type} disabled={replayActive} onClick={() => activateDrawing(tool.type, activePanel.panelId)}><OpenKlineIcon name={tool.iconId} size={16} /><span>{tool.label}</span></button>)}</div> : null}
+        <div className={styles.drawingToolPicker} ref={drawingPickerRootRef}>
+          <button type="button" ref={drawingPickerTriggerRef} aria-expanded={drawingPickerOpen} aria-controls="studio-drawing-tool-picker" onClick={() => setDrawingPickerOpen((open) => !open)}><span>{activeSnapshot.activeDrawingTool === null ? "All drawing tools" : drawingToolbarCatalog.find((tool) => tool.type === activeSnapshot.activeDrawingTool)?.label ?? activeSnapshot.activeDrawingTool}</span><small>{drawingToolbarCatalog.length} tools</small></button>
+          {drawingPickerOpen ? <div id="studio-drawing-tool-picker" className={styles.drawingToolPopover} role="region" aria-label="Drawing tool catalog">
+            <label>Search tools<input className="ok-field" ref={drawingSearchInputRef} type="search" aria-label="Search drawing tools" placeholder="Name, tool id, category" value={drawingToolQuery} onChange={(event) => setDrawingToolQuery(event.target.value)} /></label>
+            <label>Category<select className="ok-field" aria-label="Drawing tool category" value={drawingToolGroup} onChange={(event) => setDrawingToolGroup(event.target.value as StudioDrawingToolGroup | "all")}><option value="all">All categories</option>{drawingToolGroups.map((group) => <option key={group} value={group}>{studioDrawingToolGroupLabel(group)}</option>)}</select></label>
+            <div className={styles.drawingToolResults} role="group" aria-label="Available drawing tools">{filteredDrawingTools.map((tool) => <div key={tool.type} className={styles.drawingToolResult} data-drawing-tool-group={tool.group}>
+              <button className="ok-menu-item" type="button" title={tool.description} aria-label={`${tool.label}. ${tool.description}`} aria-pressed={activeSnapshot.activeDrawingTool === tool.type} data-drawing-tool={tool.type} data-drawing-min-points={tool.minPoints} disabled={replayActive} onClick={() => activateDrawing(tool.type, activePanel.panelId)}><OpenKlineIcon name={tool.iconId} size={16} /><span><strong>{tool.label}</strong><small>{studioDrawingToolGroupLabel(tool.group)} · {tool.minPoints === tool.maxPoints ? `${tool.minPoints} anchors` : `${tool.minPoints}–${tool.maxPoints} anchors`}</small></span></button>
+              <button type="button" aria-label={`${favoriteDrawingToolIds.includes(tool.type) ? "Remove" : "Add"} ${tool.label} favorite`} aria-pressed={favoriteDrawingToolIds.includes(tool.type)} onClick={() => setFavoriteDrawingToolIds((current) => current.includes(tool.type) ? current.filter((id) => id !== tool.type) : [...current, tool.type])}>★</button>
+            </div>)}</div>
+            <output aria-live="polite">{filteredDrawingTools.length} of {drawingToolbarCatalog.length} tools</output>
+          </div> : null}
+        </div>
         <div className={styles.toolGroup} aria-label="Drawing history">
           <button type="button" disabled={replayActive} onClick={() => { if (activeHandle?.getChart()?.undoDrawing()) { activeHandle.refresh(); markLiveDirty(); } }}>Undo</button>
           <button type="button" disabled={replayActive} onClick={() => { if (activeHandle?.getChart()?.redoDrawing()) { activeHandle.refresh(); markLiveDirty(); } }}>Redo</button>
@@ -2859,7 +2906,7 @@ export default function MultiChartStudioClient() {
       </div>
     </section>
     <section className={styles.comparisonPanel} aria-label="Asset comparison"><div className={styles.panelHeading}><div><h2>Asset comparison</h2><small>Normalized display values; raw market prices remain unchanged.</small></div><button type="button" aria-label="Comparison mode" aria-pressed={comparisonSettings.active} onClick={toggleComparison}>{comparisonSettings.active ? "Exit comparison" : "Compare assets"}</button></div>{comparisonSettings.active ? <><div className={styles.comparisonControls}><label>Data source<select aria-label="Comparison data source" value={comparisonSettings.dataSource ?? "demo"} disabled={replayActive} onChange={(event) => setComparisonDataSource(event.target.value as StudioComparisonSource)}><option value="demo">Demo fixtures · offline</option><option value="binance">Binance public · optional</option></select></label><label>Normalization<select aria-label="Comparison normalization" value={comparisonSettings.mode} disabled={replayActive} onChange={(event) => setComparisonMode(event.target.value as ComparisonNormalizationMode)}><option value="percentage">Percentage change</option><option value="indexed">Indexed · base 100</option></select></label><label>Baseline<select aria-label="Comparison baseline" disabled={replayActive} value={String(comparisonSettings.baselineTime ?? "")} onChange={(event) => setComparisonBaseline(Number(event.target.value))}>{(comparisonSettings.dataSource ?? "demo") === "binance" ? <option value={String(comparisonSettings.baselineTime ?? "")}>Provider window start</option> : comparisonBaselineOptions.map((candle) => <option key={candle.time} value={String(candle.time)}>{new Date(candle.time).toISOString().slice(0, 16).replace("T", " ")} UTC</option>)}</select></label></div><fieldset className={styles.comparisonAssets}><legend>Assets</legend>{symbols.map((symbol) => <label key={symbol} className={styles.check}><input aria-label={`Compare ${symbol}`} type="checkbox" checked={comparisonSettings.assetIds.includes(symbol)} disabled={symbol === activePanel.symbol || replayActive} onChange={() => toggleComparisonAsset(symbol)} />{symbol}{symbol === activePanel.symbol ? " · primary" : ""}</label>)}</fieldset><div className={styles.comparisonStatus} data-comparison-feed-status={comparisonFeedState?.status ?? "idle"} data-comparison-visible-latest={comparisonVisibleLatest === null ? "" : String(comparisonVisibleLatest)} data-comparison-replay-cutoff={comparisonFeedState?.replayCutoff === null || comparisonFeedState === null ? "" : String(comparisonFeedState.replayCutoff)}><small>Historical data: {comparisonFeedState?.status ?? "idle"} · {comparisonFeedState?.assets.filter((asset) => asset.state === "ready").length ?? 0}/{comparisonSettings.assetIds.length} assets ready</small><small>Source: {(comparisonSettings.dataSource ?? "demo") === "demo" ? "deterministic demo; not live market data" : "optional public provider; freshness is not guaranteed"}</small>{comparisonFeedState?.assets.map((asset) => { const latest = latestComparisonTime(comparisonLines, asset.id, asset.coverage.observedTo, replayActive); return <small key={asset.id}>{asset.id}: {asset.state}/{asset.realtime} · coverage {asset.coverage.completeness} · recovery {asset.recovery.state} · latest {latest === null ? "—" : new Date(latest).toISOString()}{asset.error === null ? "" : ` · ${asset.error}`}</small>; })}<div><button type="button" onClick={recoverComparison} disabled={replayActive || comparisonFeedState?.status === "loading"}>Recover missing history</button>{(comparisonSettings.dataSource ?? "demo") === "demo" ? <><button type="button" onClick={simulateComparisonGap} disabled={replayActive || comparisonFeedState?.status === "loading"}>Simulate missing history</button><button type="button" onClick={simulateComparisonCorrection} disabled={replayActive}>Simulate realtime correction</button><button type="button" onClick={advanceComparisonStream} disabled={replayActive}>Advance demo stream</button><button type="button" onClick={disconnectComparisonStream} disabled={replayActive}>Simulate disconnect</button><button type="button" onClick={reconnectComparisonStream} disabled={replayActive}>Reconnect and recover</button></> : null}</div></div><ul className={styles.comparisonLegend} aria-label="Comparison legend">{comparisonLines.map((line) => <li key={line.id}><span aria-hidden="true" style={{ backgroundColor: line.color ?? "#60a5fa" }} />{line.label}<strong>{formatComparisonValue(crosshair?.series.find((item) => item.id === comparisonSeriesId(line.id)) === undefined ? null : comparisonPointValue(crosshair?.series.find((item) => item.id === comparisonSeriesId(line.id))?.value ?? null), comparisonSettings.mode)}</strong></li>)}</ul><small>Baseline uses the latest observation at or before the selected UTC time, within {comparisonSettings.baselineMaxAgeMs / 3_600_000}h. No future bar is used; recovery never fabricates candles.</small></> : <p>Compare BTC-USD, ETH-USD, and AAPL using deterministic offline fixtures or explicitly selected optional public provider data.</p>}</section>
-    <section className={styles.replayBar} aria-label="Chart replay controls"><label>Replay speed<select aria-label="Replay speed" value={activeSnapshot.replayStatus.speed} disabled={!replayActive} onChange={(event) => activeHandle?.replayCommand((replay) => replay.setSpeed(Number(event.target.value)))}>{[0.5, 1, 2, 5, 10].map((speed) => <option key={speed} value={speed}>{speed}×</option>)}</select></label><label className={styles.check}><input aria-label="Snap drawings to visible OHLC" type="checkbox" checked={snapEnabled} onChange={(event) => setSnapEnabled(event.target.checked)} />Snap drawings to visible OHLC</label></section>
+    <section className={styles.replayBar} aria-label="Chart replay controls"><label>Replay speed<select aria-label="Replay speed" value={activeSnapshot.replayStatus.speed} disabled={!replayActive} onChange={(event) => activeHandle?.replayCommand((replay) => replay.setSpeed(Number(event.target.value)))}>{[0.5, 1, 2, 5, 10].map((speed) => <option key={speed} value={speed}>{speed}×</option>)}</select></label><label>Drawing snap mode<select aria-label="Drawing snap mode" value={drawingSnapMode} onChange={(event) => { const mode = event.target.value as DrawingSnapMode; activeHandle?.getChart()?.setDrawingSnapMode(mode); setDrawingSnapMode(mode); activeHandle?.refresh(); markLiveDirty(); }}><option value="none">Off</option><option value="weak">Weak · 8 px</option><option value="strong">Strong · 24 px</option><option value="visible-ohlc">Visible OHLC · 24 px</option><option value="indicator">Indicator · 12 px</option></select></label><label className={styles.check}><input aria-label="Snap drawings to visible OHLC" type="checkbox" checked={drawingSnapMode === "visible-ohlc"} onChange={(event) => { const mode: DrawingSnapMode = event.target.checked ? "visible-ohlc" : "none"; activeHandle?.getChart()?.setDrawingSnapMode(mode); setDrawingSnapMode(mode); activeHandle?.refresh(); markLiveDirty(); }} />Snap drawings to visible OHLC</label></section>
     {scriptOpen ? <KlineScriptStudioEditor
       source={scriptSource}
       disabled={replayActive}

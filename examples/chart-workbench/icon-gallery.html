@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="description" content="OpenKline shared UI and financial drawing icon catalog" />
+    <title>OpenKline Icon Gallery</title>
+    <link rel="stylesheet" href="./icon-gallery.css" />
+  </head>
+  <body>
+    <main class="gallery-shell">
+      <header class="gallery-header">
+        <div>
+          <p class="eyebrow">OPENKLINE DESIGN SYSTEM</p>
+          <h1>Icon catalog</h1>
+          <p>Original interface and financial drawing marks from the shared registry.</p>
+        </div>
+        <div class="gallery-actions">
+          <label>Search <input id="icon-search" type="search" placeholder="Name or tool identifier" /></label>
+          <label>Category <select id="icon-category"><option value="all">All categories</option></select></label>
+          <button id="theme-toggle" type="button" aria-pressed="true">Dark theme</button>
+          <output id="icon-count" aria-live="polite"></output>
+        </div>
+      </header>
+      <div id="icon-catalog" class="catalog" aria-label="Icon catalog"></div>
+    </main>
+    <script type="module" src="./icon-gallery.js"></script>
+  </body>
+</html>

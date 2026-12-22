@@ -3,7 +3,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { CSSProperties, PointerEvent as ReactPointerEvent, ReactNode } from "react";
 import { FinancialChart } from "@openkline/react";
-import type { AlertDefinition, Chart, CrosshairMoveEvent, DrawingSnapshot, DrawingStyle, ReplayApi, ReplayStatus, StudioAppliedIndicatorRef, WorkspaceDocument } from "openkline";
+import type { AlertDefinition, Chart, CrosshairMoveEvent, DrawingSnapshot, DrawingSnapMode, DrawingStyle, ReplayApi, ReplayStatus, StudioAppliedIndicatorRef, WorkspaceDocument } from "openkline";
+import { builtInDrawingTools } from "openkline";
+import { iconForTool } from "../../../../dist/src/design-system/icon-registry.js";
+import { OpenKlineIcon } from "../shared-icon";
 import { StrategyTester } from "../strategy-tester";
 import { PaperTradingPanel } from "../paper-trading-panel";
 import { KlineScriptStudioEditor } from "../klinescript-studio-editor";
@@ -124,21 +127,16 @@ const INDICATORS = [
 ] as const;
 
 const DRAWING_TOOLS = [
-  { id: "cursor", label: "Cursor", glyph: "＋", description: "Crosshair cursor" },
-  { id: "trend-line", label: "Trend line", glyph: "╱", description: "Draw a trend line" },
-  { id: "horizontal-line", label: "Horizontal line", glyph: "―", description: "Draw a horizontal level" },
-  { id: "vertical-line", label: "Vertical line", glyph: "│", description: "Draw a vertical marker" },
-  { id: "ray", label: "Ray", glyph: "↗", description: "Draw a ray" },
-  { id: "rectangle", label: "Rectangle", glyph: "▱", description: "Draw a rectangle" },
-  { id: "fibonacci-retracement", label: "Fibonacci retracement", glyph: "F", description: "Draw Fibonacci retracement" },
-  { id: "fibonacci-extension", label: "Fibonacci extension", glyph: "F+", description: "Draw Fibonacci extension" },
-  { id: "parallel-channel", label: "Parallel channel", glyph: "▱", description: "Draw a parallel channel" },
-  { id: "text", label: "Text annotation", glyph: "T", description: "Place a text annotation" },
-  { id: "price-range", label: "Price range", glyph: "↕", description: "Measure a price range" },
-  { id: "date-range", label: "Date range", glyph: "↔", description: "Measure a date range" },
-  { id: "long-position", label: "Long position", glyph: "L", description: "Mark a simulated long position" },
-  { id: "short-position", label: "Short position", glyph: "S", description: "Mark a simulated short position" },
-] as const;
+  { id: "cursor", label: "Cursor", iconId: "cursor", category: "cursor", minPoints: 0, description: "Select drawings and inspect chart values." },
+  ...builtInDrawingTools.filter((tool) => tool.aliasOf === undefined).map((tool) => ({
+    id: tool.canonicalType ?? tool.type,
+    label: tool.name ?? tool.type,
+    iconId: iconForTool(tool.type),
+    category: tool.category ?? "trend",
+    minPoints: tool.minPoints,
+    description: `${tool.name ?? tool.type} drawing · place ${tool.minPoints} anchor${tool.minPoints === 1 ? "" : "s"}.`,
+  })),
+];
 
 const TOOLBAR_TOOL_IDS = ["indicators", "volume", "settings", "alerts", "replay"] as const;
 type ToolbarToolId = (typeof TOOLBAR_TOOL_IDS)[number];
@@ -236,6 +234,25 @@ function TerminalStressWatchlist({ records, query, onSelect }: { readonly record
   </div>;
 }
 
+function syncMainPaneDiagnostics(target: Chart, root: HTMLElement | null): void {
+  try {
+    const canvas = root?.querySelector("canvas");
+    const bounds = target.getPrimaryDrawingPaneBounds();
+    if (!(canvas instanceof HTMLCanvasElement) || bounds === null || bounds.chartWidth <= 0 || bounds.chartHeight <= 0) return;
+    canvas.dataset.openklineMainPane = JSON.stringify({
+      topFraction: Number((bounds.top / bounds.chartHeight).toFixed(4)),
+      bottomFraction: Number((bounds.bottom / bounds.chartHeight).toFixed(4)),
+      leftFraction: Number((bounds.left / bounds.chartWidth).toFixed(4)),
+      rightFraction: Number((bounds.right / bounds.chartWidth).toFixed(4)),
+      chartWidth: bounds.chartWidth,
+      chartHeight: bounds.chartHeight,
+      paneCount: target.getPaneIds().length,
+    });
+  } catch {
+    return;
+  }
+}
+
 export default function TerminalClient() {
   const rootRef = useRef<HTMLDivElement>(null);
   const chartRef = useRef<Chart | null>(null);
@@ -260,7 +277,10 @@ export default function TerminalClient() {
   const [panels, setPanels] = useState<TerminalPanelConfig[]>(() => panelsFor("1", DEFAULT_SYMBOL, DEFAULT_TIMEFRAME));
   const [activePanelId, setActivePanelId] = useState("chart-1");
   const [drawingsExpanded, setDrawingsExpanded] = useState(false);
+  const [drawingCatalogSearch, setDrawingCatalogSearch] = useState("");
+  const [drawingCatalogCategory, setDrawingCatalogCategory] = useState("all");
   const [activeTool, setActiveTool] = useState<string | null>(null);
+  const [drawingSnapMode, setDrawingSnapMode] = useState<DrawingSnapMode>("visible-ohlc");
   const [selectedDrawing, setSelectedDrawing] = useState<string | null>(null);
   const [enabledIndicators, setEnabledIndicators] = useState<string[]>(["SMA", "RSI"]);
   const [volumeVisible, setVolumeVisible] = useState(true);
@@ -366,6 +386,12 @@ export default function TerminalClient() {
     const query = indicatorQuery.trim().toLowerCase();
     return INDICATORS.filter((item) => query === "" || `${item.id} ${item.label} ${item.short}`.toLowerCase().includes(query));
   }, [indicatorQuery]);
+  const drawingCategories = useMemo(() => [...new Set(DRAWING_TOOLS.map((tool) => tool.category))].sort(), []);
+  const filteredDrawingCatalog = useMemo(() => {
+    const query = drawingCatalogSearch.trim().toLowerCase();
+    return DRAWING_TOOLS.filter((tool) => (drawingCatalogCategory === "all" || tool.category === drawingCatalogCategory)
+      && (query === "" || `${tool.id} ${tool.label} ${tool.category} ${tool.description}`.toLowerCase().includes(query)));
+  }, [drawingCatalogCategory, drawingCatalogSearch]);
   const drawingToolsForRail = useMemo(() => {
     const favorite = favoriteDrawingTools.map((id) => DRAWING_TOOLS.find((tool) => tool.id === id)).filter((tool): tool is (typeof DRAWING_TOOLS)[number] => tool !== undefined);
     const recent = recentDrawingTools.map((id) => DRAWING_TOOLS.find((tool) => tool.id === id)).filter((tool): tool is (typeof DRAWING_TOOLS)[number] => tool !== undefined && !favoriteDrawingTools.includes(tool.id));
@@ -424,6 +450,8 @@ export default function TerminalClient() {
 
   const initializeChart = useCallback((chart: Chart): void => {
     chartRef.current = chart;
+    syncMainPaneDiagnostics(chart, rootRef.current);
+    chart.setDrawingSnapMode(drawingSnapMode);
     setActivePanelId("chart-1");
     setChartEpoch((current) => current + 1);
     const price = chart.addCandlestickSeries({ id: "terminal-price", title: "BTC-USD", style: { upColor: "#22c55e", downColor: "#ef4444" } });
@@ -466,7 +494,18 @@ export default function TerminalClient() {
     refreshAlerts(chart);
     refreshDrawingSelection(chart);
     setChartReady(true);
-  }, [refreshAlerts, refreshDrawingSelection]);
+  }, [drawingSnapMode, refreshAlerts, refreshDrawingSelection]);
+
+  useEffect(() => {
+    const root = rootRef.current;
+    if (root === null || typeof ResizeObserver === "undefined") return undefined;
+    const observer = new ResizeObserver(() => {
+      const chart = chartRef.current;
+      if (chart !== null) syncMainPaneDiagnostics(chart, root);
+    });
+    observer.observe(root);
+    return () => observer.disconnect();
+  }, []);
 
   useEffect(() => () => {
     for (const unsubscribe of unsubscribeRef.current) unsubscribe();
@@ -686,7 +725,7 @@ export default function TerminalClient() {
     panelWorkspacesRef.current = new Map(Object.entries(restored));
     const chart = chartRef.current;
     if (chart !== null && parsed.layout === "1" && parsed.chart !== undefined) {
-      try { chart.restoreWorkspace(parsed.chart); refreshAlerts(chart); refreshDrawingSelection(chart); }
+      try { chart.restoreWorkspace(parsed.chart); setDrawingSnapMode(chart.getDrawingWorkspaceState().snapMode); refreshAlerts(chart); refreshDrawingSelection(chart); }
       catch { setNotice("Saved chart state was stale; the current chart data was preserved"); }
     }
   }, [refreshAlerts, refreshDrawingSelection]);
@@ -988,13 +1027,13 @@ export default function TerminalClient() {
       return;
     }
     try {
-      chart.startDrawing(tool, { snap: "visible-ohlc" });
+      chart.startDrawing(tool, { snap: drawingSnapMode });
       setRecentDrawingTools((current) => [tool, ...current.filter((item) => item !== tool)].slice(0, 4));
       setNotice(`${DRAWING_TOOLS.find((item) => item.id === tool)?.label ?? tool} active · click the chart to place anchors`);
     } catch (error) {
       setNotice(`Drawing tool unavailable: ${error instanceof Error ? error.message : String(error)}`);
     }
-  }, []);
+  }, [drawingSnapMode]);
 
   const removeSelectedDrawing = useCallback((): void => {
     const chart = chartRef.current;
@@ -1215,6 +1254,7 @@ export default function TerminalClient() {
 
   const handleActiveChart = useCallback((chart: Chart, panelId: string): void => {
     chartRef.current = chart;
+    setDrawingSnapMode(chart.getDrawingWorkspaceState().snapMode);
     setActivePanelId(panelId);
     setChartReady(true);
     setChartEpoch((current) => current + 1);
@@ -1410,6 +1450,7 @@ export default function TerminalClient() {
         <div className={styles.toolbarGroup} aria-label="Chart controls">
           <label className={styles.compactSelect}><span>Interval</span><select aria-label="Terminal timeframe" value={timeframe} onChange={(event) => selectTimeframe(event.target.value as Timeframe)}>{TIMEFRAMES.map(([value, label]) => <option key={value} value={value}>{value.toUpperCase()} · {label}</option>)}</select></label>
           <label className={styles.compactSelect}><span>Chart</span><select aria-label="Chart type" value={chartType} onChange={(event) => setChartType(event.target.value as ChartType)}>{([["candles", "Candles"], ["ohlc", "OHLC"], ["hollow", "Hollow candles"], ["heikin", "Heikin-Ashi"], ["line", "Line"], ["area", "Area"], ["baseline", "Baseline"]] as const).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>
+          <label className={styles.compactSelect}><span>Magnet</span><select aria-label="Drawing snap mode" value={drawingSnapMode} onChange={(event) => { const mode = event.target.value as DrawingSnapMode; const chart = chartRef.current; chart?.setDrawingSnapMode(mode); setDrawingSnapMode(mode); if (chart !== null) saveWorkspace(); }}>{([["none", "Off"], ["weak", "Weak · 8 px"], ["strong", "Strong · 24 px"], ["visible-ohlc", "Visible OHLC · 24 px"], ["indicator", "Indicator · 12 px"]] as const).map(([mode, label]) => <option key={mode} value={mode}>{label}</option>)}</select></label>
           {visibleToolbarTools.map((tool) => renderToolbarTool(tool))}
         </div>
 
@@ -1435,8 +1476,16 @@ export default function TerminalClient() {
       <div className={styles.workspace}>
         <aside className={styles.drawingToolbar} aria-label="Drawing toolbar">
           <div className={styles.toolRailLabel}>TOOLS</div>
-          {drawingToolsForRail.slice(0, drawingsExpanded ? drawingToolsForRail.length : 7).map((tool) => <button type="button" key={tool.id} className={`${styles.toolButton} ${activeTool === tool.id ? styles.toolActive : ""}`} data-drawing-tool={tool.id} aria-label={tool.label} aria-pressed={activeTool === tool.id} title={`${tool.description}${favoriteDrawingTools.includes(tool.id) ? " · Favorite" : ""}`} onClick={() => activateDrawing(tool.id)}><span>{tool.glyph}</span></button>)}
-          <button type="button" className={styles.toolButton} aria-label={drawingsExpanded ? "Collapse drawing tools" : "More drawing tools"} aria-expanded={drawingsExpanded} onClick={() => setDrawingsExpanded((current) => !current)}><span>{drawingsExpanded ? "⌃" : "⋮"}</span></button>
+          {drawingToolsForRail.slice(0, 7).map((tool) => <button type="button" key={tool.id} className={`${styles.toolButton} ${activeTool === tool.id ? styles.toolActive : ""}`} data-drawing-tool={tool.id} aria-label={tool.label} aria-pressed={activeTool === tool.id} title={`${tool.description}${favoriteDrawingTools.includes(tool.id) ? " · Favorite" : ""}`} onClick={() => activateDrawing(tool.id)}><OpenKlineIcon name={tool.iconId} size={20} state={activeTool === tool.id ? "active" : "default"} /></button>)}
+          <button type="button" className={styles.toolButton} aria-label={drawingsExpanded ? "Close drawing tool catalog" : "Find drawing tools"} aria-expanded={drawingsExpanded} onClick={() => setDrawingsExpanded((current) => !current)}><OpenKlineIcon name="search" size={20} /></button>
+          {drawingsExpanded ? <div className={styles.drawingPickerPopover} role="region" aria-label="Drawing tool catalog" onKeyDown={(event) => { if (event.key === "Escape") setDrawingsExpanded(false); }}>
+            <label>Search tools<input className="ok-field" autoFocus type="search" aria-label="Search drawing tools" placeholder="Name, tool id, category" value={drawingCatalogSearch} onChange={(event) => setDrawingCatalogSearch(event.target.value)} /></label>
+            <label>Category<select className="ok-field" aria-label="Drawing tool category" value={drawingCatalogCategory} onChange={(event) => setDrawingCatalogCategory(event.target.value)}><option value="all">All categories</option>{drawingCategories.map((category) => <option key={category} value={category}>{category.replaceAll("-", " ")}</option>)}</select></label>
+            <div className={styles.drawingPickerResults} role="group" aria-label="Available drawing tools">{filteredDrawingCatalog.map((tool) => <div key={tool.id} className={styles.drawingPickerRow} data-drawing-tool-group={tool.category}>
+              <button className="ok-menu-item" type="button" title={tool.description} aria-label={`${tool.label}. ${tool.description}`} aria-pressed={activeTool === tool.id} data-drawing-tool={tool.id} disabled={replayRef.current !== null} onClick={() => { activateDrawing(tool.id); setDrawingsExpanded(false); }}><OpenKlineIcon name={tool.iconId} size={20} state={activeTool === tool.id ? "active" : "default"} /><span><strong>{tool.label}</strong><small>{tool.category.replaceAll("-", " ")} · {tool.minPoints} anchor{tool.minPoints === 1 ? "" : "s"}</small></span></button>
+              {tool.id === "cursor" ? null : <button type="button" aria-label={`${favoriteDrawingTools.includes(tool.id) ? "Remove" : "Add"} ${tool.label} favorite`} aria-pressed={favoriteDrawingTools.includes(tool.id)} onClick={() => setFavoriteDrawingTools((current) => current.includes(tool.id) ? current.filter((id) => id !== tool.id) : [...current, tool.id])}>★</button>}
+            </div>)}</div><output aria-live="polite">{filteredDrawingCatalog.length} of {DRAWING_TOOLS.length} tools</output>
+          </div> : null}
           <button type="button" className={styles.toolButton} aria-label="Customize drawing favorites" title="Favorite drawing tools" onClick={() => setDrawingFavoritesOpen((current) => !current)}>★</button>
           <button type="button" className={`${styles.toolButton} ${selectedDrawingSnapshot !== null ? styles.toolActive : ""}`} aria-label="Drawing properties" title="Drawing properties" onClick={() => setDrawingPropertiesOpen((current) => !current)}>⚙</button>
           <div className={styles.toolDivider} />

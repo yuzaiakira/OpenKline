@@ -517,8 +517,15 @@ test("Studio management actions use accessible dialogs instead of browser blocki
   await page.getByRole("dialog").getByRole("button", { name: "Cancel", exact: true }).click();
 });
 
-test("Studio snaps drawing anchors to visible candle timestamps and preserves raw anchors across scale changes", async ({ page }) => {
+test("Studio leaves distant OHLC anchors unsnapped and preserves raw anchors across scale changes", async ({ page }) => {
   await page.goto("/");
+  const snapMode = page.getByLabel("Drawing snap mode");
+  await expect(snapMode).toHaveValue("none");
+  await snapMode.selectOption("weak");
+  await expect(snapMode).toHaveValue("weak");
+  await snapMode.selectOption("indicator");
+  await expect(snapMode).toHaveValue("indicator");
+  await snapMode.selectOption("none");
   await tapStudioControl(page, page.getByLabel("Snap drawings to visible OHLC"));
   await expect(page.getByLabel("Snap drawings to visible OHLC")).toBeChecked();
   await tapStudioControl(page, page.getByRole("button", { name: "Ray", exact: true }));
@@ -531,7 +538,7 @@ test("Studio snaps drawing anchors to visible candle timestamps and preserves ra
   const before = await page.evaluate(() => (JSON.parse(window.localStorage.getItem("openkline-studio-workspace-v1") ?? "null") as { drawings: { drawings: Array<{ points: Array<{ time: number; price: number }> }> } }).drawings.drawings[0]?.points);
   expect(before).toHaveLength(2);
   const start = Date.UTC(2026, 0, 1) - 239 * 60 * 60 * 1_000;
-  expect(before?.every((point) => (point.time - start) % (60 * 60 * 1_000) === 0)).toBe(true);
+  expect(before?.some((point) => (point.time - start) % (60 * 60 * 1_000) !== 0)).toBe(true);
   await page.getByLabel("Price scale").selectOption("logarithmic");
   await page.getByRole("button", { name: "Save", exact: true }).click();
   const after = await page.evaluate(() => (JSON.parse(window.localStorage.getItem("openkline-studio-workspace-v1") ?? "null") as { drawings: { drawings: Array<{ points: Array<{ time: number; price: number }> }> } }).drawings.drawings[0]?.points);
@@ -2053,7 +2060,8 @@ test("Studio advanced Drawing Properties edit fill, text color, and layer order 
     await page.getByLabel("Active chart panel").selectOption("chart-2");
     await tapStudioControl(page, page.getByRole("button", { name: "Activate chart-2", exact: true }));
     await page.evaluate(() => window.scrollTo(0, 0));
-    await tapStudioControl(page, page.getByRole("button", { name: "Text", exact: true }));
+    await page.getByRole("button", { name: /All drawing tools/ }).click();
+    await tapStudioControl(page, page.getByRole("button", { name: /^Text\. Text drawing/ }));
     await placeVisibleChartPoint(page, 0.45, 0.3, 'section[aria-label="OpenKline multi-chart workspace"] [data-panel-id="chart-2"] canvas');
     await expect(page.getByText("Drawings (1)", { exact: true })).toBeVisible();
     await expect(properties).toHaveAttribute("data-drawing-type", "text");

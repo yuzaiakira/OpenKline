@@ -13,7 +13,11 @@ const studioManifest = JSON.parse(readFileSync(join(root, "examples/nextjs-app-r
 if (studioManifest.private !== true) throw new Error("Next.js Studio example must remain private");
 
 const studioFiles = walk(join(root, "examples/nextjs-app-router/app"));
-const sourceImportViolations = studioFiles.filter((file) => /from\s+["'][^"']*(?:\.\.\/\.\.\/src|src\/)[^"']*["']/.test(readFileSync(file, "utf8")));
+// Reject direct imports from the repository's editable source tree while
+// allowing the existing built `dist/src` consumer path used by the private
+// example. Matching any `src/` substring incorrectly classified that build
+// output as a private source import.
+const sourceImportViolations = studioFiles.filter((file) => /from\s+["'](?:\.\.\/)*(?:src|source)\/[^"']*["']/.test(readFileSync(file, "utf8")));
 if (sourceImportViolations.length > 0) throw new Error(`Studio imports private source paths: ${sourceImportViolations.map((file) => relative(root, file)).join(", ")}`);
 
 console.log(JSON.stringify({

@@ -11,6 +11,7 @@ import { chartThemeForMode } from "./design-system/tokens.js";
 import { createDefaultIndicatorRegistry } from "./indicators/index.js";
 import { shareIndicatorInputView } from "./indicators/engine.js";
 import { DrawingEngine } from "./drawings/engine.js";
+import { resolveDrawingSnap } from "./drawings/snapping.js";
 import { PluginRegistry } from "./extensions/registry.js";
 import { AlertEngine } from "./alerts/engine.js";
 import type {
@@ -3383,23 +3384,10 @@ export class Chart {
   }
 
   private snapDrawingPoint(point: DrawingPoint, mode: DrawingSnapMode | undefined): DrawingPoint {
-    if (mode === undefined || mode === "none" || mode === "indicator") return point;
-    const candles = this.model.getVisibleData().candles;
-    const nearest = candles.reduce<{ candle: Candle | undefined; distance: number }>((best, candle) => {
-      const distance = Math.abs(candle.time - point.time);
-      return distance < best.distance ? { candle, distance } : best;
-    }, { candle: undefined, distance: Number.POSITIVE_INFINITY }).candle;
-    if (nearest === undefined) return point;
-    const price = [nearest.open, nearest.high, nearest.low, nearest.close].reduce((best, candidate) => Math.abs(candidate - point.price) < Math.abs(best - point.price) ? candidate : best, nearest.close);
-    if (mode === "weak") {
-      const nearestTimeDistance = Math.abs(nearest.time - point.time);
-      let interval = Number.POSITIVE_INFINITY;
-      for (let index = 1; index < candles.length; index += 1) interval = Math.min(interval, Math.abs(candles[index]!.time - candles[index - 1]!.time));
-      interval = Math.max(1, interval);
-      const priceRange = candles.reduce((sum, candle) => sum + Math.abs(candle.high - candle.low), 0) / Math.max(1, candles.length);
-      if (nearestTimeDistance > interval * 0.75 || Math.abs(price - point.price) > Math.max(priceRange * 0.5, Number.EPSILON)) return point;
-    }
-    return { time: nearest.time, price };
+    const context = this.getDrawingContext();
+    if (context === null) return point;
+    const data = this.model.getVisibleData();
+    return resolveDrawingSnap(point, mode, data.candles, data.series, context.converter);
   }
 
   private pointerPosition(event: PointerEvent): { readonly x: number; readonly y: number } {
@@ -3855,6 +3843,26 @@ export class Chart {
         this.emitCrosshair(position.x, position.y);
       }
       this.render("drawing");
+      return;
+    }
+
+    if (this.pendingDrawing !== null) {
+      if (this.interaction.crosshair) {
+        const drawingContext = this.getDrawingContext();
+        if (drawingContext !== null && isInsideBounds(position.x, position.y, drawingContext.bounds)) {
+          const snapped = this.snapDrawingPoint({
+            time: Math.max(0, Math.round(drawingContext.converter.timeForX(position.x))),
+            price: drawingContext.converter.priceForY(position.y),
+          }, this.pendingDrawing.options.snap);
+          const snappedPosition = { x: drawingContext.converter.xForTime(snapped.time), y: drawingContext.converter.yForPrice(snapped.price) };
+          this.crosshair = snappedPosition;
+          this.emitCrosshair(snappedPosition.x, snappedPosition.y);
+        } else {
+          this.crosshair = { x: position.x, y: position.y };
+          this.emitCrosshair(position.x, position.y);
+        }
+      }
+      this.renderCrosshairFrame();
       return;
     }
 

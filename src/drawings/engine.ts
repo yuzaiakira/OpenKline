@@ -39,6 +39,7 @@ export class DrawingEngine {
   private readonly previews = new Map<string, DrawingSnapshot>();
   private readonly undoStack: DrawingEngineHistoryState[] = [];
   private readonly redoStack: DrawingEngineHistoryState[] = [];
+  private hitTestOrderCache: DrawingSnapshot[] | null = null;
   private readonly groups = new Map<string, DrawingGroup>();
   private readonly templates = new Map<string, DrawingTemplate>();
   private readonly defaults = new Map<string, string>();
@@ -425,15 +426,21 @@ export class DrawingEngine {
 
   public hitTest(x: number, y: number, converter: DrawingCoordinateConverter, bounds: { left: number; right: number; top: number; bottom: number }, tolerance = 6, predicate?: (snapshot: DrawingSnapshot) => boolean): DrawingHit | null {
     this.assertAlive();
-    const candidates = this.getAll().reverse();
+    // Keep topmost-first order between drawing mutations. The old path built,
+    // sorted, deep-cloned, and reversed every snapshot on every pointer query.
+    // Coordinates and geometry remain evaluated against the current converter
+    // so pan, zoom, pane resize, and custom tools retain their exact semantics.
+    this.hitTestOrderCache ??= [...this.drawings.values()].sort((left, right) => left.zIndex - right.zIndex).reverse();
+    const candidates = this.hitTestOrderCache;
     for (const drawing of candidates) {
-      if (drawing.style.visible === false || !this.isGroupVisible(drawing.groupId)) continue;
-      if (predicate !== undefined && !predicate(drawing)) continue;
-      const tool = this.requireTool(drawing.type);
-      const pointIndex = drawing.points.findIndex((point) => Math.hypot(x - converter.xForTime(point.time), y - converter.yForPrice(point.price)) <= tolerance);
-      if (pointIndex >= 0) return { id: drawing.id, pointIndex };
-      const geometryHit = tool.hitTest(drawing, x, y, converter, bounds, tolerance);
-      if (geometryHit >= 0) return { id: drawing.id, pointIndex: null };
+      const current = this.previews.get(drawing.id) ?? drawing;
+      if (current.style.visible === false || !this.isGroupVisible(current.groupId)) continue;
+      if (predicate !== undefined && !predicate(current)) continue;
+      const tool = this.requireTool(current.type);
+      const pointIndex = current.points.findIndex((point) => Math.hypot(x - converter.xForTime(point.time), y - converter.yForPrice(point.price)) <= tolerance);
+      if (pointIndex >= 0) return { id: current.id, pointIndex };
+      const geometryHit = tool.hitTest(current, x, y, converter, bounds, tolerance);
+      if (geometryHit >= 0) return { id: current.id, pointIndex: null };
     }
     return null;
   }
@@ -582,6 +589,7 @@ export class DrawingEngine {
   }
 
   private recordHistory(): void {
+    this.hitTestOrderCache = null;
     this.undoStack.push(this.captureHistoryState());
     if (this.undoStack.length > 100) this.undoStack.shift();
   }
@@ -609,6 +617,7 @@ export class DrawingEngine {
   }
 
   private restoreHistoryState(state: DrawingEngineHistoryState): void {
+    this.hitTestOrderCache = null;
     this.previews.clear();
     this.drawings.clear();
     for (const drawing of state.drawings) this.drawings.set(drawing.id, cloneSnapshot(drawing));

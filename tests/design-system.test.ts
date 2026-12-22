@@ -13,6 +13,16 @@ import {
   createDesignPanel,
   designSystemComponentCss,
 } from "../src/design-system/components.js";
+import {
+  CATEGORY_ICON_IDS,
+  DRAWING_ICON_CATALOG,
+  DRAWING_ICON_NAMES,
+  ICON_NAMES,
+  getIconShapes,
+  icon,
+  iconForTool,
+} from "../src/design-system/icon-registry.js";
+import { builtInDrawingTools } from "../src/drawings/geometry.js";
 
 test("design tokens map light and dark chart themes without changing the ChartTheme contract", () => {
   const light = getDesignTokens("light");
@@ -67,4 +77,53 @@ test("design controls expose native elements, accessible labels, and shared comp
   assert.equal(dialog.tagName.toLowerCase(), "dialog");
   assert.match(designSystemComponentCss, /:focus-visible/);
   assert.match(designSystemComponentCss, /prefers-reduced-motion/);
+});
+
+test("shared icon registry covers each canonical drawing tool and resolves aliases from registered definitions", () => {
+  const canonical = [...new Set(builtInDrawingTools.filter((tool) => tool.aliasOf === undefined).map((tool) => tool.canonicalType ?? tool.type))];
+  assert.deepEqual(DRAWING_ICON_CATALOG.map((entry) => entry.canonicalType), canonical);
+  assert.equal(DRAWING_ICON_CATALOG.length, 96);
+  assert.equal(DRAWING_ICON_NAMES.length, 96);
+  assert.equal(iconForTool("fibonacci-trend-extension"), iconForTool("fibonacci-extension"));
+  assert.equal(iconForTool("zoom-in"), iconForTool("rectangle"));
+  assert.equal(iconForTool("position-forecast"), iconForTool("forecast-projection"));
+  assert.notEqual(icon("chartCandles"), icon("chartHollow"));
+  assert.equal(new Set(["chartCandles", "chartBars", "chartHollow", "chartHeikin", "chartLine", "chartArea", "chartBaseline"].map((name) => icon(name))).size, 7);
+  assert.equal(new Set(["horizontal-line", "vertical-line", "trend-line", "ray", "extended-line"].map((type) => iconForTool(type))).size, 5);
+  assert.ok(ICON_NAMES.includes("resize"));
+  assert.ok(ICON_NAMES.includes("fullscreen"));
+  assert.equal(CATEGORY_ICON_IDS.fibonacci, "drawing-fibonacci-retracement");
+});
+
+test("icon markup validates identifiers, escapes labels, and exposes size, state, and RTL metadata", () => {
+  const markup = icon("undo", "toolbar-action", '<img src=x onerror="bad">', { size: 24, state: "selected" });
+  assert.match(markup, /viewBox="0 0 24 24"/);
+  assert.match(markup, /aria-label="&lt;img src=x onerror=&quot;bad&quot;&gt;"/);
+  assert.match(markup, /data-icon-state="selected"/);
+  assert.match(markup, /data-rtl-flip="true"/);
+  assert.throws(() => icon("missing-icon-id"), /unknown icon identifier/);
+  assert.throws(() => icon("search", "", "", { size: 22 as 16 }), /unsupported icon size/);
+  assert.throws(() => icon("search", "", "", { state: "bad" as "active" }), /unsupported icon state/);
+
+  const warnings: string[] = [];
+  const previousWarn = console.warn;
+  console.warn = (message?: unknown) => warnings.push(String(message));
+  try {
+    assert.equal(iconForTool("custom-not-in-registry", "shape"), "missing");
+  } finally {
+    console.warn = previousWarn;
+  }
+  assert.match(warnings[0] ?? "", /no dedicated icon for drawing tool 'custom-not-in-registry'/);
+  assert.match(icon("missing"), /data-icon-name="missing"/);
+});
+
+test("every registered general and canonical drawing icon parses into safe SVG primitives", () => {
+  for (const name of [...ICON_NAMES, ...DRAWING_ICON_NAMES]) {
+    const shapes = getIconShapes(name);
+    assert.ok(shapes.length > 0, name);
+    for (const shape of shapes) {
+      assert.ok(["path", "circle", "rect", "ellipse", "text"].includes(shape.tag), name);
+      assert.equal(Object.keys(shape.attributes).some((attribute) => attribute.startsWith("on")), false, name);
+    }
+  }
 });

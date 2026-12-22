@@ -1,4 +1,5 @@
 import { designSystemComponentCss } from "../design-system/components.js";
+import { iconRegistryCss } from "../design-system/icon-registry.js";
 import { designTokensToCss } from "../design-system/tokens.js";
 
 export const STYLE_MARKER = "data-openkline-widget-style";
@@ -400,6 +401,7 @@ ${designTokensToCss("light")}
   }
 }
 ${designSystemComponentCss}
+${iconRegistryCss}
 `;
 
 export interface AcquireWidgetStylesOptions {

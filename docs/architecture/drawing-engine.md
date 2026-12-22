@@ -1,61 +1,121 @@
 # Drawing Engine
 
-The drawing engine is a framework-independent state and interaction boundary
-for analysis objects. `DrawingEngine` owns registered tool definitions, drawing
-snapshots, hit testing, selection-ready IDs, edit locking, z-order, undo/redo,
-and versioned serialization. It does not access the DOM or Canvas2D.
+OpenKline drawings are framework independent objects anchored in UTC time and
+price. The chart owns pointer interaction and projection; the drawing engine
+owns registered definitions, committed snapshots, preview transactions, group
+and template state, selection order, history, and serialization. Both Canvas2D
+and the WebGL2 hybrid renderer consume the same `DrawingRenderItem` geometry.
 
 ```text
-Chart pointer events -> coordinate converter -> DrawingEngine
-                                             |        |
-                                  snapshots/undo   tool geometry
-                                             |        |
-                                      CanvasRenderer
+Pointer / touch input
+        |
+        v
+Chart interaction state ---- shared chart coordinates and pane bounds
+        |                                      |
+        v                                      v
+DrawingEngine <--- registered definitions -> pure geometry + hit testing
+        |                                      |
+        +---------- committed render items ----+
+                          |
+                 Canvas2D annotation layer
 ```
 
-## Built-in tools
+## Catalog and definitions
 
-The built-in set provides horizontal and vertical lines, trend lines, rays,
-extended lines, parallel channels, rectangles, Fibonacci retracements and
-extensions, price/date ranges, long/short risk-reward positions, and anchored
-text. Tools declare a point count, validate snapshots, produce pure screen
-geometry, and implement pixel hit testing. Fibonacci retracement levels are
-deterministic at 0%, 23.6%, 38.2%, 50%, 61.8%, 78.6%, and 100%; extension levels
-are 0%, 61.8%, 100%, 127.2%, 161.8%, and 261.8%.
+`src/drawings/geometry.ts` registers 99 identifiers: 96 canonical tools and
+three compatibility aliases (`fibonacci-trend-extension`, `zoom-in`, and
+`position-forecast`). Catalog consumers should derive entries from
+`builtInDrawingTools`, resolve `canonicalType`, and omit aliases from primary
+menus. The shared icon registry applies the same identity rule and fails its
+module validation if a canonical tool has no specialist icon.
 
-Ranges and position tools are annotations only. A date range reports elapsed
-timestamp duration rather than assuming exchange sessions. A position tool
-requires entry/stop/target ordering and calculates a displayed R:R ratio; it
-does not place orders or imply broker integration.
+Each definition supplies its point bounds, validator, geometry projection, and
+pixel hit test. Definitions also carry names, categories, and optional
+settings metadata. `DrawingEngine.registerTool` keeps custom tools on this same
+contract. Definitions receive data-space anchors, a converter, current bounds,
+and a tolerance; they do not depend on DOM, Canvas2D, or WebGL APIs.
 
-Drawings are anchored to UTC millisecond timestamps and prices. The chart maps
-them through the main pane's time and price scales, so zoom and pan preserve
-their data coordinates. Selected drawings show anchor handles; dragging an
-anchor resizes/edits that point, while dragging geometry moves the whole object.
-Locked drawings remain selectable but cannot be moved or edited.
+The canonical inventory and declared anchor bounds are listed in
+[`drawing-tool-coverage.md`](../audits/drawing-tool-coverage.md). That matrix
+distinguishes registered tools from compatibility aliases and records where
+the test suite has family-level or tool-specific reference assertions. A
+registration and non-empty geometry check alone is not proof that a financial
+formula is correct.
 
-Interactive creation can opt into `weak` or `strong` OHLC snapping (with the
-legacy `visible-ohlc` name retained for compatibility). The Chart resolves
-each pointer anchor against the currently visible primary candles, choosing the
-nearest timestamp and nearest raw OHLC value before passing it to the engine.
-This keeps snapping out of tool geometry and preserves raw anchors when price
-scale display modes change.
+## Coordinates and rendering
 
-## Lifecycle and persistence
+Every stored anchor remains `{ time, price }`. The chart projects those values
+through the active primary price scale and shared time scale. Logarithmic,
+percentage, indexed, inverted, left-axis, right-axis, resize, and DPR changes
+therefore affect projection without rewriting the anchors. The drawing
+converter is shared by rendering, selection, snapping, and anchor editing.
 
-`Chart.addDrawing` creates an object immediately. `Chart.startDrawing` collects
-the required number of pointer anchors. `selectDrawing`, `removeDrawing`, and
-the `DrawingApi` methods cover normal editing. `undoDrawing` and `redoDrawing`
-operate on a bounded history of state snapshots. `serializeDrawings()` returns
-document version `1`; `restoreDrawings()` validates tool names, IDs, anchors,
-and point counts before replacing the current document.
+`DrawingToolDefinition.getGeometry` returns framework-neutral primitives.
+Canvas2D paints those primitives in the annotation layer above series and
+below selection handles/crosshair. WebGL2 continues to render series only;
+drawings use the same Canvas2D annotation consumer in both renderer modes.
+Drawing-only invalidation does not rebuild or upload GPU series geometry.
+Canvas2D remains the consumer default and the permanent fallback.
 
-The engine keeps custom tools vendor-neutral. A custom definition is registered
-with `registerDrawingTool`; it receives a defensive `DrawingSnapshot`, a
-coordinate converter, pane bounds, and a hit-test tolerance. Custom geometry
-uses the same line, rectangle, and text primitives as built-ins. A future
-renderer may add primitives by versioning this contract rather than exposing
-Canvas internals to tools.
+## Interaction lifecycle
 
-Current scope intentionally does not include freehand drawing, persistence to a
-server, collaboration, or a full workspace document containing chart settings.
+`Chart` owns the transient interaction state. `startDrawing` arms a registered
+tool. Pointer/touch anchors accumulate in a draft; fixed-bound tools complete
+when their final required anchor is placed, while variable-length tools accept
+Enter/double-click or their configured maximum. Freehand tools use pointer
+capture and finish on pointer-up. Escape, pointer cancellation, a tool switch,
+and chart destruction cancel unfinished drafts. Drafts are not included in the
+serialized drawing document.
+
+Selection is topmost-first by z-index. A pointer within the pixel tolerance of
+an anchor selects that anchor; otherwise the definition hit test selects the
+object. Dragging a handle edits that data-space anchor, and dragging the body
+moves the whole object. Locked objects can be selected but cannot be changed.
+Visibility and ancestor-group visibility exclude objects from rendering and
+hit testing. Additive selection uses Shift/Ctrl/Meta; group operations and
+z-order mutations are undoable.
+
+The engine caches the topmost-first drawing reference order between committed
+mutations. Preview snapshots are resolved at hit-test time, and the active
+converter is still evaluated per query, so scale changes and custom tool
+semantics stay current. History restoration invalidates the order cache. This
+removes repeated defensive cloning and sorting, but hit testing still scans
+candidate drawings; no spatial index is claimed. Offscreen anchors remain
+selectable when an infinite ray or extended line intersects the viewport.
+
+## Snapping
+
+`none` leaves the pointer anchor unchanged. `weak` snaps to primary OHLC values
+within 8 CSS pixels; `strong` uses a 24-pixel threshold. `visible-ohlc` keeps
+its compatibility name and uses the strong OHLC threshold. `indicator` checks
+visible line, area, baseline, and histogram values in the primary pane within
+12 pixels. The nearest two raw time candidates are examined in either LTR or
+RTL projection, then price distance is measured through the active shared
+coordinate converter. The crosshair follows the resolved target while a tool
+is armed, providing visible snap feedback. If no suitable target is visible or
+within threshold, the unsnapped pointer anchor is retained. Candidate values
+come from the raw visible model data before renderer LOD, not downsampled
+display buckets.
+
+## Preview, history, and persistence
+
+Committed mutations create a bounded undo/redo entry. `preview` updates a
+temporary snapshot without changing committed serialization or history;
+`commitPreview` creates one mutation and `clearPreview` discards it. Studio and
+Workbench properties dialogs use this transaction boundary for Apply/Cancel.
+Workspace drawing state stores groups, templates, defaults, favorites, recent
+tools, keep-drawing, and snap mode. The drawing document remains version 1;
+workspace readers retain legacy compatibility. Recent-tool persistence is
+deliberate chart workspace state and can mark a workspace dirty even when a
+draft has not yet produced an object.
+
+## Verification boundary
+
+The unit suite checks registry contracts, declared anchor bounds, geometry
+availability, selected family-specific financial shapes, previews, z-order,
+history, serialization, and a custom tool. A deterministic randomized test
+compares cached hit testing with the defensive snapshot reference after
+mutations and restoration. This is not per-tool proof of all financial
+semantics, every browser input sequence, or all pane/axis combinations. The
+Task 09 report records browser, accessibility, and benchmark evidence and any
+remaining gaps.

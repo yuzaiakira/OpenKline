@@ -7,6 +7,7 @@ import {
   DrawingValidationError,
 } from "../src/index.js";
 import type { DrawingToolDefinition } from "../src/index.js";
+import { resolveDrawingSnap } from "../src/drawings/snapping.js";
 
 const converter = {
   xForTime: (time: number) => time,
@@ -205,6 +206,62 @@ test("drawing z-index has deterministic render and hit-test semantics", () => {
   assert.throws(() => engine.setZIndex(back.id, 0), DrawingLifecycleError);
 });
 
+test("cached topmost hit-test order matches the defensive snapshot reference after mutations", () => {
+  const engine = new DrawingEngine();
+  let seed = 0x62a59;
+  const random = (): number => {
+    seed = (seed * 1664525 + 1013904223) >>> 0;
+    return seed / 0x1_0000_0000;
+  };
+  const twoPointTools = ["trend-line", "ray", "extended-line", "rectangle", "circle", "fibonacci-retracement", "price-range"] as const;
+  for (let index = 0; index < 120; index += 1) {
+    const time = Math.round(random() * 100);
+    const price = Math.round(random() * 100);
+    const type = index % 8 === 0 ? "horizontal-line" : index % 8 === 1 ? "vertical-line" : twoPointTools[index % twoPointTools.length]!;
+    engine.create(type, {
+      id: `cache-${index}`,
+      points: type === "horizontal-line" || type === "vertical-line"
+        ? [{ time, price }]
+        : [{ time, price }, { time: Math.round(random() * 100), price: Math.round(random() * 100) }],
+      zIndex: Math.round(random() * 9),
+      style: { visible: random() > 0.12 },
+    });
+  }
+
+  const referenceHit = (x: number, y: number): ReturnType<DrawingEngine["hitTest"]> => {
+    for (const drawing of engine.getAll().reverse()) {
+      if (drawing.style.visible === false) continue;
+      const pointIndex = drawing.points.findIndex((point) => Math.hypot(x - converter.xForTime(point.time), y - converter.yForPrice(point.price)) <= 6);
+      if (pointIndex >= 0) return { id: drawing.id, pointIndex };
+      if (engine.getTool(drawing.type).hitTest(drawing, x, y, converter, bounds, 6) >= 0) return { id: drawing.id, pointIndex: null };
+    }
+    return null;
+  };
+  const compareQueries = (): void => {
+    for (let index = 0; index < 240; index += 1) {
+      const x = Math.round(random() * 100);
+      const y = Math.round(random() * 100);
+      assert.deepEqual(engine.hitTest(x, y, converter, bounds), referenceHit(x, y), `query ${index} at ${x},${y}`);
+    }
+  };
+
+  compareQueries();
+  engine.setZIndex("cache-5", 30);
+  engine.movePoint("cache-6", 0, { time: 50, price: 44 });
+  engine.preview("cache-7", { style: { visible: false } });
+  compareQueries();
+  engine.clearPreview("cache-7");
+  assert.equal(engine.undo(), true);
+  compareQueries();
+  assert.equal(engine.redo(), true);
+  compareQueries();
+  const saved = engine.serialize();
+  engine.restore({ version: 1, drawings: [] });
+  assert.equal(engine.hitTest(50, 50, converter, bounds), null);
+  engine.restore(saved);
+  compareQueries();
+});
+
 test("drawing style patches merge color, width, visibility, and lock for property editors", () => {
   const engine = new DrawingEngine();
   const line = engine.create("trend-line", {
@@ -336,4 +393,33 @@ test("drawing workspace retains magnet snap modes", () => {
   restored.restoreWorkspaceState(workspace);
   assert.equal(restored.getWorkspaceState().keepDrawing, true);
   assert.equal(restored.getWorkspaceState().snapMode, "visible-ohlc");
+});
+
+test("drawing snapping uses pixel thresholds and raw visible primary-pane indicator values", () => {
+  const pixelConverter = {
+    xForTime: (time: number) => time / 10,
+    yForPrice: (price: number) => 100 - price,
+    timeForX: (x: number) => x * 10,
+    priceForY: (y: number) => 100 - y,
+  };
+  const candles = [
+    { time: 100, open: 50, high: 52, low: 48, close: 51, volume: 100 },
+    { time: 200, open: 55, high: 57, low: 54, close: 56, volume: 120 },
+  ];
+  const original = { time: 101, price: 49.8 };
+  assert.deepEqual(resolveDrawingSnap(original, "none", candles, [], pixelConverter), original);
+  assert.deepEqual(resolveDrawingSnap(original, "weak", candles, [], pixelConverter), { time: 100, price: 50 });
+  assert.deepEqual(resolveDrawingSnap({ time: 280, price: 50 }, "weak", candles, [], pixelConverter), { time: 280, price: 50 });
+  assert.deepEqual(resolveDrawingSnap({ time: 280, price: 50 }, "strong", candles, [], pixelConverter), { time: 200, price: 54 });
+  assert.deepEqual(resolveDrawingSnap({ time: 500, price: 50 }, "visible-ohlc", candles, [], pixelConverter), { time: 500, price: 50 });
+  assert.deepEqual(resolveDrawingSnap(original, "strong", [], [], pixelConverter), original);
+
+  const indicatorSeries = [
+    { id: "overlay", type: "line" as const, paneId: "main", style: { visible: true }, data: [{ time: 100, value: 49.5 }] },
+    { id: "hidden", type: "line" as const, paneId: "main", style: { visible: false }, data: [{ time: 100, value: 50 }] },
+    { id: "secondary", type: "line" as const, paneId: "oscillator", style: { visible: true }, data: [{ time: 100, value: 50 }] },
+  ];
+  assert.deepEqual(resolveDrawingSnap({ time: 101, price: 49.8 }, "indicator", [], indicatorSeries, pixelConverter), { time: 100, price: 49.5 });
+  assert.deepEqual(resolveDrawingSnap({ time: 101, price: 20 }, "indicator", [], indicatorSeries, pixelConverter), { time: 101, price: 20 });
+  assert.deepEqual(resolveDrawingSnap(original, "indicator", [], [], pixelConverter), original);
 });

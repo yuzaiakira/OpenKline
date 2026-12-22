@@ -10,6 +10,7 @@ import type {
   PriceScaleOptions,
 } from "../types.js";
 import { ChartSynchronizationController } from "../synchronization.js";
+import { createIconElement, iconForTool } from "../design-system/icon-registry.js";
 import { ComparisonEngine, type ComparisonNormalizationMode } from "../comparison.js";
 import {
   WatchlistModel,
@@ -818,7 +819,12 @@ class InternalWidgetController implements InternalWidget {
     if (this.features.drawings) {
       const drawingSelect = select(document, this.labels.drawings, this.availableDrawings.map((item) => item.type));
       const startDrawingButton = button(document, this.labels.start, this.labels.start);
+      const startDrawingIcon = createIconElement(document, iconForTool(drawingSelect.value), "", "", { size: 16 });
+      startDrawingButton.prepend(startDrawingIcon);
       toolbar.append(field(document, this.labels.drawings, drawingSelect), startDrawingButton);
+      this.onDom(drawingSelect, "change", () => {
+        startDrawingIcon.replaceWith(createIconElement(document, iconForTool(drawingSelect.value), "", "", { size: 16 }));
+      });
       this.onDom(startDrawingButton, "click", () => this.startDrawing(drawingSelect.value, { snap: "visible-ohlc" }));
     }
     if (this.features.theme) {
@@ -994,6 +1000,8 @@ class InternalWidgetController implements InternalWidget {
     actions.dataset.openklineToolGrid = "";
     for (const [label, action] of [[this.labels.cancel, "cancel"], [this.labels.undo, "undo"], [this.labels.redo, "redo"]] as const) {
       const item = button(document, label, label);
+      const actionIcon = action === "undo" ? "undo" : action === "redo" ? "redo" : "close";
+      item.prepend(createIconElement(document, actionIcon, "", "", { size: 16 }));
       item.dataset.openklineDrawingAction = action;
       actions.append(item);
     }
@@ -1296,8 +1304,11 @@ class InternalWidgetController implements InternalWidget {
     const active = this.activeSlot().activeDrawingType;
     for (const drawing of this.availableDrawings) {
       const item = button(panel.ownerDocument, drawing.label, drawing.label);
+      const activeTool = drawing.type === active;
+      item.prepend(createIconElement(panel.ownerDocument, iconForTool(drawing.type), "", "", { size: 16, state: activeTool ? "active" : "default" }));
       item.dataset.openklineDrawingTool = drawing.type;
-      item.dataset.active = String(drawing.type === active);
+      item.dataset.active = String(activeTool);
+      item.setAttribute("aria-pressed", String(activeTool));
       tools.append(item);
     }
   }

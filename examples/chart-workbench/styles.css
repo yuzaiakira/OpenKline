@@ -585,7 +585,7 @@ body { background: var(--color-app-bg); }
 }
 .drawing-floating-toolbar button .ui-icon { width: 15px; height: 15px; }
 .drawing-floating-toolbar input[type="color"] { width: 25px; height: 25px; border-color: var(--color-border); }
-.drawing-toolbar-label { display: inline-flex; align-items: center; gap: 5px; max-width: 145px; padding: 0 5px; font-size: 10px; }
+.drawing-toolbar-label { display: inline-flex; flex: 0 0 auto; align-items: center; gap: 5px; max-width: 145px; padding: 0 5px; font-size: 10px; }
 .toolbar-object-icon, .toolbar-color-control { display: inline-flex; align-items: center; }
 .toolbar-object-icon .ui-icon, .toolbar-color-control .ui-icon { width: 14px; height: 14px; }
 .drawing-toolbar-separator { width: 1px; height: 19px; margin: 0 2px; background: var(--color-border); }

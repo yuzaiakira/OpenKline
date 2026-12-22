@@ -81,7 +81,7 @@
     "benchmark": "npm run build && node scripts/benchmark.mjs",
     "benchmark:browser": "npm run build && node scripts/browser-benchmark.mjs",
     "benchmark:webgl": "npm run build && node scripts/webgl-renderer-benchmark.mjs",
-    "benchmark:drawings": "npm run build && node scripts/chart-workbench-drawing-benchmark.mjs",
+    "benchmark:drawings": "npm run build && node scripts/chart-workbench-drawing-benchmark.mjs && node scripts/drawing-hit-test-benchmark.mjs",
     "benchmark:widget": "npm run build && node scripts/widget-benchmark.mjs",
     "benchmark:multi-chart": "npm run build && node scripts/multi-chart-benchmark.mjs",
     "benchmark:multi-chart-lifecycle": "npm run build && node scripts/multi-chart-lifecycle-benchmark.mjs",

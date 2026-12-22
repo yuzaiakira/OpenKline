@@ -1,5 +1,6 @@
 import { createChart } from "../../dist/src/index.js";
 import { chartThemeForMode, designSystemTokenCss, installDesignTheme } from "../../dist/src/design-system/tokens.js";
+import { designSystemComponentCss } from "../../dist/src/design-system/components.js";
 import {
   CHART_TYPES,
   SYMBOLS,
@@ -16,7 +17,7 @@ import {
   timeframeInfo,
   volumePoints,
 } from "./data.js";
-import { CATEGORY_ICON_IDS, ICON_NAMES, icon, iconForInstrument, iconForTool } from "./icons.js";
+import { CATEGORY_ICON_IDS, DRAWING_ICON_CATALOG, ICON_NAMES, icon, iconForInstrument, iconForTool, iconRegistryCss } from "./icons.js";
 
 const STORAGE_KEY = "openkline-chart-workbench-v1";
 const SIDEBAR_MIN_WIDTH = 286;
@@ -652,7 +653,7 @@ function initializeChart(savedChart) {
       runtime.activeTool = event.active ? event.type : null;
       if (event.active) runtime.lastDrawingTool = event.type;
       $$("[data-tool],[data-favorite-start-tool]").forEach((button) => button.classList.toggle("active", (button.dataset.tool ?? button.dataset.favoriteStartTool) === event.type));
-      if (event.active) toast(`${event.type.replaceAll("-", " ")} selected · click the chart to place anchors`);
+      if (event.active && window.innerWidth > 820) toast(`${event.type.replaceAll("-", " ")} selected · click the chart to place anchors`);
       renderDevDiagnostics();
     }),
     chart.subscribe("indicatorChange", () => { syncIndicatorState(); renderSidebar(); scheduleSave(); }),
@@ -868,19 +869,17 @@ function renderIconGallery() {
   if (!new URLSearchParams(window.location.search).has("icon-gallery")) return;
   $("#icon-gallery")?.remove();
   if (runtime.drawingUiCatalog.length === 0) return;
-  const chromeNames = ["brand", "menu", "search", "settings", "undo", "redo", "save", "camera", "bell", "fullscreen", "watchlist", "objectTree", "eye", "lock", "trash", "color", "lineStyle", "font"];
-  const toolCards = runtime.drawingUiCatalog.map((tool) => {
-    const iconId = iconForTool(tool.type, tool.category ?? "trend");
-    const label = tool.name ?? tool.type.replaceAll("-", " ");
-    return `<article class="icon-gallery-card" data-gallery-tool="${escapeHtml(tool.type)}"><span class="icon-gallery-swatch">${icon(iconId, "", label)}</span><span class="icon-gallery-name">${escapeHtml(label)}</span><code>${escapeHtml(iconId)}</code></article>`;
+  const chromeNames = ICON_NAMES.filter((name) => name !== "missing");
+  const toolCards = DRAWING_ICON_CATALOG.map((tool) => {
+    return `<article class="icon-gallery-card" data-gallery-tool="${escapeHtml(tool.canonicalType)}"><span class="icon-gallery-swatch">${icon(tool.id, "", tool.label)}</span><span class="icon-gallery-name">${escapeHtml(tool.label)}</span><code>${escapeHtml(tool.canonicalType)} · ${escapeHtml(tool.category)}</code></article>`;
   }).join("");
-  const chromeCards = chromeNames.filter((name) => ICON_NAMES.includes(name)).map((name) => `<article class="icon-gallery-card" data-gallery-chrome="${escapeHtml(name)}"><span class="icon-gallery-swatch">${icon(name, "", name)}</span><span class="icon-gallery-name">${escapeHtml(name)}</span><code>chrome</code></article>`).join("");
+  const chromeCards = chromeNames.map((name) => `<article class="icon-gallery-card" data-gallery-chrome="${escapeHtml(name)}"><span class="icon-gallery-swatch">${icon(name, "", name)}</span><span class="icon-gallery-name">${escapeHtml(name)}</span><code>${name.startsWith("chart") ? "chart style" : "general UI"}</code></article>`).join("");
   const gallery = document.createElement("section");
   gallery.id = "icon-gallery";
   gallery.className = "icon-gallery";
   gallery.setAttribute("role", "dialog");
   gallery.setAttribute("aria-label", "OpenKline vector icon gallery");
-  gallery.innerHTML = `<div class="icon-gallery-header"><div><span class="eyebrow">DEVELOPMENT PREVIEW</span><h1>Vector icon gallery</h1><p>${runtime.drawingUiCatalog.length} canonical drawing tools · original SVG registry · Core metadata driven</p></div><button class="icon-button" data-close-icon-gallery type="button" title="Close icon gallery" aria-label="Close icon gallery">${icon("close")}</button></div><div class="icon-gallery-section"><div class="icon-gallery-section-heading"><h2>Canonical drawing catalog</h2><span>${runtime.drawingUiCatalog.length} tools</span></div><div class="icon-gallery-grid">${toolCards}</div></div><div class="icon-gallery-section"><div class="icon-gallery-section-heading"><h2>Workspace controls</h2><span>${chromeNames.length} icons</span></div><div class="icon-gallery-grid">${chromeCards}</div></div>`;
+  gallery.innerHTML = `<div class="icon-gallery-header"><div><span class="eyebrow">DEVELOPMENT PREVIEW</span><h1>Vector icon gallery</h1><p>${DRAWING_ICON_CATALOG.length} canonical drawing tools · shared OpenKline registry</p></div><button class="icon-button" data-close-icon-gallery type="button" title="Close icon gallery" aria-label="Close icon gallery">${icon("close")}</button></div><div class="icon-gallery-section"><div class="icon-gallery-section-heading"><h2>Canonical drawing catalog</h2><span>${DRAWING_ICON_CATALOG.length} tools</span></div><div class="icon-gallery-grid">${toolCards}</div></div><div class="icon-gallery-section"><div class="icon-gallery-section-heading"><h2>General UI and chart icons</h2><span>${chromeNames.length} icons</span></div><div class="icon-gallery-grid">${chromeCards}</div></div>`;
   document.body.append(gallery);
   gallery.querySelector("[data-close-icon-gallery]")?.addEventListener("click", () => gallery.remove());
 }
@@ -1861,7 +1860,7 @@ function bootstrap() {
   if (saved === null && window.matchMedia("(max-width: 820px)").matches) state.sidebarOpen = false;
   const tokenStyle = document.createElement("style");
   tokenStyle.dataset.openklineTokens = "";
-  tokenStyle.textContent = designSystemTokenCss;
+  tokenStyle.textContent = designSystemTokenCss + designSystemComponentCss + iconRegistryCss;
   document.head.append(tokenStyle);
   installDesignTheme(document.documentElement, state.theme);
   applySidebarWidth();

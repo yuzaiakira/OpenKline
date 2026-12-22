@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { clickPrimaryChartPane } from "./chart-workbench-helpers.js";
 
 declare global {
   interface Window {
@@ -49,9 +50,9 @@ test.describe("independently designed OpenKline example", () => {
     await page.goto(route, { waitUntil: "networkidle" });
     await page.locator("[data-group=trend]").click();
     await page.locator('.drawing-menu [data-start-tool="trend-line"]').click();
-    const canvas = page.locator("#chart-host canvas");
-    await canvas.click({ position: { x: 440, y: 260 } });
-    await canvas.click({ position: { x: 760, y: 400 } });
+    await clickPrimaryChartPane(page, 0.28, 0.34);
+    await clickPrimaryChartPane(page, 0.76, 0.66);
+    if (await page.evaluate(() => innerWidth <= 820)) await page.locator("#sidebar-toggle-button").click();
     await page.locator('[data-panel="objects"]').click();
     await expect(page.locator(".object-item")).toHaveCount(1);
     await page.locator("[data-hide-all]").click();
@@ -81,6 +82,7 @@ test.describe("independently designed OpenKline example", () => {
   });
 
   test("keeps comparison, templates, and eraser controls connected to chart state", async ({ page }) => {
+    test.skip(test.info().project.name === "mobile-chrome", "Comparison and workspace-template controls are desktop-only in this Workbench layout");
     await page.goto(route, { waitUntil: "networkidle" });
 
     await page.locator("#compare-button").click();
@@ -98,11 +100,10 @@ test.describe("independently designed OpenKline example", () => {
 
     await page.locator("[data-group=trend]").click();
     await page.locator('.drawing-menu [data-start-tool="trend-line"]').click();
-    const canvas = page.locator("#chart-host canvas");
-    await canvas.click({ position: { x: 440, y: 260 } });
-    await canvas.click({ position: { x: 760, y: 400 } });
+    await clickPrimaryChartPane(page, 0.28, 0.34);
+    await clickPrimaryChartPane(page, 0.76, 0.66);
     await page.locator("[data-tool=eraser]").click();
-    await canvas.click({ position: { x: 600, y: 330 } });
+    await clickPrimaryChartPane(page, 0.52, 0.5);
     await page.locator('[data-panel="objects"]').click();
     await expect(page.locator(".object-item")).toHaveCount(0);
   });
@@ -128,6 +129,7 @@ test.describe("independently designed OpenKline example", () => {
   });
 
   test("resizes and persists the desktop right sidebar", async ({ page }) => {
+    test.skip(test.info().project.name === "mobile-chrome", "Sidebar resizing is a desktop interaction; mobile sidebar access is covered separately");
     await page.goto(route, { waitUntil: "networkidle" });
     const sidebar = page.locator("#right-sidebar");
     const handle = page.locator("#sidebar-resizer");
@@ -254,6 +256,7 @@ test.describe("independently designed OpenKline example", () => {
   });
 
   test("connects Auto, Fit, and Reset controls to the real viewport engine", async ({ page }) => {
+    test.skip(test.info().project.name === "mobile-chrome", "Desktop header viewport controls are collapsed in the mobile layout");
     await page.goto(route, { waitUntil: "networkidle" });
     await page.waitForFunction(() => Boolean((globalThis as { __openklineChartWorkbenchChart?: unknown }).__openklineChartWorkbenchChart));
     const initial = await page.evaluate(() => {
@@ -284,13 +287,12 @@ test.describe("independently designed OpenKline example", () => {
     expect(reset.priceScale.autoScale).toBe(true);
   });
 
-  test("exposes the professional drawing toolbar, settings tabs, and multi-select object actions", async ({ page }) => {
+  test("exposes the professional drawing toolbar, settings tabs, and multi-select object actions", async ({ page }, testInfo) => {
     await page.goto(route, { waitUntil: "networkidle" });
     await page.locator("[data-group=trend]").click();
     await page.locator('.drawing-menu [data-start-tool="trend-line"]').click();
-    const canvas = page.locator("#chart-host canvas");
-    await canvas.click({ position: { x: 430, y: 250 } });
-    await canvas.click({ position: { x: 760, y: 390 } });
+    await clickPrimaryChartPane(page, 0.28, 0.34);
+    await clickPrimaryChartPane(page, 0.76, 0.66);
     await expect(page.locator("#drawing-floating-toolbar")).toBeVisible();
     await page.locator("[data-toolbar-settings]").click();
     await expect(page.locator("#drawing-settings-dialog")).toBeVisible();
@@ -299,13 +301,17 @@ test.describe("independently designed OpenKline example", () => {
     await page.locator('[data-drawing-settings-tab="inputs"]').click();
     await page.locator("[data-setting-name]").fill("Primary trend");
     await page.locator("#apply-drawing-settings").click();
+    if (await page.evaluate(() => innerWidth <= 820)) await page.locator("#sidebar-toggle-button").click();
     await page.locator('[data-panel="objects"]').click();
     await expect(page.locator(".object-item")).toContainText("Primary trend");
     await page.locator("[data-multi-select]").check();
     await expect(page.locator(".panel-heading")).toContainText("1 selected");
+    if (testInfo.project.name === "chromium") {
+      await page.screenshot({ path: testInfo.outputPath("drawing-object-tree-selected-desktop.png"), animations: "disabled" });
+    }
   });
 
-  test("renders the complete Core drawing catalog through unclipped delegated menus", async ({ page }) => {
+  test("renders the complete Core drawing catalog through unclipped delegated menus", async ({ page }, testInfo) => {
     await page.goto(route, { waitUntil: "networkidle" });
     await page.waitForFunction(() => Boolean(window.__openklineChartWorkbenchChart));
     const catalog: Array<{ type: string; category: string }> = await page.evaluate(() => window.__openklineChartWorkbenchChart.getDrawingTools().filter((tool: { aliasOf?: string }) => tool.aliasOf === undefined).map((tool: { type: string; category?: string }) => ({ type: tool.type, category: tool.category ?? "trend" })));
@@ -323,6 +329,9 @@ test.describe("independently designed OpenKline example", () => {
       expect(box!.x).toBeGreaterThanOrEqual(0);
       expect(box!.y).toBeGreaterThanOrEqual(0);
       expect(box!.x + box!.width).toBeLessThanOrEqual(await page.evaluate(() => window.innerWidth));
+      if (testInfo.project.name === "chromium") {
+        await page.screenshot({ path: testInfo.outputPath(`drawing-category-${category}-desktop.png`), animations: "disabled" });
+      }
       await page.keyboard.press("Escape");
     }
     await expect(page.locator("[data-dev-registered-count]")).toHaveText("99");
@@ -468,9 +477,8 @@ test.describe("independently designed OpenKline example", () => {
     await page.goto(route, { waitUntil: "networkidle" });
     await page.locator("[data-group=trend]").click();
     await page.locator('.drawing-menu [data-start-tool="trend-line"]').click();
-    const canvas = page.locator("#chart-host canvas");
-    await canvas.click({ position: { x: 420, y: 250 } });
-    await canvas.click({ position: { x: 740, y: 390 } });
+    await clickPrimaryChartPane(page, 0.28, 0.34);
+    await clickPrimaryChartPane(page, 0.76, 0.66);
     await page.locator("[data-toolbar-settings]").click();
     await page.locator('[data-drawing-settings-tab="coordinates"]').click();
     await page.locator('[data-setting-point-time="0"]').fill("123");
@@ -493,9 +501,8 @@ test.describe("independently designed OpenKline example", () => {
     await page.goto(route, { waitUntil: "networkidle" });
     await page.locator("[data-group=trend]").click();
     await page.locator('.drawing-menu [data-start-tool="trend-line"]').click();
-    const canvas = page.locator("#chart-host canvas");
-    await canvas.click({ position: { x: 420, y: 250 } });
-    await canvas.click({ position: { x: 740, y: 390 } });
+    await clickPrimaryChartPane(page, 0.28, 0.34);
+    await clickPrimaryChartPane(page, 0.76, 0.66);
     await page.locator("[data-toolbar-settings]").click();
     await page.locator("[data-setting-name]").fill("Discarded draft");
     await page.keyboard.press("Escape");
@@ -508,6 +515,7 @@ test.describe("independently designed OpenKline example", () => {
     await page.locator("#apply-drawing-settings").click();
     await page.locator("#save-button").click();
     await page.reload({ waitUntil: "networkidle" });
+    if (await page.evaluate(() => innerWidth <= 820)) await page.locator("#sidebar-toggle-button").click();
     await page.locator('[data-panel="objects"]').click();
     await expect(page.locator(".object-item")).toContainText("Persisted trend");
     snapshot = await page.evaluate(() => window.__openklineChartWorkbenchChart.getDrawings()[0]);
