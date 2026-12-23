@@ -26,6 +26,31 @@ async function expectHitTestTarget(locator: Locator): Promise<void> {
   expect(receivesPointer).toBe(true);
 }
 
+test("Studio puts chart and primary controls in the initial desktop and mobile viewport", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/");
+  const workspace = page.locator('section[aria-label="OpenKline multi-chart workspace"]');
+  await expect(workspace).toBeVisible();
+  await expect(page.getByLabel("Active symbol")).toBeVisible();
+  const desktop = await workspace.boundingBox();
+  expect(desktop?.y ?? Number.POSITIVE_INFINITY).toBeLessThan(320);
+  const desktopCanvas = await studioChartCanvas(page).first().boundingBox();
+  expect((desktopCanvas?.y ?? 0) + (desktopCanvas?.height ?? Number.POSITIVE_INFINITY)).toBeLessThanOrEqual(900);
+  await page.screenshot({ path: test.info().outputPath("studio-chart-first-desktop-1440x900.png"), fullPage: false, animations: "disabled" });
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.reload();
+  await expect(workspace).toBeVisible();
+  await expect(page.locator("[data-mobile-panel-nav]")).toBeVisible();
+  await expect(page.getByRole("button", { name: /Show panel 1:/ })).toBeVisible();
+  const mobile = await workspace.boundingBox();
+  expect(mobile?.y ?? Number.POSITIVE_INFINITY).toBeLessThan(440);
+  const mobileCanvas = await studioChartCanvas(page).first().boundingBox();
+  expect(mobileCanvas?.y ?? Number.POSITIVE_INFINITY).toBeGreaterThanOrEqual(mobile?.y ?? 0);
+  expect((mobileCanvas?.y ?? 0) + (mobileCanvas?.height ?? Number.POSITIVE_INFINITY)).toBeLessThanOrEqual(844);
+  await page.screenshot({ path: test.info().outputPath("studio-chart-first-mobile-390x844.png"), fullPage: false, animations: "disabled" });
+});
+
 test("multi-chart Studio preserves panel identity, isolated state, sync settings, watchlists, and named workspaces", async ({ page }) => {
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));

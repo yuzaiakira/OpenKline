@@ -1845,8 +1845,18 @@ function openFloatingMenu(kind, anchor) {
   document.body.append(menu);
   const rect = anchor.getBoundingClientRect();
   menu.style.position = "fixed";
-  menu.style.left = `${Math.min(window.innerWidth - menu.offsetWidth - 9, Math.max(8, rect.left))}px`;
-  menu.style.top = `${Math.min(window.innerHeight - menu.offsetHeight - 9, rect.bottom + 5)}px`;
+  menu.style.maxWidth = "calc(100vw - 16px)";
+  menu.style.maxHeight = `calc(100vh - 16px)`;
+  menu.style.overflowY = "auto";
+  menu.style.overscrollBehavior = "contain";
+  const menuBounds = menu.getBoundingClientRect();
+  const left = Math.max(8, Math.min(window.innerWidth - menuBounds.width - 8, rect.left));
+  const below = rect.bottom + 5;
+  const top = below + menuBounds.height <= window.innerHeight - 8
+    ? below
+    : Math.max(8, rect.top - menuBounds.height - 5);
+  menu.style.left = `${left}px`;
+  menu.style.top = `${top}px`;
   runtime.openMenu = menu;
   menu.querySelectorAll("[data-menu-timeframe]").forEach((button) => button.addEventListener("click", () => selectTimeframe(button.dataset.menuTimeframe)));
   menu.querySelectorAll("[data-menu-chart-type]").forEach((button) => button.addEventListener("click", () => { state.chartType = button.dataset.menuChartType; applyChartType(); closeFloatingMenu(); toast(`${activeChartType().label} view enabled`); }));

@@ -46,6 +46,22 @@ test.describe("independently designed OpenKline example", () => {
     await expect(page.locator("#status-message")).toContainText("Line");
   });
 
+  test("floating menus stay inside the viewport on narrow mobile layouts", async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 568 });
+    await page.goto(route, { waitUntil: "networkidle" });
+    const trigger = page.locator("#timeframe-button");
+    await expect(trigger).toBeVisible();
+    await trigger.click();
+    const menu = page.locator('[data-floating-menu="timeframe"]');
+    await expect(menu).toBeVisible();
+    const bounds = await menu.boundingBox();
+    expect(bounds).not.toBeNull();
+    expect(bounds!.x).toBeGreaterThanOrEqual(0);
+    expect(bounds!.y).toBeGreaterThanOrEqual(0);
+    expect(bounds!.x + bounds!.width).toBeLessThanOrEqual(320);
+    expect(bounds!.y + bounds!.height).toBeLessThanOrEqual(568);
+  });
+
   test("creates coordinate-anchored drawings and manages them in the object tree", async ({ page }) => {
     await page.goto(route, { waitUntil: "networkidle" });
     await page.locator("[data-group=trend]").click();
