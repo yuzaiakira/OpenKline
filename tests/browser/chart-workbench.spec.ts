@@ -61,6 +61,73 @@ test.describe("independently designed OpenKline example", () => {
     await expect(page.locator(".object-item")).toHaveCount(0);
   });
 
+  test("shared object list bounds DOM work for 100, 1,000, and 5,000 objects", async ({ page }, testInfo) => {
+    await page.goto(route, { waitUntil: "networkidle" });
+    const measurements = await page.evaluate(async () => {
+      const virtualListUrl: string = "/dist/src/design-system/virtual-list.js";
+      const { VirtualList } = await import(virtualListUrl);
+      const host = document.createElement("div");
+      host.style.cssText = "height:320px;width:520px;overflow:auto;position:relative";
+      document.body.append(host);
+      const list = new VirtualList(host, {
+        keyOf: (item: { id: string; label: string }) => item.id,
+        rowHeight: 32,
+        overscan: 4,
+        createRow: (doc: Document) => {
+          const row = doc.createElement("div");
+          const button = doc.createElement("button");
+          button.dataset.virtualListFocus = "";
+          row.append(button);
+          return row;
+        },
+        updateRow: (row: HTMLElement, item: { id: string; label: string }) => {
+          const button = row.querySelector("button");
+          if (button !== null) button.textContent = item.label;
+        },
+      });
+      const results: Array<Record<string, number>> = [];
+      for (const count of [100, 1_000, 5_000]) {
+        const items = Array.from({ length: count }, (_, index) => ({ id: `object-${index}`, label: `Drawing ${index}` }));
+        let start = performance.now();
+        list.update(items);
+        const initialMs = performance.now() - start;
+        const initialRows = list.renderedCount;
+        start = performance.now();
+        host.scrollTop = Math.max(0, host.scrollHeight - host.clientHeight);
+        host.dispatchEvent(new Event("scroll"));
+        const scrollMs = performance.now() - start;
+        const scrollRows = list.renderedCount;
+        host.querySelector<HTMLElement>("[data-virtual-list-key] button")?.focus();
+        start = performance.now();
+        const filtered = items.filter((_, index) => index % 100 === 0);
+        list.update(filtered);
+        const filterMs = performance.now() - start;
+        const filterFocusRetained = document.activeElement?.closest<HTMLElement>("[data-virtual-list-key]")?.dataset.virtualListKey === filtered[0]?.id;
+        start = performance.now();
+        list.update(items, `object-${count - 1}`);
+        const selectionMs = performance.now() - start;
+        const selectedVisible = host.scrollTop > 0 && list.renderedCount <= 32;
+        start = performance.now();
+        list.update(items.map((item, index) => index === count - 1 ? { ...item, label: `${item.label} changed` } : item), `object-${count - 1}`);
+        const mutationMs = performance.now() - start;
+        results.push({ count, initialMs, scrollMs, filterMs, selectionMs, mutationMs, initialRows, scrollRows, finalRows: list.renderedCount, domNodes: host.querySelectorAll("*").length, selectedVisible: Number(selectedVisible), filterFocusRetained: Number(filterFocusRetained) });
+      }
+      list.dispose();
+      host.remove();
+      return results;
+    });
+    for (const result of measurements) {
+      expect(result.initialRows).toBeLessThanOrEqual(32);
+      expect(result.scrollRows).toBeLessThanOrEqual(32);
+      expect(result.finalRows).toBeLessThanOrEqual(32);
+      expect(result.domNodes).toBeLessThanOrEqual(65);
+      expect(result.selectedVisible).toBe(1);
+      expect(result.filterFocusRetained).toBe(1);
+    }
+    console.log(`OBJECT_TREE_VIRTUAL_LIST_METRICS=${JSON.stringify(measurements)}`);
+    await testInfo.attach("object-tree-virtual-list-measurements.json", { body: JSON.stringify(measurements, null, 2), contentType: "application/json" });
+  });
+
   test("persists theme and chart workspace state", async ({ page }) => {
     await page.goto(route, { waitUntil: "networkidle" });
     await page.locator("#theme-button").click();

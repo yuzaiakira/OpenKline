@@ -1,6 +1,7 @@
 import { createChart } from "../../dist/src/index.js";
 import { chartThemeForMode, designSystemTokenCss, installDesignTheme } from "../../dist/src/design-system/tokens.js";
 import { designSystemComponentCss } from "../../dist/src/design-system/components.js";
+import { VirtualList } from "../../dist/src/design-system/virtual-list.js";
 import {
   CHART_TYPES,
   SYMBOLS,
@@ -80,6 +81,10 @@ const runtime = {
   query: "",
   watchlistSearchOpen: false,
   objectQuery: "",
+  objectList: null,
+  objectListContainer: null,
+  objectScrollTop: 0,
+  collapsedObjectGroups: new Set(),
   drawingSettingsId: null,
   drawingSettingsTab: "inputs",
   chartSettingsTab: "symbol",
@@ -1014,6 +1019,20 @@ function renderSidebar() {
     button.setAttribute("aria-selected", String(active));
   });
   const renderers = { watchlist: renderWatchlist, details: renderDetails, alerts: renderAlerts, objects: renderObjects, data: renderDataWindow };
+  if (state.sidebarPanel === "objects") {
+    if (content.querySelector("[data-object-list]") === null) {
+      content.innerHTML = renderObjects();
+      bindSidebarEvents();
+    }
+    updateObjectsView();
+    return;
+  }
+  if (runtime.objectList !== null) {
+    runtime.objectScrollTop = runtime.objectListContainer?.scrollTop ?? runtime.objectScrollTop;
+    runtime.objectList.dispose();
+    runtime.objectList = null;
+    runtime.objectListContainer = null;
+  }
   content.innerHTML = renderers[state.sidebarPanel]();
   $$(".instrument-badge", content).forEach((badge) => {
     if (badge.querySelector(".instrument-icon")) return;
@@ -1083,17 +1102,228 @@ function renderAlerts() {
 }
 
 function renderObjects() {
-  const drawings = runtime.chart?.getDrawings() ?? [];
-  const selected = runtime.chart?.getSelectedDrawingId() ?? null;
-  const selectedIds = new Set(runtime.chart?.getSelectedDrawingIds?.() ?? (selected === null ? [] : [selected]));
-  const query = runtime.objectQuery ?? "";
-  const filtered = drawings.filter((drawing) => `${drawing.name ?? ""} ${drawing.type}`.toLowerCase().includes(query.toLowerCase()));
-  const groups = runtime.chart?.getDrawingGroups?.() ?? [];
-  const groupById = new Map(groups.map((group) => [group.id, group.name]));
-  const list = filtered.length === 0 ? `<div class="empty-panel">${drawings.length === 0 ? "No drawings. Choose a tool from the left rail, then click the chart to anchor it." : "No objects match this search."}</div>` : `<ul class="panel-list">${filtered.map((drawing) => `<li class="object-item ${drawing.style.visible === false ? "is-hidden" : ""}"><div class="object-leading"><input type="checkbox" data-multi-select="${drawing.id}" ${selectedIds.has(drawing.id) ? "checked" : ""} aria-label="Select ${escapeHtml(drawing.name ?? drawing.type)}" /><span class="object-type-icon">${icon(iconForTool(drawing.type, drawing.category ?? "trend"))}</span><div><strong>${escapeHtml(drawing.name ?? drawing.type.replaceAll("-", " "))}</strong><small>${drawing.points.length} anchors · ${escapeHtml(groupById.get(drawing.groupId ?? "") ?? "Ungrouped")} · z ${drawing.zIndex}</small></div></div><div class="row-actions"><button class="tiny-button" data-select-drawing="${drawing.id}" title="Select drawing" type="button">${icon(selected === drawing.id ? "dot" : "circle")}</button><button class="tiny-button" data-settings-drawing="${drawing.id}" title="Open drawing settings" type="button">${icon("settings")}</button><button class="tiny-button" data-clone-drawing="${drawing.id}" title="Clone drawing" type="button">${icon("copy")}</button><button class="tiny-button" data-toggle-drawing="${drawing.id}" title="Toggle visibility" type="button">${icon(drawing.style.visible === false ? "eyeOff" : "eye")}</button><button class="tiny-button" data-lock-drawing="${drawing.id}" title="Toggle lock" type="button">${icon(drawing.style.locked ? "lock" : "unlock")}</button><button class="tiny-button" data-remove-drawing="${drawing.id}" title="Remove drawing" type="button">${icon("close")}</button></div></li>`).join("")}</ul>`;
-  const selectedDrawingValue = selected === null ? null : drawings.find((drawing) => drawing.id === selected);
-  const styleEditor = selectedDrawingValue === undefined || selectedDrawingValue === null ? "" : `<div class="alert-form"><label class="field-label">Selected color<input data-drawing-color type="color" value="${selectedDrawingValue.style.color ?? "#4c9ffe"}" /></label><button class="secondary-button" data-apply-drawing-style type="button">Apply drawing style</button></div>`;
-  return `<div class="panel-heading"><div><h2>Object tree</h2><p>${drawings.length} drawing${drawings.length === 1 ? "" : "s"} · ${selectedIds.size} selected</p></div><div class="row-actions"><button class="tiny-button" data-new-group type="button" title="New group">${icon("plus")}</button><button class="tiny-button" data-group-selected type="button" title="Group selected">${icon("objectTree")}</button><button class="tiny-button" data-clone-selected type="button" title="Clone selected">${icon("copy")}</button><button class="tiny-button" data-lock-all type="button" title="Lock all">${icon("lock")}</button><button class="tiny-button" data-hide-all type="button" title="Hide all">${icon("eye")}</button></div></div><div class="panel-toolbar"><label class="panel-search"><span>${icon("search")}</span><input data-object-search value="${escapeHtml(query)}" placeholder="Search objects" aria-label="Search objects" /></label></div>${styleEditor}${list}`;
+  return `<div class="panel-heading"><div><h2>Object tree</h2><p data-object-count></p></div><div class="row-actions"><button class="tiny-button" data-new-group type="button" title="New group">${icon("plus")}</button><button class="tiny-button" data-group-selected type="button" title="Group selected">${icon("objectTree")}</button><button class="tiny-button" data-clone-selected type="button" title="Clone selected">${icon("copy")}</button><button class="tiny-button" data-lock-all type="button" title="Lock all">${icon("lock")}</button><button class="tiny-button" data-hide-all type="button" title="Hide all">${icon("eye")}</button></div></div><div class="panel-toolbar"><label class="panel-search"><span>${icon("search")}</span><input data-object-search value="${escapeHtml(runtime.objectQuery ?? "")}" placeholder="Search objects" aria-label="Search objects" /></label></div><div data-object-style-editor></div><ul class="panel-list object-tree-virtual-list" data-object-list aria-label="Chart objects"></ul>`;
+}
+
+function updateObjectsView() {
+  const content = $("#sidebar-content");
+  const chart = runtime.chart;
+  const listElement = $("[data-object-list]", content);
+  if (chart === null || listElement === null) return;
+  const drawings = chart.getDrawings();
+  const groups = chart.getDrawingGroups?.() ?? [];
+  const selectedId = chart.getSelectedDrawingId() ?? null;
+  const selectedIds = new Set(chart.getSelectedDrawingIds?.() ?? (selectedId === null ? [] : [selectedId]));
+  const query = (runtime.objectQuery ?? "").trim().toLocaleLowerCase();
+  const groupChildren = new Map();
+  const drawingChildren = new Map();
+  for (const group of groups) {
+    const children = groupChildren.get(group.parentId) ?? [];
+    children.push(group);
+    groupChildren.set(group.parentId, children);
+  }
+  for (const drawing of drawings) {
+    const children = drawingChildren.get(drawing.groupId ?? null) ?? [];
+    children.push(drawing);
+    drawingChildren.set(drawing.groupId ?? null, children);
+  }
+  const drawingMatches = new Set(drawings.filter((drawing) => `${drawing.name ?? ""} ${drawing.type}`.toLocaleLowerCase().includes(query)).map((drawing) => drawing.id));
+  const groupMatches = new Set(groups.filter((group) => group.name.toLocaleLowerCase().includes(query)).map((group) => group.id));
+  const rows = [];
+  const visitGroup = (group, depth, inheritedMatch = false) => {
+    const children = groupChildren.get(group.id) ?? [];
+    const owned = drawingChildren.get(group.id) ?? [];
+    const groupMatch = inheritedMatch || groupMatches.has(group.id);
+    const visibleDrawings = owned.filter((drawing) => !query || groupMatch || drawingMatches.has(drawing.id));
+    const visibleGroups = children.filter((child) => !query || groupMatch || groupMatches.has(child.id) || hasMatchingDescendant(child.id));
+    if (query && !groupMatch && visibleDrawings.length === 0 && visibleGroups.length === 0) return;
+    rows.push({ key: `group:${group.id}`, kind: "group", id: group.id, depth, name: group.name, expanded: query.length > 0 || !runtime.collapsedObjectGroups.has(group.id), visible: group.visible, locked: group.locked, groupMatch });
+    if (!query && runtime.collapsedObjectGroups.has(group.id)) return;
+    for (const child of children) visitGroup(child, depth + 1, groupMatch);
+    for (const drawing of visibleDrawings) rows.push({ key: `drawing:${drawing.id}`, kind: "drawing", id: drawing.id, depth: depth + 1, drawing });
+  };
+  const hasMatchingDescendant = (groupId) => {
+    if ((drawingChildren.get(groupId) ?? []).some((drawing) => drawingMatches.has(drawing.id))) return true;
+    return (groupChildren.get(groupId) ?? []).some((group) => groupMatches.has(group.id) || hasMatchingDescendant(group.id));
+  };
+  for (const group of groupChildren.get(null) ?? []) visitGroup(group, 0);
+  for (const drawing of drawingChildren.get(null) ?? []) {
+    if (!query || drawingMatches.has(drawing.id)) rows.push({ key: `drawing:${drawing.id}`, kind: "drawing", id: drawing.id, depth: 0, drawing });
+  }
+  const count = $(`[data-object-count]`, content);
+  if (count !== null) count.textContent = `${drawings.length} drawing${drawings.length === 1 ? "" : "s"} · ${selectedIds.size} selected`;
+  const styleHost = $(`[data-object-style-editor]`, content);
+  if (styleHost !== null) {
+    const selected = selectedId === null ? null : drawings.find((drawing) => drawing.id === selectedId) ?? null;
+    const currentSelected = styleHost.dataset.selectedId ?? "";
+    if (currentSelected !== (selected?.id ?? "")) {
+      styleHost.dataset.selectedId = selected?.id ?? "";
+      styleHost.innerHTML = selected === null ? "" : `<div class="alert-form"><label class="field-label">Selected color<input data-drawing-color type="color" value="${selected.style.color ?? "#4c9ffe"}" /></label><button class="secondary-button" data-apply-drawing-style type="button">Apply drawing style</button></div>`;
+      $(`[data-apply-drawing-style]`, styleHost)?.addEventListener("click", () => {
+        const drawing = selectedDrawing();
+        const color = $(`[data-drawing-color]`, styleHost)?.value;
+        if (drawing && color) runtime.chart?.setDrawingStyle(drawing.id, { color });
+        scheduleSave();
+      });
+    }
+  }
+  if (runtime.objectList === null || runtime.objectListContainer !== listElement) {
+    runtime.objectList?.dispose();
+    runtime.objectListContainer = listElement;
+    runtime.objectList = new VirtualList(listElement, {
+      keyOf: (item) => item.key,
+      rowHeight: 54,
+      overscan: 5,
+      createRow: (doc, item) => createWorkbenchObjectRow(doc, item),
+      updateRow: (row, item) => updateWorkbenchObjectRow(row, item, selectedIds),
+    });
+    listElement.setAttribute("role", "tree");
+    listElement.scrollTop = runtime.objectScrollTop;
+  }
+  runtime.objectList.update(rows, selectedId === null ? undefined : `drawing:${selectedId}`);
+}
+
+function createWorkbenchObjectRow(doc, item) {
+  const row = doc.createElement("li");
+  if (item.kind === "group") {
+    row.className = "object-group-row";
+    const toggle = doc.createElement("button");
+    toggle.className = "tiny-button object-group-toggle";
+    toggle.dataset.toggleObjectGroup = item.id;
+    toggle.setAttribute("data-virtual-list-focus", "");
+    row.append(toggle);
+    const name = doc.createElement("strong");
+    name.dataset.objectName = "";
+    row.append(name);
+    const actions = doc.createElement("div");
+    actions.className = "row-actions";
+    const visibility = doc.createElement("button");
+    visibility.className = "tiny-button";
+    visibility.dataset.toggleGroupVisibility = item.id;
+    visibility.type = "button";
+    visibility.title = "Toggle group visibility";
+    const lock = doc.createElement("button");
+    lock.className = "tiny-button";
+    lock.dataset.toggleGroupLock = item.id;
+    lock.type = "button";
+    lock.title = "Toggle group lock";
+    const remove = doc.createElement("button");
+    remove.className = "tiny-button";
+    remove.dataset.removeObjectGroup = item.id;
+    remove.type = "button";
+    remove.title = "Remove group and keep its children";
+    remove.setAttribute("aria-label", `Remove group ${item.name}`);
+    remove.innerHTML = icon("close");
+    actions.append(visibility, lock, remove);
+    row.append(actions);
+    toggle.addEventListener("click", () => {
+      if (runtime.collapsedObjectGroups.has(item.id)) runtime.collapsedObjectGroups.delete(item.id);
+      else runtime.collapsedObjectGroups.add(item.id);
+      updateObjectsView();
+    });
+    visibility.addEventListener("click", () => {
+      const current = runtime.chart?.getDrawingGroups?.().find((group) => group.id === item.id);
+      if (current !== undefined) runtime.chart?.setDrawingGroupVisibility(item.id, current.visible === false);
+      updateObjectsView();
+      scheduleSave();
+    });
+    lock.addEventListener("click", () => {
+      const current = runtime.chart?.getDrawingGroups?.().find((group) => group.id === item.id);
+      if (current !== undefined) runtime.chart?.setDrawingGroupLocked(item.id, !current.locked);
+      updateObjectsView();
+      scheduleSave();
+    });
+    remove.addEventListener("click", () => {
+      runtime.chart?.deleteDrawingGroup(item.id, true);
+      runtime.collapsedObjectGroups.delete(item.id);
+      updateObjectsView();
+      scheduleSave();
+    });
+    return row;
+  }
+  row.className = "object-item";
+  const leading = doc.createElement("div");
+  leading.className = "object-leading";
+  const check = doc.createElement("input");
+  check.type = "checkbox";
+  check.dataset.multiSelect = item.id;
+  check.setAttribute("data-virtual-list-focus", "");
+  check.addEventListener("change", () => {
+    const next = new Set(runtime.chart?.getSelectedDrawingIds?.() ?? []);
+    if (check.checked) next.add(item.id); else next.delete(item.id);
+    runtime.chart?.selectDrawings?.([...next]);
+    updateObjectsView();
+    scheduleSave();
+  });
+  const glyph = doc.createElement("span");
+  glyph.className = "object-type-icon";
+  const info = doc.createElement("div");
+  const name = doc.createElement("strong");
+  name.dataset.objectName = "";
+  const detail = doc.createElement("small");
+  detail.dataset.objectDetail = "";
+  info.append(name, detail);
+  leading.append(check, glyph, info);
+  const actions = doc.createElement("div");
+  actions.className = "row-actions";
+  const makeAction = (attribute, title, iconName, handler) => {
+    const button = doc.createElement("button");
+    button.className = "tiny-button";
+    button.type = "button";
+    button.dataset[attribute] = item.id;
+    button.title = title;
+    button.innerHTML = icon(iconName);
+    button.addEventListener("click", handler);
+    actions.append(button);
+    return button;
+  };
+  makeAction("selectDrawing", "Select drawing", "circle", () => { runtime.chart?.selectDrawing(item.id); updateObjectsView(); });
+  makeAction("settingsDrawing", "Open drawing settings", "settings", () => openDrawingSettings(item.id));
+  makeAction("cloneDrawing", "Clone drawing", "copy", () => { runtime.chart?.cloneDrawing?.(item.id); renderSidebar(); scheduleSave(); });
+  makeAction("toggleDrawing", "Toggle visibility", "eye", () => { const drawing = runtime.chart?.getDrawings().find((entry) => entry.id === item.id); if (drawing) runtime.chart?.setDrawingVisibility(item.id, drawing.style.visible === false); updateObjectsView(); scheduleSave(); });
+  makeAction("lockDrawing", "Toggle lock", "lock", () => { const drawing = runtime.chart?.getDrawings().find((entry) => entry.id === item.id); if (drawing) runtime.chart?.setDrawingLocked(item.id, !drawing.style.locked); updateObjectsView(); scheduleSave(); });
+  makeAction("removeDrawing", "Remove drawing", "close", () => { runtime.chart?.removeDrawing(item.id); updateObjectsView(); scheduleSave(); });
+  row.append(leading, actions);
+  return row;
+}
+
+function updateWorkbenchObjectRow(row, item, selectedIds) {
+  row.style.paddingInlineStart = `${8 + item.depth * 16}px`;
+  if (item.kind === "group") {
+    row.setAttribute("role", "treeitem");
+    row.setAttribute("aria-level", String(item.depth + 1));
+    row.setAttribute("aria-expanded", String(item.expanded));
+    row.dataset.objectGroupId = item.id;
+    const toggle = $(`[data-toggle-object-group]`, row);
+    const name = $(`[data-object-name]`, row);
+    const visibility = $(`[data-toggle-group-visibility]`, row);
+    const lock = $(`[data-toggle-group-lock]`, row);
+    if (toggle !== null) { toggle.setAttribute("aria-expanded", String(item.expanded)); toggle.textContent = item.expanded ? "▾" : "▸"; }
+    if (name !== null) name.textContent = item.name;
+    if (visibility !== null) { visibility.textContent = item.visible ? "◉" : "○"; visibility.setAttribute("aria-label", `${item.visible ? "Hide" : "Show"} group ${item.name}`); }
+    if (lock !== null) { lock.innerHTML = icon(item.locked ? "lock" : "unlock"); lock.setAttribute("aria-label", `${item.locked ? "Unlock" : "Lock"} group ${item.name}`); }
+    return;
+  }
+  const drawing = item.drawing;
+  row.setAttribute("role", "treeitem");
+  row.setAttribute("aria-level", String(item.depth + 1));
+  row.dataset.drawingId = drawing.id;
+  row.classList.toggle("is-hidden", drawing.style.visible === false);
+  row.classList.toggle("is-selected", selectedIds.has(drawing.id));
+  const checkbox = $("[data-multi-select]", row);
+  if (checkbox !== null) { checkbox.checked = selectedIds.has(drawing.id); checkbox.setAttribute("aria-label", `Select ${drawing.name ?? drawing.type}`); }
+  const glyph = $(".object-type-icon", row);
+  if (glyph !== null) glyph.innerHTML = icon(iconForTool(drawing.type, drawing.category ?? "trend"));
+  const name = $("[data-object-name]", row);
+  if (name !== null) name.textContent = drawing.name ?? drawing.type.replaceAll("-", " ");
+  const detail = $("[data-object-detail]", row);
+  if (detail !== null) detail.textContent = `${drawing.points.length} anchors · ${drawing.groupId ?? "Ungrouped"} · z ${drawing.zIndex}`;
+  const select = $("[data-select-drawing]", row);
+  if (select !== null) { select.innerHTML = icon(selectedIds.has(drawing.id) ? "dot" : "circle"); select.setAttribute("aria-label", `Select ${drawing.name ?? drawing.type}`); select.setAttribute("aria-pressed", String(selectedIds.has(drawing.id))); }
+  const visibility = $("[data-toggle-drawing]", row);
+  if (visibility !== null) { visibility.innerHTML = icon(drawing.style.visible === false ? "eyeOff" : "eye"); visibility.setAttribute("aria-label", `${drawing.style.visible === false ? "Show" : "Hide"} ${drawing.name ?? drawing.type}`); }
+  const lock = $("[data-lock-drawing]", row);
+  if (lock !== null) { lock.innerHTML = icon(drawing.style.locked ? "lock" : "unlock"); lock.setAttribute("aria-label", `${drawing.style.locked ? "Unlock" : "Lock"} ${drawing.name ?? drawing.type}`); }
 }
 
 function renderDrawingToolbar() {

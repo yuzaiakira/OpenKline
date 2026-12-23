@@ -150,6 +150,11 @@ button:focus-visible, input:focus-visible, select:focus-visible, [tabindex]:focu
 .panel-list strong { font-size: 11px; }
 .panel-list small { display: block; margin-top: 3px; color: var(--text-subtle); font-size: 10px; }
 .panel-list .row-actions { display: flex; gap: 3px; }
+.object-tree-virtual-list { position: relative; max-height: min(58vh, 550px); overflow: auto; overscroll-behavior: contain; scrollbar-gutter: stable; }
+.object-tree-virtual-list > li { box-sizing: border-box; width: 100%; min-height: 54px; }
+.object-tree-virtual-list > .object-group-row { align-items: center; padding-inline: 8px; background: color-mix(in srgb, var(--surface-raised) 55%, transparent); }
+.object-group-row > strong { min-width: 0; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.object-group-toggle { flex: 0 0 26px; padding: 0; }
 .tiny-button { min-width: 25px; height: 25px; padding: 0 6px; border: 1px solid var(--line); border-radius: 3px; background: transparent; color: var(--text-muted); cursor: pointer; font-size: 11px; }
 .tiny-button:hover { background: var(--surface-hover); color: var(--text); }
 .panel-note { margin: 12px; padding: 10px; border-left: 2px solid var(--blue); background: var(--blue-soft); color: var(--text-muted); font-size: 11px; line-height: 1.5; }

@@ -337,6 +337,31 @@ ${designTokensToCss("light")}
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+[data-openkline-widget] [data-openkline-object-search] {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 36px;
+  margin-bottom: 5px;
+  padding: 5px 8px;
+  border: 1px solid var(--openkline-widget-border);
+  border-radius: 4px;
+  background: var(--openkline-widget-bg);
+  color: var(--openkline-widget-text);
+  font: inherit;
+}
+[data-openkline-widget] [data-openkline-object-tree-list] {
+  position: relative;
+  max-height: min(52vh, 480px);
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+}
+[data-openkline-widget] [data-openkline-object-tree-list] [data-openkline-object-row] {
+  box-sizing: border-box;
+  height: 34px;
+  min-height: 34px;
+  flex-wrap: nowrap;
+}
 [data-openkline-widget] [data-openkline-settings-grid],
 [data-openkline-widget] [data-openkline-replay-grid] {
   display: grid;

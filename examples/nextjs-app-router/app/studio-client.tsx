@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { FinancialChart } from "@openkline/react";
 import type { FinancialChartHandle } from "@openkline/react";
-import { isCandleSeriesType } from "openkline";
+import { isCandleSeriesType, isStudioDrawingColorValue, toStudioDrawingColorInput } from "openkline";
 import type {
   Candle,
   Chart,
@@ -23,6 +23,7 @@ import type {
 } from "openkline";
 import styles from "./studio.module.css";
 import { KlineScriptStudioEditor } from "./klinescript-studio-editor";
+import { ObjectTreeVirtualList } from "./object-tree-virtual-list";
 
 type Timeframe = "5m" | "1h" | "4h" | "1D";
 type Presentation = "candles" | "ohlc" | "hollow" | "heikin-ashi" | "line" | "area" | "baseline";
@@ -753,30 +754,34 @@ export default function StudioClient() {
       <section className={styles.workspace}>
         <aside className={styles.sidebar} aria-label="Chart object manager">
           <div className={styles.panelHeading}><h2>Objects</h2><button type="button" disabled={replayActive} onClick={addOverlay}>Add overlay</button></div>
-          <details open>
-            <summary>Series ({objects.series.length})</summary>
-            <ul>{objects.series.map((series) => <li key={series.id}>
-              <span title={`${series.type} · ${series.dataLength} points`}>{series.title ?? series.id}</span>
-              <button type="button" aria-label={`Toggle ${series.id}`} onClick={() => { chart()?.setSeriesStyle(series.id, { visible: series.style.visible === false }); refreshObjects(); }}>{series.style.visible === false ? "Show" : "Hide"}</button>
-              <input aria-label={`${series.id} color`} type="color" value={series.style.color ?? series.style.hollowUpColor ?? series.style.upColor ?? "#60a5fa"} onChange={(event) => { chart()?.setSeriesStyle(series.id, isCandleSeriesType(series.type) ? { upColor: event.target.value } : { color: event.target.value }); refreshObjects(); }} />
-              {series.id === "studio-price" || series.id.includes(":") ? null : <button type="button" disabled={replayActive} aria-label={`Remove ${series.id}`} onClick={() => { chart()?.removeSeries(series.id); refreshObjects(); }}>×</button>}
-            </li>)}</ul>
-          </details>
-          <details open>
-            <summary>Indicators ({objects.indicators.length})</summary>
-            <div className={styles.addRow}><select aria-label="Indicator" value={indicatorToAdd} disabled={replayActive} onChange={(event) => setIndicatorToAdd(event.target.value as typeof indicatorToAdd)}>{indicatorChoices.map(([id, label]) => <option key={id} value={id}>{label}</option>)}</select><button type="button" disabled={replayActive} onClick={addIndicator}>Add</button></div>
-            <ul>{objects.indicators.map((indicator) => <li key={indicator.id}><span>{indicator.indicatorId} <small>{indicator.paneId}</small></span><button type="button" disabled={replayActive} aria-label={`Remove ${indicator.id}`} onClick={() => { chart()?.removeIndicator(indicator.id); refreshObjects(); }}>×</button></li>)}</ul>
-          </details>
-          <details open>
-            <summary>Drawings ({objects.drawings.length})</summary>
-            <ul>{objects.drawings.map((drawing) => <li key={drawing.id} className={styles.drawingRow}>
-              <button type="button" className={styles.objectName} onClick={() => chart()?.selectDrawing(drawing.id)}>{drawing.type}</button>
-              <button type="button" disabled={replayActive} onClick={() => patchDrawingStyle(drawing.id, { visible: drawing.style.visible === false })}>{drawing.style.visible === false ? "Show" : "Hide"}</button>
-              <button type="button" disabled={replayActive} onClick={() => patchDrawingStyle(drawing.id, { locked: drawing.style.locked !== true })}>{drawing.style.locked ? "Unlock" : "Lock"}</button>
-              <input aria-label={`${drawing.id} color`} disabled={replayActive} type="color" value={drawing.style.color ?? "#fbbf24"} onChange={(event) => patchDrawingStyle(drawing.id, { color: event.target.value })} />
-              <button type="button" disabled={replayActive} aria-label={`Remove ${drawing.id}`} onClick={() => { chart()?.removeDrawing(drawing.id); refreshObjects(); }}>×</button>
-            </li>)}</ul>
-          </details>
+          <div className={styles.addRow}><label>Indicator<select aria-label="Indicator" value={indicatorToAdd} disabled={replayActive} onChange={(event) => setIndicatorToAdd(event.target.value as typeof indicatorToAdd)}>{indicatorChoices.map(([id, label]) => <option key={id} value={id}>{label}</option>)}</select></label><button type="button" disabled={replayActive} onClick={addIndicator}>Add</button></div>
+          <div className={styles.objectTreeCounts} aria-label="Object counts"><span>Drawings ({objects.drawings.length})</span></div>
+          <ObjectTreeVirtualList
+            label="Studio"
+            className={styles.studioObjectList}
+            disabled={replayActive}
+            rows={[
+              ...objects.drawings.map((drawing) => ({ key: `drawing:${drawing.id}`, id: drawing.id, label: drawing.id, detail: `${drawing.type}${drawing.groupId ? ` · ${drawing.groupId}` : ""}`, kind: "drawing" as const, selected: chart()?.getSelectedDrawingId() === drawing.id, visible: drawing.style.visible !== false, locked: drawing.style.locked === true, color: toStudioDrawingColorInput(drawing.style.color) || "#fbbf24" })),
+              ...objects.series.map((series) => ({ key: `series:${series.id}`, id: series.id, label: series.title ?? series.id, detail: `${series.type} · ${series.dataLength.toLocaleString()} points`, kind: "series" as const, visible: series.style.visible !== false, color: toStudioDrawingColorInput(series.style.color ?? series.style.hollowUpColor ?? series.style.upColor) || "#60a5fa", canRemove: series.id !== "studio-price" && !series.id.includes(":"), disabled: series.id === "studio-price" || series.id.includes(":") })),
+              ...objects.indicators.map((indicator) => ({ key: `indicator:${indicator.id}`, id: indicator.id, label: indicator.indicatorId, detail: indicator.paneId, kind: "indicator" as const })),
+            ]}
+            onAction={(action, row) => {
+              const target = chart();
+              if (target === null) return;
+              if (row.kind === "drawing") {
+                if (action === "select") target.selectDrawing(row.id);
+                else if (action === "toggle-visibility") patchDrawingStyle(row.id, { visible: row.visible === false });
+                else if (action === "toggle-lock") patchDrawingStyle(row.id, { locked: row.locked !== true });
+                else if (action === "set-color" && row.color !== undefined && isStudioDrawingColorValue(row.color)) patchDrawingStyle(row.id, { color: row.color });
+                else if (action === "remove") target.removeDrawing(row.id);
+              } else if (row.kind === "series") {
+                if (action === "toggle-visibility") target.setSeriesStyle(row.id, { visible: row.visible === false });
+                else if (action === "remove" && row.disabled !== true) target.removeSeries(row.id);
+                else if (action === "set-color" && row.color !== undefined) target.setSeriesStyle(row.id, isCandleSeriesType(objects.series.find((series) => series.id === row.id)?.type ?? "line") ? { upColor: row.color } : { color: row.color });
+              } else if (action === "remove") target.removeIndicator(row.id);
+              refreshObjects(target);
+            }}
+          />
         </aside>
 
         <section className={styles.chartColumn} aria-label="OpenKline chart workspace">

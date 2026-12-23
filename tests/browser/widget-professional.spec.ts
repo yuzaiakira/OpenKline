@@ -188,7 +188,14 @@ test("professional widget toolbar is touch-usable and responsive in mobile Chrom
     await expect(panel).toBeVisible();
     if (key === "indicator-explorer") expect(await panel.locator('[data-openkline-indicator-action="select"]').count()).toBeGreaterThan(0);
     if (key === "drawing-toolbar") expect(await panel.locator('[data-openkline-drawing-tool]').count()).toBeGreaterThan(0);
-    if (key === "object-tree") expect(await panel.locator('[data-openkline-object-row]').count()).toBeGreaterThan(0);
+    if (key === "object-tree") {
+      expect(await panel.locator('[data-openkline-object-row]').count()).toBeGreaterThan(0);
+      const search = panel.getByLabel("Search chart objects");
+      await search.fill("Price");
+      await expect(panel.locator('[data-openkline-object-row]')).toHaveCount(1);
+      await search.fill("");
+      await expect(panel.locator('[data-openkline-object-row]')).not.toHaveCount(0);
+    }
     if (key === "drawing-properties") await expect(panel).toContainText("Select a drawing");
     await panel.locator('[data-openkline-panel-close]').click();
   }

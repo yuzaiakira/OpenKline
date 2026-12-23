@@ -11,6 +11,7 @@ import type {
 } from "../types.js";
 import { ChartSynchronizationController } from "../synchronization.js";
 import { createIconElement, iconForTool } from "../design-system/icon-registry.js";
+import { VirtualList } from "../design-system/virtual-list.js";
 import { ComparisonEngine, type ComparisonNormalizationMode } from "../comparison.js";
 import {
   WatchlistModel,
@@ -73,6 +74,16 @@ export { normalizeWidgetFeatures, normalizeWidgetLabels } from "./defaults.js";
 
 const COMPARISON_COLORS = ["#f59e0b", "#60a5fa", "#34d399", "#f472b6", "#a78bfa", "#fb7185", "#2dd4bf", "#facc15"] as const;
 
+interface WidgetObjectTreeEntry {
+  readonly key: string;
+  readonly id: string;
+  readonly kind: "series" | "indicator" | "drawing";
+  readonly label: string;
+  readonly selected: boolean;
+  readonly visible: boolean;
+  readonly locked: boolean;
+}
+
 export function createOpenKlineWidget(options: WidgetOptions): InternalWidget {
   return new InternalWidgetController(options);
 }
@@ -123,6 +134,7 @@ class InternalWidgetController implements InternalWidget {
   private directionButton: HTMLButtonElement | null = null;
   private layoutSelect: HTMLSelectElement | null = null;
   private readonly panels = new Map<string, { panel: HTMLElement; trigger: HTMLButtonElement }>();
+  private readonly objectTreeLists = new Map<HTMLElement, VirtualList<WidgetObjectTreeEntry>>();
   private openModal: ModalFocusSession | null = null;
   private selectedIndicatorId: string | null = null;
   private selectedIndicatorInstanceId: string | null = null;
@@ -679,6 +691,8 @@ class InternalWidgetController implements InternalWidget {
   public destroy(): void {
     if (this.destroyed) return;
     this.destroyed = true;
+    for (const list of this.objectTreeLists.values()) list.dispose();
+    this.objectTreeLists.clear();
     this.closeOpenModal();
     this.storageRequest?.abort();
     this.storageRequest = null;
@@ -1333,41 +1347,117 @@ class InternalWidgetController implements InternalWidget {
     if (tree === null) {
       tree = panel.ownerDocument.createElement("div");
       tree.dataset.openklineObjectTreeList = "";
-      panel.querySelector("[data-openkline-panel-body]")?.append(tree);
+      tree.className = "openkline-object-tree-list";
+      const body = panel.querySelector("[data-openkline-panel-body]");
+      if (body !== null) {
+        const search = panel.ownerDocument.createElement("input");
+        search.type = "search";
+        search.dataset.openklineObjectSearch = "";
+        search.setAttribute("aria-label", "Search chart objects");
+        search.placeholder = "Search objects";
+        search.addEventListener("input", () => this.renderObjectTree(panel));
+        body.append(search, tree);
+      }
     }
-    tree.replaceChildren();
     const chart = this.activeSlot().chart;
+    const drawings = chart.getDrawings();
+    const selected = chart.getSelectedDrawingId();
+    const entries: WidgetObjectTreeEntry[] = [];
     for (const series of chart.getSeriesInfo()) {
-      tree.append(this.createObjectRow(panel.ownerDocument, `${series.title ?? series.id} (${series.type})`, "series", series.id));
+      entries.push({
+        key: `series:${series.id}`,
+        id: series.id,
+        kind: "series",
+        label: `${series.title ?? series.id} (${series.type})`,
+        selected: false,
+        visible: series.style.visible !== false,
+        locked: false,
+      });
     }
     for (const [id, kind] of this.activeSlot().indicatorKinds) {
-      tree.append(this.createObjectRow(panel.ownerDocument, `${kind} (${id})`, "indicator", id));
+      entries.push({
+        key: `indicator:${id}`,
+        id,
+        kind: "indicator",
+        label: `${kind} (${id})`,
+        selected: false,
+        visible: true,
+        locked: false,
+      });
     }
-    for (const drawing of chart.getDrawings()) {
-      tree.append(this.createObjectRow(panel.ownerDocument, `${formatWidgetName(drawing.type)} (${drawing.id})`, "drawing", drawing.id));
+    for (const drawing of drawings) {
+      entries.push({
+        key: `drawing:${drawing.id}`,
+        id: drawing.id,
+        kind: "drawing",
+        label: `${formatWidgetName(drawing.type)} (${drawing.id})`,
+        selected: drawing.id === selected,
+        visible: drawing.style.visible !== false,
+        locked: drawing.style.locked === true,
+      });
     }
+    let list = this.objectTreeLists.get(tree);
+    if (list === undefined) {
+      list = new VirtualList(tree, {
+        keyOf: (entry) => entry.key,
+        rowHeight: 34,
+        overscan: 6,
+        createRow: (document, entry) => this.createObjectRow(document, entry),
+        updateRow: (row, entry) => this.updateObjectRow(row, entry),
+      });
+      this.objectTreeLists.set(tree, list);
+    }
+    const query = panel.querySelector<HTMLInputElement>("[data-openkline-object-search]")?.value.trim().toLocaleLowerCase() ?? "";
+    const visibleEntries = query.length === 0
+      ? entries
+      : entries.filter((entry) => `${entry.label} ${entry.id}`.toLocaleLowerCase().includes(query));
+    list.update(visibleEntries, selected === null ? undefined : `drawing:${selected}`);
   }
 
-  private createObjectRow(document: Document, labelText: string, kind: string, id: string): HTMLElement {
+  private createObjectRow(document: Document, entry: WidgetObjectTreeEntry): HTMLElement {
     const row = document.createElement("div");
     row.dataset.openklineObjectRow = "";
-    row.dataset.openklineObjectKind = kind;
-    row.dataset.openklineObjectId = id;
+    row.setAttribute("role", "listitem");
     const label = document.createElement("span");
-    label.textContent = labelText;
+    label.dataset.virtualListFocus = "";
     row.append(label);
-    if (kind === "drawing") {
+    if (entry.kind === "drawing") {
       for (const [text, action] of [["Select", "drawing-select"], ["Lock", "drawing-lock"], ["Hide", "drawing-hide"], [this.labels.remove, "drawing-remove"]] as const) {
         const item = button(document, text, text);
         item.dataset.openklineObjectAction = action;
         row.append(item);
       }
-    } else if (kind === "indicator") {
+    } else if (entry.kind === "indicator") {
       const remove = button(document, this.labels.remove, this.labels.remove);
       remove.dataset.openklineObjectAction = "indicator-remove";
       row.append(remove);
     }
     return row;
+  }
+
+  private updateObjectRow(row: HTMLElement, entry: WidgetObjectTreeEntry): void {
+    row.dataset.openklineObjectKind = entry.kind;
+    row.dataset.openklineObjectId = entry.id;
+    row.dataset.openklineObjectSelected = String(entry.selected);
+    row.dataset.openklineObjectVisible = String(entry.visible);
+    row.dataset.openklineObjectLocked = String(entry.locked);
+    const label = row.querySelector<HTMLElement>("[data-virtual-list-focus]");
+    if (label !== null) {
+      label.textContent = entry.label;
+      label.tabIndex = entry.kind === "drawing" ? 0 : -1;
+      label.setAttribute("aria-label", `${entry.selected ? "Selected " : ""}${entry.label}`);
+    }
+    for (const action of Array.from(row.querySelectorAll<HTMLButtonElement>("[data-openkline-object-action]"))) {
+      const actionId = action.dataset.openklineObjectAction;
+      if (actionId === "drawing-lock") action.textContent = entry.locked ? "Unlock" : "Lock";
+      if (actionId === "drawing-hide") action.textContent = entry.visible ? "Hide" : "Show";
+      action.setAttribute("aria-pressed", String(
+        actionId === "drawing-lock" ? entry.locked
+          : actionId === "drawing-hide" ? !entry.visible
+            : actionId === "drawing-select" ? entry.selected
+              : false,
+      ));
+    }
   }
 
   private handleObjectPanelClick(event: Event): void {
