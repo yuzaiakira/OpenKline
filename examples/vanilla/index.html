@@ -57,7 +57,7 @@
       area.setData(candles.map((candle) => ({ time: candle.time, value: candle.close - 1.5 })));
       const volume = chart.addVolumeSeries({ id: "volume", title: "Volume", style: { color: "#64748b" } });
       volume.setData(candles.map((candle) => ({ time: candle.time, value: candle.volume ?? 0 })));
-      const indicators = [
+      let indicators = [
         chart.addIndicator("RSI", { period: 14, pane: "new" }),
         chart.addIndicator("MACD", { fastPeriod: 5, slowPeriod: 12, signalPeriod: 4, pane: "new" }),
         chart.addIndicator("STOCHASTIC", { kPeriod: 14, dPeriod: 3, pane: "new" }),
@@ -70,13 +70,22 @@
       function updateIndicatorLegend(time = null) {
         if (legend === null) return;
         const fragment = document.createDocumentFragment();
+        const activeIndicators = [];
         for (const indicator of indicators) {
+          let result;
+          try {
+            result = indicator.getResult();
+          } catch (error) {
+            if (error instanceof Error && error.name === "IndicatorLifecycleError") continue;
+            throw error;
+          }
+          activeIndicators.push(indicator);
           const article = document.createElement("article");
           article.dataset.indicator = indicator.indicatorId;
           const heading = document.createElement("h2");
           heading.textContent = `${indicator.indicatorId} · ${indicator.paneId}`;
           const outputs = document.createElement("ul");
-          for (const output of indicator.getResult().outputs) {
+          for (const output of result.outputs) {
             const point = time === null
               ? output.points.at(-1)
               : output.points.findLast((candidate) => candidate.time <= time);
@@ -92,9 +101,19 @@
           article.append(heading, outputs);
           fragment.append(article);
         }
+        indicators = activeIndicators;
         legend.replaceChildren(fragment);
       }
       updateIndicatorLegend();
+
+      chart.subscribe("indicatorChange", (change) => {
+        if (change.action !== "remove") return;
+        const hasMatchingInstance = indicators.some((indicator) => indicator.id === change.id);
+        indicators = indicators.filter((indicator) => hasMatchingInstance
+          ? indicator.id !== change.id
+          : indicator.indicatorId !== change.indicatorId);
+        updateIndicatorLegend();
+      });
 
       chart.subscribe("crosshairMove", ({ time, price }) => {
         updateIndicatorLegend(time);

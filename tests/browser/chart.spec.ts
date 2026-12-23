@@ -2,7 +2,7 @@ import { expect, test } from "@playwright/test";
 
 test("renders candles and supports interaction and cleanup", async ({ page }) => {
   const pageErrors: string[] = [];
-  page.on("pageerror", (error) => pageErrors.push(error.message));
+  page.on("pageerror", (error) => pageErrors.push(error.stack ?? error.message));
 
   await page.goto("/examples/vanilla/index.html");
   const canvas = page.locator("canvas");
