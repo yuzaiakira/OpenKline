@@ -119,3 +119,14 @@ mutations and restoration. This is not per-tool proof of all financial
 semantics, every browser input sequence, or all pane/axis combinations. The
 Task 09 report records browser, accessibility, and benchmark evidence and any
 remaining gaps.
+
+Task 09.1 kept the drawing implementation and registered inventory unchanged.
+Its expanded deterministic hit-test workload compares distributed/offscreen,
+dense-overlap and guaranteed no-hit queries at 100, 1,000 and 5,000 drawings.
+The cached z-order scan matches the prior snapshot reference, but remains
+linear in the number of candidates. The 1,000-drawing Canvas2D pan p95 was
+17.6 ms, so the 16.7 ms objective remains unmet. No spatial index was
+implemented or benchmarked in this task. The full drawing-tool matrix remains
+family-level for many definitions; a populated registry and non-empty geometry
+do not prove full financial-semantic, selection, editing, persistence and
+undo/redo correctness for each tool.

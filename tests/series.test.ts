@@ -79,6 +79,60 @@ test("professional candle types retain raw data while deriving visible Heikin-As
   assert.deepEqual(baselineRange, { min: 0, max: 100 }, "baseline value participates in autoscale");
 });
 
+test("Heikin-Ashi revision cache recomputes only the changed suffix and preserves prior snapshots", () => {
+  const raw: Array<{ time: number; open: number; high: number; low: number; close: number; volume: number }> = Array.from({ length: 512 }, (_, index) => {
+    const close = 80 + Math.sin(index / 13) * 5 + index / 100;
+    return { time: 1_000 + index * 60_000, open: close - 0.3, high: close + 1.2, low: close - 1.1, close, volume: index + 10 };
+  });
+  const model = new ChartModel();
+  model.resize(2_048);
+  const heikinAshi = model.addSeries("heikin-ashi", { id: "ha-cache" });
+  model.setSeriesData(heikinAshi, raw);
+
+  const visibleHeikinAshi = () => {
+    model.setViewportState({ rangeStart: 0, visibleCount: raw.length });
+    return model.getVisibleData().series.find((series) => series.id === heikinAshi)?.data;
+  };
+  const assertReference = (label: string) => {
+    visibleHeikinAshi();
+    const snapshot = model.getVisibleData().series.find((series) => series.id === heikinAshi);
+    assert.deepEqual(snapshot?.data, toHeikinAshi(raw), label);
+    if (snapshot === undefined) throw new Error("Heikin-Ashi snapshot is missing");
+    const candles = snapshot.data as typeof raw;
+    const scale = new TimeScale(raw.map((candle) => candle.time), { start: 0, end: 128 });
+    assert.deepEqual(
+      prepareCandleRenderPoints(candles, scale, { left: 0, right: 128 }, true, getSeriesSnapshotSource(snapshot) as unknown as CandleLodSource),
+      prepareCandleRenderPoints(candles, scale, { left: 0, right: 128 }),
+      `${label}: incremental LOD block updates match a fresh reference`,
+    );
+  };
+  assertReference("initial full conversion matches the reference");
+
+  const oldSnapshot = visibleHeikinAshi();
+  const appendedClose = raw.at(-1)!.close + 0.4;
+  const appended = { time: raw.at(-1)!.time + 60_000, open: appendedClose - 0.2, high: appendedClose + 1, low: appendedClose - 1, close: appendedClose, volume: 900 };
+  model.updateSeries(heikinAshi, appended);
+  raw.push(appended);
+  assertReference("append incrementally extends the derived cache");
+  assert.deepEqual(oldSnapshot, toHeikinAshi(raw.slice(0, -1)), "the prior renderer snapshot is unchanged after append");
+
+  for (const index of [0, Math.floor(raw.length / 2), raw.length - 1]) {
+    const current = raw[index]!;
+    const close = current.close + (index + 1) / 10;
+    const corrected = { ...current, open: current.open + 0.1, high: Math.max(current.high + 0.5, close), low: Math.min(current.low - 0.5, close), close };
+    model.updateSeries(heikinAshi, corrected);
+    raw[index] = corrected;
+    assertReference(`replacement at index ${index} matches the full recursive reference`);
+  }
+
+  const middle = Math.floor(raw.length / 2);
+  const before = raw[middle]!;
+  const inserted = { ...before, time: before.time + 30_000, volume: before.volume + 1 };
+  model.updateSeries(heikinAshi, inserted);
+  raw.splice(middle + 1, 0, inserted);
+  assertReference("historical insertion recomputes its suffix without changing source order");
+});
+
 test("dense candle display aggregation preserves extrema and exact source detail returns", () => {
   const candles = Array.from({ length: 1_000 }, (_, index) => ({
     time: index,

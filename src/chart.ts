@@ -10,6 +10,7 @@ import { createBrowserFrameClock, RenderScheduler } from "./renderer/render-sche
 import { chartThemeForMode } from "./design-system/tokens.js";
 import { createDefaultIndicatorRegistry } from "./indicators/index.js";
 import { shareIndicatorInputView } from "./indicators/engine.js";
+import { isTrustedBuiltInInstance } from "./indicators/ownership.js";
 import { DrawingEngine } from "./drawings/engine.js";
 import { resolveDrawingSnap } from "./drawings/snapping.js";
 import { PluginRegistry } from "./extensions/registry.js";
@@ -5547,7 +5548,7 @@ export class Chart {
   private refreshIndicatorsFromUpdate(candle: Candle, appendOnly: boolean): void {
     for (const state of this.indicators.values()) {
       state.instance.update(candle);
-      this.syncIndicator(state, appendOnly, state.instance.getResultReference?.() ?? state.instance.getResult());
+      this.syncIndicator(state, appendOnly, state.instance.getResultReference?.() ?? state.instance.getResult(), true);
     }
   }
 
@@ -5614,7 +5615,7 @@ export class Chart {
     delete state.worker;
   }
 
-  private syncIndicator(state: ManagedChartIndicator, appendOnly = false, result = state.instance.getResultReference?.() ?? state.instance.getResult()): void {
+  private syncIndicator(state: ManagedChartIndicator, appendOnly = false, result = state.instance.getResultReference?.() ?? state.instance.getResult(), preservePrimaryTimeAxis = false): void {
     const outputs = result.outputs;
     state.outputSeriesIds.forEach((seriesId, index) => {
       const output = outputs[index];
@@ -5631,7 +5632,9 @@ export class Chart {
           if (point.value !== null) data.push({ time: point.time, value: point.value });
         }
       }
-      if (this.model.getSeriesIds().includes(seriesId)) setChartModelOwnedSeriesData(this.model, seriesId, data);
+      if (this.model.getSeriesIds().includes(seriesId)) {
+        setChartModelOwnedSeriesData(this.model, seriesId, data, preservePrimaryTimeAxis && isTrustedBuiltInInstance(state.instance));
+      }
     });
   }
 

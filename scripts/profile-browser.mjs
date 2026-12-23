@@ -29,15 +29,17 @@ try {
       };
     });
     chart.setData(candles);
-    const totals = { visibleData: 0, renderer: 0, drawings: 0, updateSeries: 0, collectionUpdate: 0, storeUpdate: 0, timeCount: 0, getTimes: 0, invalidate: 0, indicators: 0 };
-    const counts = { visibleData: 0, renderer: 0, drawings: 0, updateSeries: 0, collectionUpdate: 0, storeUpdate: 0, timeCount: 0, getTimes: 0, invalidate: 0, indicators: 0 };
+    const newTotals = () => ({ visibleData: 0, renderer: 0, drawings: 0, updateSeries: 0, collectionUpdate: 0, storeUpdate: 0, timeCount: 0, getTimes: 0, invalidate: 0, indicators: 0 });
+    const newCounts = () => ({ visibleData: 0, renderer: 0, drawings: 0, updateSeries: 0, collectionUpdate: 0, storeUpdate: 0, timeCount: 0, getTimes: 0, invalidate: 0, indicators: 0 });
+    const phases = { append: { totals: newTotals(), counts: newCounts() }, historicalCorrection: { totals: newTotals(), counts: newCounts() } };
+    let activePhase = "append";
     const timed = (name, original) => function (...args) {
       const start = performance.now();
       try {
         return original.apply(this, args);
       } finally {
-        totals[name] += performance.now() - start;
-        counts[name] += 1;
+        phases[activePhase].totals[name] += performance.now() - start;
+        phases[activePhase].counts[name] += 1;
       }
     };
     const model = chart.model;
@@ -61,8 +63,13 @@ try {
       time += 60_000;
       chart.update({ ...candles[candles.length - 1], time, close: candles[candles.length - 1].close + index / 1_000 });
     }
+    activePhase = "historicalCorrection";
+    const historical = candles[candles.length - 1];
+    for (let index = 0; index < 5; index += 1) {
+      chart.update({ ...historical, close: historical.close + (index + 1) / 10_000 });
+    }
     chart.destroy();
-    return { totals, counts };
+    return phases;
   });
   console.log(JSON.stringify(report, null, 2));
 } finally {

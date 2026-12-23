@@ -176,6 +176,35 @@ The 100k chart-level append medians were 32.4 ms Canvas2D and 12.5 ms WebGL2 for
 
 The lifecycle run performed 20 repeated create/destroy cycles at one, two and four panels. Page canvases and active context registrations returned to zero after every final teardown; dispose p50/p95 was approximately 2.7/3.6 ms, 4.5/5.4 ms and 9.9/11.1 ms. JavaScript heap readings were equal before and after destruction in the collected records and are inconclusive about retained heap; WebGL memory is not exposed by these measurements. The million-candle run completed but temporarily used about 1.8 GB process RSS. The final verified WebGL benchmark log is `/tmp/openkline-task06-webgl-verified-final.log`; no explicit GPU timer-query result or physical-device measurement is claimed.
 
+### Task 09.1 derived-data and indicator corrections
+
+The Heikin-Ashi display series uses the raw candle store revision and mutation
+index. A chronological append derives only the new final candle, while still
+copying the current output array so an earlier renderer snapshot remains
+unchanged. A replacement or historical insertion retains the valid derived
+prefix and recalculates the recursive suffix. The candle LOD index can reuse
+prior block summaries when source identity and mutation revisions are
+contiguous, even if the derived array object is new. This avoids full
+conversion work but does not remove the O(n) output-array copy on append.
+
+The three built-in rolling-extrema calculations (Stochastic %K, Williams %R
+and Donchian Channels) use shared monotonic index queues. Historical built-in
+indicator corrections retain output points before the affected time and replay
+from a per-instance correction checkpoint through the entire suffix. Custom
+indicators keep the full reference calculation path. Trusted built-in output
+series can signal that their timestamps are already covered by the primary
+candle axis, avoiding a redundant shared-axis union rebuild during update.
+That signal is internal to Chart and is not used for arbitrary public data.
+
+Task 09.1's matched 100k results are in
+[`10-task-09-1-hardening-closure.md`](../audits/openkline-improvement/10-task-09-1-hardening-closure.md).
+The exact HA append p50/p95 fell from 10.7/24.8 ms to 3.4/9.4 ms, while
+100k fit/navigation stayed about 33 ms in the dense harness. The one-million
+pan p95 result moved from 17.6 ms to 17.0 ms in one run and the browser
+used-heap proxy was unchanged. Five-correction and software-WebGL2
+all-indicator targets remain above target. These timings do not measure
+completed paint or GPU completion.
+
 The paired visual evidence is outside the repository under `/tmp/openkline-task06/visuals-final/manifest.json` (22 scenarios, 43 captures). It includes every listed chart style in light/dark themes, DPR 2 with RTL/right-axis, narrow RTL multi-pane volume, unavailable-WebGL fallback and context restoration. Matching Canvas2D captures against the Task 05 deterministic set were pixel-identical; cross-backend WebGL raster output has expected antialiasing differences, with no missing layer or alignment defect in the reviewed captures. Browser evidence is Chromium plus Firefox; WebKit and Mobile Safari launch were blocked by missing `libicu74` and `libflite1`, and no physical Android/iOS device was tested.
 
 ### Remaining performance limits

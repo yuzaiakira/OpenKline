@@ -88,10 +88,16 @@ try {
       }
       const updateMs = performance.now() - updateStart;
       const correctionStart = performance.now();
+      const correctionSamples = [];
       for (let index = 0; index < 5; index += 1) {
+        const sampleStart = performance.now();
         chart.update({ ...last, close: last.close + index / 10_000 });
+        correctionSamples.push(performance.now() - sampleStart);
       }
       const correctionMs = performance.now() - correctionStart;
+      const correctionNextRafStart = performance.now();
+      await new Promise((resolve) => requestAnimationFrame(() => resolve()));
+      const correctionToNextRafMs = performance.now() - correctionNextRafStart;
       const crosshairSamples = [];
       for (let index = 0; index < 30; index += 1) {
         const sampleStart = performance.now();
@@ -131,6 +137,9 @@ try {
         updateMs: Number(updateMs.toFixed(3)),
         updateFrameMs: Number((updateMs / 100).toFixed(3)),
         correctionMs: Number(correctionMs.toFixed(3)),
+        correctionUpdateP50Ms: Number(percentile(correctionSamples, 0.5).toFixed(3)),
+        correctionUpdateP95Ms: Number(percentile(correctionSamples, 0.95).toFixed(3)),
+        correctionToNextRafMs: Number(correctionToNextRafMs.toFixed(3)),
         rafFrameMs: Number((frameElapsedMs / frameCount).toFixed(3)),
         rafFps: Number((frameCount / (frameElapsedMs / 1_000)).toFixed(2)),
         frameIntervalMedianMs: Number(median(frameIntervalSamples).toFixed(3)),

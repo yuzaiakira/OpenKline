@@ -278,7 +278,7 @@ function getCandleLodIndex(source: CandleLodSource): CandleLodIndex {
   const cached = candleLodIndexes.get(source.identity);
   if (cached?.data === source.data && cached.revision === source.revision) return cached;
   if (
-    cached?.data === source.data
+    cached !== undefined
     && cached.revision + 1 === source.revision
     && source.lastMutation.revision === source.revision
     && (source.lastMutation.kind === "append" || source.lastMutation.kind === "replace")
@@ -613,7 +613,7 @@ function getPointLodIndex(source: PointLodSource): PointLodIndex {
   const cached = pointLodIndexes.get(source.identity);
   if (cached?.data === source.data && cached.revision === source.revision) return cached;
   if (
-    cached?.data === source.data
+    cached !== undefined
     && cached.revision + 1 === source.revision
     && source.lastMutation.revision === source.revision
     && (source.lastMutation.kind === "append" || source.lastMutation.kind === "replace")

@@ -48,6 +48,8 @@ framework neutral; the registry is in the design-system layer.
 The live gallery at `examples/chart-workbench/icon-gallery.html` renders the
 entire registry with names, canonical drawing identifiers, categories, 16/20/24
 pixel sizes, four states, and light/dark previews. The browser test checks all
-96 canonical drawing icons and 166 total gallery entries. Current full-gallery
-and interaction evidence is captured by the Task 09 browser tests and kept
-outside the repository with its visual manifest.
+96 canonical drawing icons and 166 total gallery entries: 63 general UI icons,
+7 chart-style icons and 96 specialist drawing icons. Task 09.1 re-inspected
+full light/dark captures and selected desktop/mobile drawing states. The
+gallery screenshots and checksums remain outside the repository; they are
+current-state captures and are not presented as before/after pairs.

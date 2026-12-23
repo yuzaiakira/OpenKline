@@ -118,3 +118,17 @@ The table is generated from registered builtInDrawingTools definitions (99 ident
 - Indicator snapping targets raw visible main-pane series and uses a 12 CSS-pixel tolerance; Studio and Terminal now expose Off, Weak, Strong, Visible OHLC, and Indicator modes. Object-tree rendering is not virtualized, and hit testing still scans ordered candidates after its cached z-order pass.
 
 A registration count is not a feature-completion count. See drawing-engine.md for architecture and scope notes.
+
+## Task 09.1 re-audit
+
+The canonical count remains 96 with 3 compatibility aliases. Task 09.1 added
+no drawing definition or alias. It extended deterministic hit-test evidence to
+worst-case no-hit queries at 100, 1,000 and 5,000 objects and retained exact
+agreement with the prior snapshot reference. It did not add individual
+specialized financial-geometry or complete interaction cases for each
+canonical tool. Rows marked `catalog contract` remain registration/geometry
+availability evidence and must not be read as full per-tool create, preview,
+selection, anchor edit, object move, style, serialize/restore, lock/visibility
+and history coverage. See
+[`10-task-09-1-hardening-closure.md`](openkline-improvement/10-task-09-1-hardening-closure.md)
+for measured hit-test and frame results.

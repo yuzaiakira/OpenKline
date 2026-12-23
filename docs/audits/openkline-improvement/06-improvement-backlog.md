@@ -77,3 +77,45 @@ Task 06 started from `90015a599e15de534c2df6c10695ea53debf53e3` on `staging`. It
 - **OK-018 — PARTIAL.** Current Chromium suites passed 101 core browser cases (4 skips), 85 React cases, and 2 Next production cases. Full Firefox core passed 99 (6 skipped) and React Firefox passed 83. Mobile Chrome had 87 passes, 17 skips, and one local `ERR_NETWORK_CHANGED`; the exact failed Widget test passed alone, and focused drawing/responsive mobile cases passed. WebKit and Mobile Safari could not launch because host `libicu74` and `libflite1` are missing. Automated axe, keyboard/focus, contrast, RTL, and responsive checks ran; no physical-device or screen-reader review was done.
 - **Drawing catalog — 96 canonical definitions, 3 aliases.** Shared menus and the icon gallery derive identity and anchor counts from built-in definitions. Focused geometry references cover representative families; the matrix does not claim specialized interaction coverage for every definition. See `docs/audits/drawing-tool-coverage.md` and `docs/architecture/drawing-engine.md`.
 - **Commercial and release gates — unchanged.** No third-party icon runtime was added. This work does not adopt a root license or clear commercial redistribution; no package was published and no release was created.
+
+## Task 09.1 status update
+
+The detailed before/after matrix, fresh benchmark method, implementation
+boundaries, screenshots and browser blockers are in
+[`10-task-09-1-hardening-closure.md`](10-task-09-1-hardening-closure.md).
+No relevant backlog item is marked resolved by Task 09.1.
+
+- **OK-005 — PARTIAL.** Exact Heikin-Ashi derived cache updates reduced the
+  matched 100k append p50/p95 from 10.7/24.8 ms to 3.4/9.4 ms and latest
+  replacement from 6.4/8.1 ms to 3.0/4.2 ms. The same dense harness still
+  measured fit/navigation at about 33 ms; the one-frame target remains open.
+- **OK-006 — PARTIAL.** A built-in correction checkpoint and suffix replay
+  reduced the 100k five-correction fixture from 2,659.6 ms to 321.0 ms, still
+  above the 250 ms target. The separate single-correction p50 was 62.8 ms in
+  Canvas2D and 40.3 ms in software WebGL2; Canvas2D remains above 50 ms.
+- **OK-022 — PARTIAL.** Monotonic rolling extrema and removal of a redundant
+  built-in output clone reduced all-17-indicator add time from 1,127.0 to
+  750.7 ms in Canvas2D and from 1,592.6 to 1,176.3 ms in software WebGL2. The
+  latter remains above the 1,000 ms target. Public result copies remain
+  defensive and custom calculations retain their copy/reference path.
+- **OK-020 — PARTIAL.** Correction p50/p95 instrumentation and a guaranteed
+  no-hit drawing benchmark were added. Timer boundaries are synchronous or
+  action-to-next-rAF, not completed paint or GPU time. Memory-retainer slopes
+  remain suspicious and unproven; the one-million run shows no material
+  browser heap-proxy change.
+- **OK-015 — PARTIAL.** Reference-equivalent drawing hit tests cover distributed,
+  overlapping and worst-case no-hit queries at 100, 1,000 and 5,000 drawings.
+  The candidate scan is linear and the 1,000-drawing Canvas2D pan p95 remains
+  above 16.7 ms. Per-tool drawing semantic and interaction coverage remains
+  incomplete.
+- **OK-004, OK-007, OK-010, OK-011, and OK-019 — OPEN/PARTIAL.** Existing
+  screenshots and browser tests were re-reviewed, but no broader UI migration
+  or layout redesign was performed. Complete exact-viewport acceptance for
+  Studio and vanilla, all-surface component adoption, physical Widget devices,
+  full overlay-collision states, and Object Tree scaling remain outstanding.
+- **OK-008 and OK-018 — ENVIRONMENT-BLOCKED/PARTIAL.** Two consecutive
+  Firefox/Mobile Chrome core compatibility runs passed with 187 passes and 23
+  expected skips each. WebKit and Mobile Safari could not launch because the
+  host lacks `libicu74` and `libflite1`; no physical-device or screen-reader
+  verification was done. Automated axe/contrast/focus/keyboard checks passed
+  in the available Chromium suites but do not establish WCAG conformance.

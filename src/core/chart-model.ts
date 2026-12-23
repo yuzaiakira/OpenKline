@@ -149,10 +149,10 @@ export class ChartModel {
 
   /** @internal Adopt a newly allocated, validated indicator projection. */
   // @ts-ignore -- module-local adapter accesses this private method by structural cast below.
-  private setOwnedSeriesData(id: string, data: SeriesPoint[]): void {
+  private setOwnedSeriesData(id: string, data: SeriesPoint[], axisIsCoveredByPrimary = false): void {
     const hadTimePoints = this.collection.getTimePointCount(this.replayCutoffTime) > 0;
     const wasAtLatest = this.followLatest && this.isAtLatest();
-    const timeAxisChanged = adoptSeriesCollectionData(this.collection, id, data as SeriesData);
+    const timeAxisChanged = adoptSeriesCollectionData(this.collection, id, data as SeriesData, axisIsCoveredByPrimary);
     if (!hadTimePoints) this.resetToLatest();
     else this.preserveViewportAfterDataChange(wasAtLatest);
     if (timeAxisChanged) this.invalidateTimeAxis();
@@ -493,7 +493,7 @@ export class ChartModel {
 
 interface ChartModelInternal {
   get allCandlesView(): readonly Candle[];
-  setOwnedSeriesData(id: string, data: SeriesPoint[]): void;
+  setOwnedSeriesData(id: string, data: SeriesPoint[], axisIsCoveredByPrimary?: boolean): void;
 }
 
 function chartModelInternal(model: ChartModel): ChartModelInternal {
@@ -503,8 +503,8 @@ function chartModelInternal(model: ChartModel): ChartModelInternal {
 /** @internal Read model-owned candle storage without the public defensive clone. */
 export function getChartModelCandleView(model: ChartModel): readonly Candle[] { return chartModelInternal(model).allCandlesView; }
 /** @internal Adopt a built-in indicator's newly allocated point output. */
-export function setChartModelOwnedSeriesData(model: ChartModel, id: string, data: SeriesPoint[]): void {
-  chartModelInternal(model).setOwnedSeriesData(id, data);
+export function setChartModelOwnedSeriesData(model: ChartModel, id: string, data: SeriesPoint[], axisIsCoveredByPrimary = false): void {
+  chartModelInternal(model).setOwnedSeriesData(id, data, axisIsCoveredByPrimary);
 }
 
 const MAX_VISIBLE_COUNT = 1_000_000;

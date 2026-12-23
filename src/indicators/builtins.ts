@@ -8,12 +8,14 @@ import {
   output,
   parameterRecord,
   point,
+  rollingCandleExtrema,
   smaValues,
   trueRangeValues,
   wilderValues,
   withTimes,
 } from "./math.js";
 import { IndicatorValidationError, type IndicatorDefinition, type IndicatorIncrementalContext, type IndicatorResult, type IndicatorIncrementalUpdate, type IndicatorPoint } from "./types.js";
+import { registerTrustedBuiltInCalculator } from "./ownership.js";
 
 export interface PeriodParameters extends Record<string, unknown> {
   period: number;
@@ -212,6 +214,8 @@ export const builtInIndicatorDefinitions: readonly IndicatorDefinition[] = [
   anchoredVwapDefinition,
   ...advancedIndicatorDefinitions,
 ];
+
+for (const definition of builtInIndicatorDefinitions) registerTrustedBuiltInCalculator(definition);
 
 function appendSma(context: IndicatorIncrementalContext<PeriodParameters>): IndicatorResult | undefined {
   const period = context.parameters.period;
@@ -609,13 +613,13 @@ function calculateBollinger(input: readonly Candle[], parameters: BollingerParam
 }
 
 function calculateStochastic(input: readonly Candle[], parameters: StochasticParameters): IndicatorResult {
-  const kValues: (number | null)[] = input.map((_, index) => {
-    if (index < parameters.kPeriod - 1) return null;
-    const window = input.slice(index - parameters.kPeriod + 1, index + 1);
-    const high = Math.max(...window.map((candle) => candle.high));
-    const low = Math.min(...window.map((candle) => candle.low));
+  const { highs, lows } = rollingCandleExtrema(input, parameters.kPeriod);
+  const kValues: (number | null)[] = input.map((candle, index) => {
+    const high = highs[index];
+    const low = lows[index];
+    if (high == null || low == null) return null;
     const range = high - low;
-    return range === 0 ? 50 : ((input[index]?.close ?? low) - low) / range * 100;
+    return range === 0 ? 50 : (candle.close - low) / range * 100;
   });
   const dValues: (number | null)[] = input.map((_, index) => {
     const start = index - parameters.dPeriod + 1;

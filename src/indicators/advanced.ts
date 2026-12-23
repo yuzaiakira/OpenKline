@@ -5,6 +5,7 @@ import {
   output,
   parameterRecord,
   point,
+  rollingCandleExtrema,
   trueRangeValues,
   wilderValues,
   withTimes,
@@ -41,13 +42,16 @@ export const cciDefinition: IndicatorDefinition<CciParameters> = {
 export const williamsRDefinition: IndicatorDefinition<RateOfChangeParameters> = {
   metadata: { id: "WILLIAMS_R", name: "Williams %R", version: 1, category: "oscillator", description: "Momentum oscillator measuring the close within the rolling high-low range.", parameters: [periodParameter()], outputs: [{ id: "value", title: "Williams %R", kind: "line" }] },
   validateParameters: (parameters) => ({ period: readInteger(parameters, "period") }),
-  calculate: (input, parameters) => output("WILLIAMS_R", parameterRecord(parameters), "value", "Williams %R", "line", withTimes(input, input.map((candle, index) => {
-    if (index < parameters.period - 1) return null;
-    const window = input.slice(index - parameters.period + 1, index + 1);
-    const high = Math.max(...window.map((item) => item.high));
-    const low = Math.min(...window.map((item) => item.low));
-    return high === low ? 0 : (high - candle.close) / (high - low) * -100;
-  }))),
+  calculate: (input, parameters) => {
+    const { highs, lows } = rollingCandleExtrema(input, parameters.period);
+    const values = input.map((candle, index) => {
+      const high = highs[index];
+      const low = lows[index];
+      if (high == null || low == null) return null;
+      return high === low ? 0 : (high - candle.close) / (high - low) * -100;
+    });
+    return output("WILLIAMS_R", parameterRecord(parameters), "value", "Williams %R", "line", withTimes(input, values));
+  },
   calculateIncremental: appendWilliamsR,
   incrementalInputLength: (parameters) => Math.max(0, parameters.period - 1),
 };
@@ -419,12 +423,8 @@ function calculateAdx(input: readonly Candle[], parameters: AdxParameters): Indi
 }
 
 function calculateDonchian(input: readonly Candle[], parameters: RateOfChangeParameters): IndicatorResult {
-  const upper: (number | null)[] = []; const middle: (number | null)[] = []; const lower: (number | null)[] = [];
-  input.forEach((_candle, index) => {
-    if (index < parameters.period - 1) { upper.push(null); middle.push(null); lower.push(null); return; }
-    const window = input.slice(index - parameters.period + 1, index + 1); const high = Math.max(...window.map((item) => item.high)); const low = Math.min(...window.map((item) => item.low));
-    upper.push(high); lower.push(low); middle.push((high + low) / 2);
-  });
+  const { highs: upper, lows: lower } = rollingCandleExtrema(input, parameters.period);
+  const middle = upper.map((high, index) => high == null || lower[index] == null ? null : (high + lower[index]!) / 2);
   return multiOutput("DONCHIAN_CHANNELS", parameterRecord(parameters), [
     { id: "upper", title: "Upper", kind: "band", bandRole: "upper", points: withTimes(input, upper) },
     { id: "middle", title: "Middle", kind: "line", points: withTimes(input, middle) },

@@ -63,6 +63,39 @@ export function closeValues(input: readonly Candle[]): number[] {
   return input.map((candle) => candle.close);
 }
 
+/** @internal Exact rolling high/low values in linear time with monotonic index queues. */
+export function rollingCandleExtrema(input: readonly Candle[], period: number): {
+  highs: (number | null)[];
+  lows: (number | null)[];
+} {
+  const highs: (number | null)[] = new Array(input.length).fill(null);
+  const lows: (number | null)[] = new Array(input.length).fill(null);
+  const highQueue = new Uint32Array(input.length);
+  const lowQueue = new Uint32Array(input.length);
+  let highHead = 0;
+  let highTail = 0;
+  let lowHead = 0;
+  let lowTail = 0;
+
+  for (let index = 0; index < input.length; index += 1) {
+    const firstInWindow = index - period + 1;
+    while (highHead < highTail && highQueue[highHead]! < firstInWindow) highHead += 1;
+    while (lowHead < lowTail && lowQueue[lowHead]! < firstInWindow) lowHead += 1;
+
+    const candle = input[index]!;
+    while (highHead < highTail && input[highQueue[highTail - 1]!]!.high <= candle.high) highTail -= 1;
+    while (lowHead < lowTail && input[lowQueue[lowTail - 1]!]!.low >= candle.low) lowTail -= 1;
+    highQueue[highTail++] = index;
+    lowQueue[lowTail++] = index;
+
+    if (firstInWindow >= 0) {
+      highs[index] = input[highQueue[highHead]!]!.high;
+      lows[index] = input[lowQueue[lowHead]!]!.low;
+    }
+  }
+  return { highs, lows };
+}
+
 export function withTimes(input: readonly Candle[], values: readonly IndicatorValue[]): IndicatorPoint[] {
   return input.map((candle, index) => point(candle.time, values[index] ?? null));
 }

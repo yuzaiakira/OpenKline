@@ -183,6 +183,78 @@ test("advanced primary indicators expose metadata, warm-up, and reference values
   assert.ok(upper >= middle && middle >= lower);
 });
 
+test("rolling extrema indicators match the exact window reference across boundaries and oversized periods", () => {
+  let state = 0x51f15e;
+  const input = Array.from({ length: 311 }, (_, index): Candle => {
+    state = (state * 1_664_525 + 1_013_904_223) >>> 0;
+    const center = 75 + (state % 20_000) / 100;
+    state = (state * 1_664_525 + 1_013_904_223) >>> 0;
+    const spread = (state % 300) / 100;
+    return {
+      time: Date.UTC(2026, 0, 1) + index * 60_000,
+      open: center - spread / 3,
+      high: center + spread,
+      low: center - spread,
+      close: center + spread / 4,
+      volume: index,
+    };
+  });
+
+  for (const period of [1, 2, 7, 17, 257, 400]) {
+    const rolling = registry.create("WILLIAMS_R", { period });
+    rolling.setInput(input);
+    const williams = rolling.getResult().outputs[0]?.points.map((point) => point.value) ?? [];
+    const reference = input.map((candle, index) => {
+      if (index < period - 1) return null;
+      const window = input.slice(index - period + 1, index + 1);
+      const high = Math.max(...window.map((item) => item.high));
+      const low = Math.min(...window.map((item) => item.low));
+      return high === low ? 0 : (high - candle.close) / (high - low) * -100;
+    });
+    assert.deepEqual(williams, reference, `Williams %R period ${period}`);
+
+    const channels = registry.create("DONCHIAN_CHANNELS", { period });
+    channels.setInput(input);
+    const outputs = channels.getResult().outputs;
+    const upper = outputs[0]?.points.map((point) => point.value) ?? [];
+    const middle = outputs[1]?.points.map((point) => point.value) ?? [];
+    const lower = outputs[2]?.points.map((point) => point.value) ?? [];
+    const expectedHigh: (number | null)[] = [];
+    const expectedMiddle: (number | null)[] = [];
+    const expectedLow: (number | null)[] = [];
+    for (let index = 0; index < input.length; index += 1) {
+      if (index < period - 1) {
+        expectedHigh.push(null);
+        expectedMiddle.push(null);
+        expectedLow.push(null);
+        continue;
+      }
+      const window = input.slice(index - period + 1, index + 1);
+      const high = Math.max(...window.map((item) => item.high));
+      const low = Math.min(...window.map((item) => item.low));
+      expectedHigh.push(high);
+      expectedMiddle.push((high + low) / 2);
+      expectedLow.push(low);
+    }
+    assert.deepEqual(upper, expectedHigh, `Donchian upper period ${period}`);
+    assert.deepEqual(middle, expectedMiddle, `Donchian middle period ${period}`);
+    assert.deepEqual(lower, expectedLow, `Donchian lower period ${period}`);
+
+    const stochastic = registry.create("STOCHASTIC", { kPeriod: period, dPeriod: 3 });
+    stochastic.setInput(input);
+    const kValues = stochastic.getResult().outputs[0]?.points.map((point) => point.value) ?? [];
+    const expectedK = input.map((candle, index) => {
+      if (index < period - 1) return null;
+      const window = input.slice(index - period + 1, index + 1);
+      const high = Math.max(...window.map((item) => item.high));
+      const low = Math.min(...window.map((item) => item.low));
+      const range = high - low;
+      return range === 0 ? 50 : (candle.close - low) / range * 100;
+    });
+    assert.deepEqual(kValues, expectedK, `Stochastic %K period ${period}`);
+  }
+});
+
 test("advanced indicators handle append and correction paths like a fresh calculation", () => {
   const input = candles([100, 101, 99, 102, 103, 101, 104, 105]);
   const next = { ...candles([106])[0]!, time: input[input.length - 1]!.time + 60_000 };
@@ -310,6 +382,46 @@ test("shared chart input snapshots keep all built-in append, replacement, and hi
   }
 });
 
+test("built-in historical correction suffix caches survive repeated corrections and later appends", () => {
+  const original = candles(Array.from({ length: 64 }, (_, index) => 83 + Math.sin(index / 3.1) * 4 + index / 5));
+  const definitions: Array<[string, Record<string, unknown>]> = [
+    ["SMA", { period: 7 }], ["EMA", { period: 7 }], ["RSI", { period: 7 }],
+    ["MACD", { fastPeriod: 3, slowPeriod: 9, signalPeriod: 4 }],
+    ["BOLLINGER_BANDS", { period: 7, standardDeviations: 2 }], ["ATR", { period: 7 }],
+    ["STOCHASTIC", { kPeriod: 7, dPeriod: 3 }], ["VWAP", { session: "none" }],
+    ["ANCHORED_VWAP", { anchorTime: original[0]!.time, priceSource: "close" }],
+    ["ROC", { period: 7 }], ["CCI", { period: 7, constant: 0.015 }],
+    ["WILLIAMS_R", { period: 7 }], ["OBV", {}], ["MFI", { period: 7 }],
+    ["ADX", { period: 7 }], ["DONCHIAN_CHANNELS", { period: 7 }], ["KELTNER_CHANNELS", { period: 7, multiplier: 2 }],
+  ];
+  const correctedIndex = original.length - 4;
+
+  for (const [id, parameters] of definitions) {
+    const shared = [...original];
+    const updated = registry.create(id, parameters);
+    updated.setInput(shareIndicatorInputView(shared));
+    for (const delta of [0.35, -0.2]) {
+      const current = shared[correctedIndex]!;
+      const correction = { ...current, close: current.close + delta, high: Math.max(current.high, current.close + delta), low: Math.min(current.low, current.close + delta) };
+      shared[correctedIndex] = correction;
+      updated.update(correction);
+      const reference = registry.create(id, parameters);
+      reference.setInput(shared);
+      assertIndicatorResultsClose(updated.getResult(), reference.getResult(), `${id} correction checkpoint at delta ${delta}`);
+      reference.dispose();
+    }
+
+    const appended = { ...candles([91])[0]!, time: shared.at(-1)!.time + 60_000 };
+    shared.push(appended);
+    updated.update(appended);
+    const reference = registry.create(id, parameters);
+    reference.setInput(shared);
+    assertIndicatorResultsClose(updated.getResult(), reference.getResult(), `${id} append after repeated correction`);
+    updated.dispose();
+    reference.dispose();
+  }
+});
+
 test("anchored VWAP append keeps its sparse pre-anchor output and starts at the inclusive anchor", () => {
   const input = candles([10, 11, 12]);
   const anchor = input.at(-1)!.time + 120_000;
@@ -363,4 +475,14 @@ test("registry supports independent custom indicators and disposal", () => {
   first.dispose();
   assert.throws(() => first.getResult(), IndicatorLifecycleError);
   assert.equal(customRegistry.unregister("DOUBLE_CLOSE"), true);
+});
+
+test("built-in indicator output remains privately owned while public results are defensive copies", () => {
+  const instance = registry.create("SMA", { period: 2 });
+  instance.setInput(candles([10, 12, 14]));
+  const exposed = instance.getResult();
+  const exposedPoints = exposed.outputs[0]?.points as Array<{ time: number; value: number | null }> | undefined;
+  assert.ok(exposedPoints);
+  exposedPoints[2] = { time: exposedPoints[2]!.time, value: -999 };
+  assert.equal(instance.getResult().outputs[0]?.points[2]?.value, 13);
 });

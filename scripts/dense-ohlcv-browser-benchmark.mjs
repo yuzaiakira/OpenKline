@@ -51,6 +51,10 @@ try {
       return originalStroke.apply(this, args);
     };
     const results = [];
+    const percentile = (values, ratio) => {
+      const sorted = [...values].sort((left, right) => left - right);
+      return Number((sorted[Math.min(sorted.length - 1, Math.max(0, Math.ceil(sorted.length * ratio) - 1))] ?? 0).toFixed(3));
+    };
     for (const size of sizes) {
       const candles = createCandles(size);
       for (const benchmarkCase of cases) {
@@ -80,11 +84,54 @@ try {
         const sourceLength = benchmarkCase.id === "volume" || benchmarkCase.id === "histogram"
           ? chart.getSeriesInfo().find((item) => item.id === `bench-${benchmarkCase.id}`)?.dataLength ?? size
           : chart.getData().length;
+        let heikinAshiMutations;
+        if (benchmarkCase.id === "heikin-ashi") {
+          const appendSamples = [];
+          const latestReplacementSamples = [];
+          const historicalCorrectionSamples = [];
+          let latest = candles.at(-1);
+          if (latest !== undefined) {
+            for (let index = 0; index < 5; index += 1) {
+              const next = { ...latest, time: latest.time + intervalMs, close: latest.close + 0.02 };
+              const started = performance.now();
+              series.update(next);
+              appendSamples.push(performance.now() - started);
+              latest = next;
+            }
+            for (let index = 0; index < 5; index += 1) {
+              const replacement = { ...latest, close: latest.close + (index + 1) / 100 };
+              const started = performance.now();
+              series.update(replacement);
+              latestReplacementSamples.push(performance.now() - started);
+              latest = replacement;
+            }
+            for (const correctionIndex of [...new Set([0, Math.floor(size / 2), size - 1])]) {
+              const original = candles[correctionIndex];
+              if (original === undefined) continue;
+              const correction = { ...original, close: original.close + 0.03 };
+              const started = performance.now();
+              series.update(correction);
+              historicalCorrectionSamples.push(performance.now() - started);
+            }
+          }
+          const stats = (samples) => ({
+            samples: samples.length,
+            p50Ms: percentile(samples, 0.5),
+            p95Ms: percentile(samples, 0.95),
+            maxMs: Number(Math.max(...samples, 0).toFixed(3)),
+          });
+          heikinAshiMutations = {
+            method: "synchronous primary-series update call, including exact chart model update and synchronous scene flush; no next-rAF or GPU completion claim",
+            append: stats(appendSamples),
+            latestReplacement: stats(latestReplacementSamples),
+            historicalCorrection: stats(historicalCorrectionSamples),
+          };
+        }
         const canvasBeforeDestroy = root.querySelectorAll("canvas").length;
         chart.destroy();
         const canvasAfterDestroy = root.querySelectorAll("canvas").length;
         root.remove();
-        results.push({ size, series: benchmarkCase.id, sourceLength, fitFrameMs: Number(fitFrameMs.toFixed(3)), navigationMs: Number(navigationMs.toFixed(3)), fitCounts, navigationCounts, canvasBeforeDestroy, canvasAfterDestroy });
+        results.push({ size, series: benchmarkCase.id, sourceLength, fitFrameMs: Number(fitFrameMs.toFixed(3)), navigationMs: Number(navigationMs.toFixed(3)), fitCounts, navigationCounts, ...(heikinAshiMutations === undefined ? {} : { heikinAshiMutations }), canvasBeforeDestroy, canvasAfterDestroy });
       }
     }
     contextPrototype.fillRect = originalFillRect;

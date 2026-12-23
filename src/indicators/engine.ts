@@ -1,11 +1,13 @@
-import { CandleStore, getCandleStoreView } from "../core/candle-store.js";
+import { CandleStore, getCandleStoreMutation, getCandleStoreView } from "../core/candle-store.js";
 import type { Candle } from "../types.js";
+import { setTrustedBuiltInInstance, usesTrustedBuiltInCalculator } from "./ownership.js";
 import {
   IndicatorLifecycleError,
   type IndicatorDefinition,
   type IndicatorInstance,
   type IndicatorIncrementalUpdate,
   type IndicatorMetadata,
+  type IndicatorPoint,
   type IndicatorResult,
 } from "./types.js";
 
@@ -66,6 +68,7 @@ class ManagedIndicator implements IndicatorInstance {
   private result: IndicatorResult;
   private incrementalState: unknown;
   private incrementalStateBeforeLatest: unknown;
+  private correctionCheckpoint: { index: number; state: unknown; prefix: IndicatorResult } | undefined;
   private usesSharedInput = false;
   private processedInputLength = 0;
   private processedLatestTime: number | undefined;
@@ -77,6 +80,8 @@ class ManagedIndicator implements IndicatorInstance {
     validateResult(this.result, definition.metadata);
     this.incrementalState = definition.initializeIncrementalState?.([], this.parameters);
     this.incrementalStateBeforeLatest = undefined;
+    this.correctionCheckpoint = undefined;
+    setTrustedBuiltInInstance(this, usesTrustedBuiltInCalculator(definition));
   }
 
   public get id(): string {
@@ -145,10 +150,27 @@ class ManagedIndicator implements IndicatorInstance {
       }
     }
     const nextInput = getCandleStoreView(this.store);
-    this.result = cloneResult(this.definition.calculate(nextInput, this.parameters));
+    const mutation = getCandleStoreMutation(this.store);
+    const mutationIndex = this.usesSharedInput
+      ? findCandleIndex(nextInput, candle.time)
+      : mutation.index;
+    if (
+      !isAppend
+      && !isLatestReplacement
+      && (mutation.kind === "replace" || mutation.kind === "insert" || this.usesSharedInput)
+      && this.recalculateHistoricalMutation(nextInput, mutationIndex)
+    ) {
+      this.recordProcessedInput();
+      return;
+    }
+    const calculated = this.definition.calculate(nextInput, this.parameters);
+    const trusted = usesTrustedBuiltInCalculator(this.definition);
+    this.result = trusted ? calculated : cloneResult(calculated);
+    setTrustedBuiltInInstance(this, trusted);
     validateResult(this.result, this.definition.metadata);
     this.incrementalState = this.definition.initializeIncrementalState?.(nextInput, this.parameters);
     this.incrementalStateBeforeLatest = undefined;
+    this.correctionCheckpoint = undefined;
     this.recordProcessedInput();
   }
 
@@ -180,6 +202,7 @@ class ManagedIndicator implements IndicatorInstance {
     this.result = emptyResult(this.definition.metadata.id, this.parameters);
     this.incrementalState = undefined;
     this.incrementalStateBeforeLatest = undefined;
+    this.correctionCheckpoint = undefined;
     this.usesSharedInput = false;
     this.processedInputLength = 0;
     this.processedLatestTime = undefined;
@@ -188,10 +211,80 @@ class ManagedIndicator implements IndicatorInstance {
   private recalculate(): void {
     const input = getCandleStoreView(this.store);
     const calculated = this.definition.calculate(input, this.parameters);
-    this.result = cloneResult(calculated);
+    const trusted = usesTrustedBuiltInCalculator(this.definition);
+    this.result = trusted ? calculated : cloneResult(calculated);
+    setTrustedBuiltInInstance(this, trusted);
     validateResult(this.result, this.definition.metadata);
     this.incrementalState = this.definition.initializeIncrementalState?.(input, this.parameters);
     this.incrementalStateBeforeLatest = undefined;
+    this.correctionCheckpoint = undefined;
+  }
+
+  private recalculateHistoricalMutation(input: readonly Candle[], changedIndex: number): boolean {
+    const calculateIncremental = this.definition.calculateIncremental;
+    if (
+      !usesTrustedBuiltInCalculator(this.definition)
+      || calculateIncremental === undefined
+      || changedIndex < 0
+      || changedIndex >= input.length
+    ) return false;
+
+    const candidateCheckpoint = this.correctionCheckpoint;
+    const checkpoint = candidateCheckpoint !== undefined && candidateCheckpoint.index <= changedIndex
+      ? candidateCheckpoint
+      : undefined;
+    const changedTime = input[changedIndex]!.time;
+    let result = checkpoint === undefined
+      ? createResultPrefix(this.result, changedTime)
+      : cloneResultPrefix(checkpoint.prefix);
+    let state = checkpoint === undefined
+      ? this.definition.initializeIncrementalState?.(input.slice(0, changedIndex), this.parameters)
+      : checkpoint.state;
+    const replayStart = checkpoint?.index ?? changedIndex;
+    let stateBeforeLatest: unknown;
+    const advance = (index: number): boolean => {
+      const requestedLength = this.definition.incrementalInputLength?.(this.parameters);
+      const previousInputStart = requestedLength === undefined
+        ? 0
+        : Math.max(0, index - Math.max(0, Math.floor(requestedLength)));
+      const previousInput = input.slice(previousInputStart, index);
+      const previousOutputLengths = result.outputs.map((output) => output.points.length);
+      if (index === input.length - 1) stateBeforeLatest = state;
+      const incremental = calculateIncremental({
+        previousInput,
+        previousInputLength: index,
+        previousResult: result,
+        ...(state === undefined ? {} : { previousState: state }),
+        candle: input[index]!,
+        parameters: this.parameters,
+      });
+      if (incremental === undefined) return false;
+      const update = isIncrementalUpdate(incremental) ? incremental : { result: incremental };
+      validateIncrementalResult(update.result, this.definition.metadata, previousOutputLengths, "state" in update);
+      result = update.result;
+      if ("state" in update) state = update.state;
+      return true;
+    };
+
+    for (let index = replayStart; index < changedIndex; index += 1) {
+      if (!advance(index)) return false;
+    }
+    const stateBeforeChanged = state;
+    const prefixBeforeChanged = createResultPrefix(result, changedTime);
+    for (let index = changedIndex; index < input.length; index += 1) {
+      if (index === input.length - 1) stateBeforeLatest = state;
+      if (!advance(index)) return false;
+    }
+
+    this.result = result;
+    this.incrementalState = state;
+    this.incrementalStateBeforeLatest = stateBeforeLatest;
+    this.correctionCheckpoint = {
+      index: changedIndex,
+      state: stateBeforeChanged,
+      prefix: prefixBeforeChanged,
+    };
+    return true;
   }
 
   private recordProcessedInput(): void {
@@ -212,6 +305,47 @@ function isIncrementalUpdate(value: IndicatorResult | IndicatorIncrementalUpdate
 
 function normalizeId(id: string): string {
   return id.trim().toUpperCase();
+}
+
+function findCandleIndex(input: readonly Candle[], time: number): number {
+  let low = 0;
+  let high = input.length;
+  while (low < high) {
+    const middle = Math.floor((low + high) / 2);
+    if ((input[middle]?.time ?? Number.POSITIVE_INFINITY) < time) low = middle + 1;
+    else high = middle;
+  }
+  return low < input.length && input[low]?.time === time ? low : -1;
+}
+
+function createResultPrefix(result: IndicatorResult, changedTime: number): IndicatorResult {
+  return {
+    indicatorId: result.indicatorId,
+    parameters: { ...result.parameters },
+    outputs: result.outputs.map((output) => ({
+      ...output,
+      points: output.points.slice(0, lowerBoundPointTime(output.points, changedTime)),
+    })),
+  };
+}
+
+function cloneResultPrefix(result: IndicatorResult): IndicatorResult {
+  return {
+    indicatorId: result.indicatorId,
+    parameters: { ...result.parameters },
+    outputs: result.outputs.map((output) => ({ ...output, points: [...output.points] })),
+  };
+}
+
+function lowerBoundPointTime(points: readonly IndicatorPoint[], time: number): number {
+  let low = 0;
+  let high = points.length;
+  while (low < high) {
+    const middle = Math.floor((low + high) / 2);
+    if ((points[middle]?.time ?? Number.POSITIVE_INFINITY) < time) low = middle + 1;
+    else high = middle;
+  }
+  return low;
 }
 
 function cloneParameters(parameters: Record<string, unknown>): Record<string, unknown> {

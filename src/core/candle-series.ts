@@ -10,23 +10,26 @@ export function isCandleSeriesType(type: SeriesType): type is CandleSeriesType {
  * financial anchors; this function never mutates either input or output state.
  */
 export function toHeikinAshi(candles: readonly Candle[]): Candle[] {
-  let previousOpen: number | undefined;
-  let previousClose: number | undefined;
+  let previous: Candle | undefined;
   return candles.map((candle) => {
-    const close = (candle.open + candle.high + candle.low + candle.close) / 4;
-    const open = previousOpen === undefined || previousClose === undefined
-      ? (candle.open + candle.close) / 2
-      : (previousOpen + previousClose) / 2;
-    const result: Candle = {
-      time: candle.time,
-      open,
-      high: Math.max(candle.high, open, close),
-      low: Math.min(candle.low, open, close),
-      close,
-      ...(candle.volume === undefined ? {} : { volume: candle.volume }),
-    };
-    previousOpen = open;
-    previousClose = close;
+    const result = createHeikinAshiCandle(candle, previous);
+    previous = result;
     return result;
   });
+}
+
+/** @internal Derive one candle using its already-derived predecessor. */
+export function createHeikinAshiCandle(candle: Candle, previous?: Candle): Candle {
+  const close = (candle.open + candle.high + candle.low + candle.close) / 4;
+  const open = previous === undefined
+    ? (candle.open + candle.close) / 2
+    : (previous.open + previous.close) / 2;
+  return {
+    time: candle.time,
+    open,
+    high: Math.max(candle.high, open, close),
+    low: Math.min(candle.low, open, close),
+    close,
+    ...(candle.volume === undefined ? {} : { volume: candle.volume }),
+  };
 }

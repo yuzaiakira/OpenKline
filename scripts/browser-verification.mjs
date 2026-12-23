@@ -1,10 +1,11 @@
-import { execFileSync, spawnSync } from "node:child_process";
+import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { release } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { chromium, devices, firefox, webkit } from "playwright";
+import { spawnSyncToFiles } from "./spawn-to-files.mjs";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const projectNames = new Set(["chromium", "firefox", "webkit", "mobile-chrome", "mobile-safari"]);
@@ -134,11 +135,10 @@ function artifactHashes(directory) {
   return hashes;
 }
 
-function classify(result, browsers) {
-  if (result.status === 0 && browsers.every((browser) => browser.status === "available")) return "verified";
-  const combined = `${result.stdout ?? ""}\n${result.stderr ?? ""}`;
+function classify(result, browsers, output, reportParsed) {
+  if (result.status === 0 && reportParsed && browsers.every((browser) => browser.status === "available")) return "verified";
   return browsers.some((browser) => browser.status === "blocked-missing-managed-executable")
-    || /Executable doesn't exist|Please run the following command to download new browsers/.test(combined)
+    || /Executable doesn't exist|Please run the following command to download new browsers/.test(output)
     ? "blocked-missing-official-browser"
     : "failed";
 }
@@ -171,19 +171,24 @@ const metadata = {
 };
 writeFileSync(join(options.output, "environment.json"), `${JSON.stringify(metadata, null, 2)}\n`);
 
-const result = spawnSync(playwright, command, {
+const resultsPath = join(options.output, "playwright-results.json");
+const stderrPath = join(options.output, "playwright-stderr.log");
+const result = spawnSyncToFiles(playwright, command, {
   cwd: root,
   env: { ...process.env },
-  encoding: "utf8",
+  stdoutPath: resultsPath,
+  stderrPath,
 });
-if (result.error) throw result.error;
-writeFileSync(join(options.output, "playwright-results.json"), result.stdout ?? "");
-writeFileSync(join(options.output, "playwright-stderr.log"), result.stderr ?? "");
+const stdout = readFileSync(resultsPath, "utf8");
+const stderr = readFileSync(stderrPath, "utf8");
+const testResult = testResultSummary(stdout);
 const summary = {
   ...metadata,
-  status: classify(result, browsers),
+  status: classify(result, browsers, `${stdout}\n${stderr}`, testResult.parsed),
   exitCode: result.status,
-  testResult: testResultSummary(result.stdout ?? ""),
+  signal: result.signal,
+  spawnError: result.error ? { code: result.error.code ?? null, message: result.error.message } : null,
+  testResult,
   artifacts: {
     environment: "environment.json",
     playwrightResults: "playwright-results.json",
@@ -193,5 +198,18 @@ const summary = {
   artifactHashes: artifactHashes(options.output),
 };
 writeFileSync(join(options.output, "summary.json"), `${JSON.stringify(summary, null, 2)}\n`);
-console.log(JSON.stringify(summary, null, 2));
-if (result.status !== 0) process.exitCode = result.status ?? 1;
+console.log(JSON.stringify({
+  status: summary.status,
+  exitCode: summary.exitCode,
+  signal: summary.signal,
+  spawnError: summary.spawnError,
+  browsers: summary.browsers,
+  testResult: summary.testResult,
+  artifactHashes: {
+    count: Object.keys(summary.artifactHashes).length,
+    totalBytes: Object.values(summary.artifactHashes).reduce((total, artifact) => total + artifact.bytes, 0),
+  },
+}, null, 2));
+if (result.error || result.status !== 0 || !summary.testResult.parsed) {
+  process.exitCode = result.status && result.status !== 0 ? result.status : 1;
+}

@@ -78,3 +78,17 @@ The full compatibility command produced 172 passes, 19 skips and 209 failures: 2
 | `git diff --check` | PASS at final documentation/code diff review |
 
 Core remains framework-independent; no dependencies or public renderer API were added. Canvas2D remains the default, and the protected API snapshot is unchanged. Current package and test checks are run independently of the unresolved Mobile Chrome shell failures. See the architecture document for module boundaries and the updated backlog for completion status.
+
+## Task 09.1 matched follow-up
+
+Task 09.1 retained the starting-`staging` baseline separately at
+`079da9a210db4728715840fd0c8abef82b908a7b`; these readings do not replace the
+historical Task 06 numbers above. Under the new same-host dense fixture, exact
+100k Heikin-Ashi append p50/p95 changed from 10.7/24.8 ms to 3.4/9.4 ms, and
+latest replacement from 6.4/8.1 ms to 3.0/4.2 ms. Fit/navigation remained
+about 33 ms. The matched 17 built-in/100k/four-pane run changed from
+1,127.0/1,592.6 ms to 750.7/1,176.3 ms (Canvas2D/software-WebGL2). The
+five-correction browser-update fixture changed from 2,659.6 ms to 321.0 ms.
+Full conditions, correction benchmark boundaries, 10k/100k/1m results,
+memory limits and raw evidence file names are in
+[`10-task-09-1-hardening-closure.md`](10-task-09-1-hardening-closure.md).

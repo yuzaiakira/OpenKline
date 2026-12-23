@@ -5,6 +5,7 @@
  * workspace serialize/restore timing, sync fan-out cost, and dispose cycles.
  */
 import { spawn } from "node:child_process";
+import { createServer } from "node:net";
 import { cpus, freemem, totalmem } from "node:os";
 import { chromium } from "@playwright/test";
 import { chromiumLaunchOptions } from "./playwright-browser-selection.mjs";
@@ -14,12 +15,18 @@ const drawingCount = Number(process.env.OPENKLINE_MULTI_CHART_DRAWINGS ?? 8);
 const iterations = Number(process.env.OPENKLINE_MULTI_CHART_ITERS ?? 40);
 const disposeCycles = Number(process.env.OPENKLINE_MULTI_CHART_DISPOSE_CYCLES ?? 10);
 const panelCounts = [1, 2, 4];
+const port = Number(process.env.OPENKLINE_BENCH_PORT ?? await findAvailablePort());
+const baseUrl = `http://127.0.0.1:${port}`;
 
-const server = spawn(process.execPath, ["scripts/serve-example.mjs"], { stdio: "ignore" });
+const server = spawn(process.execPath, ["scripts/serve-example.mjs"], {
+  stdio: "ignore",
+  env: { ...process.env, OPENKLINE_TEST_PORT: String(port) },
+});
 let browser;
 
 try {
-  await waitForServer("http://127.0.0.1:4173/examples/vanilla/index.html");
+  await waitForServer(`${baseUrl}/examples/vanilla/index.html`, server);
+  await waitForServer(`${baseUrl}/dist/src/index.js`, server);
   const chromiumOptions = chromiumLaunchOptions({ managedPath: chromium.executablePath() });
   const executablePath = chromiumOptions.executablePath ?? undefined;
   browser = await chromium.launch({
@@ -28,7 +35,7 @@ try {
     args: ["--no-sandbox", "--disable-dev-shm-usage", "--disable-gpu", "--js-flags=--expose-gc"],
   });
   const page = await browser.newPage({ viewport: { width: 1_440, height: 900 } });
-  await page.goto("http://127.0.0.1:4173/examples/vanilla/index.html");
+  await page.goto(`${baseUrl}/examples/vanilla/index.html`);
 
   const reports = [];
   for (const panelCount of panelCounts) {
@@ -195,9 +202,26 @@ try {
   server.kill("SIGTERM");
 }
 
-async function waitForServer(url) {
+async function findAvailablePort() {
+  const probe = createServer();
+  await new Promise((resolve, reject) => {
+    probe.once("error", reject);
+    probe.listen(0, "127.0.0.1", resolve);
+  });
+  const address = probe.address();
+  if (address === null || typeof address === "string") {
+    await new Promise((resolve) => probe.close(resolve));
+    throw new Error("Unable to allocate a local benchmark port");
+  }
+  const port = address.port;
+  await new Promise((resolve, reject) => probe.close((error) => error === undefined ? resolve() : reject(error)));
+  return port;
+}
+
+async function waitForServer(url, server) {
   const deadline = Date.now() + 10_000;
   while (Date.now() < deadline) {
+    if (server.exitCode !== null) throw new Error(`Benchmark server exited with status ${server.exitCode} before serving ${url}`);
     try {
       const response = await fetch(url);
       if (response.ok) return;

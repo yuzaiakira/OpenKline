@@ -23,11 +23,15 @@ No calculation state is shared between instances.
 `setInput()` validates and replaces the full ordered candle input.
 `update(candle)` replaces or inserts a timestamp. Append-only updates use a
 definition's optional incremental path, including opaque state and a bounded
-trailing input window where appropriate; historical corrections and definitions
-without that path use deterministic full recalculation. Incremental results are
-validated at the appended point and full results are validated on replacement.
-`dispose()` clears the input/result and makes later operations fail
-predictably.
+trailing input window where appropriate. Trusted built-in definitions that
+provide an incremental calculator can also use an internal correction path:
+it preserves outputs before the earliest affected time and recalculates every
+subsequent candle. A single per-instance checkpoint can accelerate a later
+correction at or after that index. Recursive state is allowed to propagate to
+the end; it is never truncated to a guessed window. If a definition is custom,
+lacks the required state path, or fails incremental validation, the engine
+uses deterministic full recalculation. `dispose()` clears the input/result and
+makes later operations fail predictably.
 
 The chart-side series stores use the same distinction: strictly newer points
 are appended, while equal timestamps and historical timestamps use the ordered
@@ -76,9 +80,26 @@ trading session from a timestamp or exchange.
 5. KlineScript can later call registered definitions through the same typed
    `IndicatorDefinition` contract; no dynamic code execution is used.
 
-Append-only engine state is never shared between instances. The public
-`getResult()` remains defensive; the renderer may use the internal reference
-only during a synchronous chart update and must not mutate it.
+Append-only and correction checkpoint state is never shared between instances.
+The public `getResult()` remains defensive. Internally, a trusted built-in
+result can be adopted without a second deep clone because its calculator owns
+the result and the public API still clones on read. Custom results retain the
+defensive internal copy path. Chart-side synchronous renderer projection does
+not mutate indicator results.
+
+Stochastic %K, Williams %R, and Donchian Channels share exact rolling high/low
+extrema calculated with monotonic index queues. Warm-up boundaries and numeric
+formulas remain unchanged. Deterministic reference tests compare these outputs
+against direct window calculations for short and oversized periods.
+
+Task 09.1 measured all 17 built-ins on 100k candles/four panes at 750.7 ms in
+Canvas2D and 1,176.3 ms in the software-WebGL2 hybrid. The Canvas2D run met the
+1,000 ms objective; software WebGL2 did not. Historical correction p50/p95 was
+62.8/88.6 ms in Canvas2D and 40.3/64.5 ms in software WebGL2 for the measured
+single-correction workload. These are synchronous operation times. The
+separate all-indicator next-rAF values are scheduling/frame-boundary evidence,
+not completed paint or GPU timing. See the Task 09.1 hardening report for
+matched baseline details and remaining targets.
 
 Pane assignment and rendering are intentionally not part of this layer. The
 multi-pane chart consumes `IndicatorResult.outputs` and owns pane layout without

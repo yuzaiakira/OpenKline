@@ -90,13 +90,42 @@ for (const drawings of [100, 1_000, 5_000]) {
       sampledHitCount: randomQueries.reduce((total, query) => total + (engine.hitTest(query.x, query.y, converter, bounds) === null ? 0 : 1), 0),
     });
   }
+  const engine = makeEngine(drawings, false);
+  const noHitQueries = Array.from({ length: 180 }, (_, index) => ({ x: -2_000 - (index % 13), y: 1_500 + (index % 11) }));
+  const noHitEquivalenceChecks = noHitQueries.every((query) =>
+    engine.hitTest(query.x, query.y, converter, bounds) === null
+    && referenceHitTest(engine, query.x, query.y) === null,
+  );
+  if (!noHitEquivalenceChecks) throw new Error(`No-hit reference queries produced a hit at ${drawings} drawings.`);
+  for (const query of noHitQueries.slice(0, 30)) engine.hitTest(query.x, query.y, converter, bounds);
+  const cachedSamples = [];
+  const referenceSamples = [];
+  for (const query of noHitQueries) {
+    let started = performance.now();
+    engine.hitTest(query.x, query.y, converter, bounds);
+    cachedSamples.push(performance.now() - started);
+    started = performance.now();
+    referenceHitTest(engine, query.x, query.y);
+    referenceSamples.push(performance.now() - started);
+  }
+  results.push({
+    drawings,
+    scenario: "worst-case-no-hit-offscreen",
+    queries: noHitQueries.length,
+    referenceEquivalent: noHitEquivalenceChecks,
+    cachedP50Ms: percentile(cachedSamples, 0.5),
+    cachedP95Ms: percentile(cachedSamples, 0.95),
+    legacyReferenceP50Ms: percentile(referenceSamples, 0.5),
+    legacyReferenceP95Ms: percentile(referenceSamples, 0.95),
+    sampledHitCount: 0,
+  });
 }
 
 const report = {
   schemaVersion: 1,
   generatedAt: new Date().toISOString(),
   runtime: process.version,
-  method: "DrawingEngine.hitTest compared with the previous getAll().reverse() defensive-snapshot reference; same deterministic queries and current definitions",
+  method: "DrawingEngine.hitTest compared with the previous getAll().reverse() defensive-snapshot reference; deterministic distributed, overlap, and guaranteed offscreen no-hit queries",
   resourceLimit: "5,000 drawings per engine; no Canvas2D frame or GPU timing is included",
   results,
 };

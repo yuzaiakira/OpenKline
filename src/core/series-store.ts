@@ -5,7 +5,7 @@ import {
   getCandleStoreRevision,
   getCandleStoreView,
 } from "./candle-store.js";
-import { isCandleSeriesType, toHeikinAshi } from "./candle-series.js";
+import { createHeikinAshiCandle, isCandleSeriesType, toHeikinAshi } from "./candle-series.js";
 import {
   PointStore,
   adoptPointStoreData,
@@ -137,9 +137,9 @@ export class SeriesCollection {
     this.adoptDataWithAxisChange(id, data);
   }
 
-  private adoptDataWithAxisChange(id: string, data: SeriesData): boolean {
+  private adoptDataWithAxisChange(id: string, data: SeriesData, axisIsCoveredByPrimary = false): boolean {
     const series = this.require(id);
-    const preservesAxis = this.canAddSeriesTimesWithoutChangingUnion(series, data);
+    const preservesAxis = axisIsCoveredByPrimary || this.canAddSeriesTimesWithoutChangingUnion(series, data);
     if (isCandleSeriesType(series.type)) {
       (series.store as CandleStore).adoptData(data as Candle[]);
     } else {
@@ -411,13 +411,32 @@ export class SeriesCollection {
     const store = series.store;
     if (!(store instanceof CandleStore)) return [];
     const normalizedCutoff = cutoffTime === Number.MAX_SAFE_INTEGER ? null : cutoffTime;
+    const revision = getCandleStoreRevision(store);
     const cached = this.heikinAshiCache.get(store);
-    if (cached?.revision === getCandleStoreRevision(store) && cached.cutoffTime === normalizedCutoff) return cached.data;
+    if (cached?.revision === revision && cached.cutoffTime === normalizedCutoff) return cached.data;
+    if (normalizedCutoff === null && cached?.cutoffTime === null && cached.revision + 1 === revision) {
+      const mutation = getCandleStoreMutation(store);
+      const raw = getCandleStoreView(store);
+      if (mutation.kind === "append" && mutation.index === cached.data.length && raw.length === cached.data.length + 1) {
+        const data = cached.data.slice();
+        data.push(createHeikinAshiCandle(raw[mutation.index]!, data.at(-1)));
+        this.heikinAshiCache.set(store, { revision, cutoffTime: null, data });
+        return data;
+      }
+      if ((mutation.kind === "replace" || mutation.kind === "insert") && mutation.index <= cached.data.length) {
+        const data = cached.data.slice(0, mutation.index);
+        for (let index = mutation.index; index < raw.length; index += 1) {
+          data.push(createHeikinAshiCandle(raw[index]!, data.at(-1)));
+        }
+        this.heikinAshiCache.set(store, { revision, cutoffTime: null, data });
+        return data;
+      }
+    }
     const raw = normalizedCutoff === null
       ? getCandleStoreView(store)
       : store.getRangeByTimeView(Number.NEGATIVE_INFINITY, normalizedCutoff + 1);
     const data = toHeikinAshi(raw);
-    this.heikinAshiCache.set(store, { revision: getCandleStoreRevision(store), cutoffTime: normalizedCutoff, data });
+    this.heikinAshiCache.set(store, { revision, cutoffTime: normalizedCutoff, data });
     return data;
   }
 
@@ -429,7 +448,7 @@ export class SeriesCollection {
 
 interface SeriesCollectionInternal {
   setDataWithAxisChange(id: string, data: SeriesData): boolean;
-  adoptDataWithAxisChange(id: string, data: SeriesData): boolean;
+  adoptDataWithAxisChange(id: string, data: SeriesData, axisIsCoveredByPrimary?: boolean): boolean;
   updateWithAxisChange(id: string, point: SeriesPoint): boolean;
   getDataView(id: string, cutoffTime?: number | null): readonly SeriesPoint[];
   getTimePointsView(): readonly number[];
@@ -444,8 +463,8 @@ export function setSeriesCollectionData(collection: SeriesCollection, id: string
   return seriesCollectionInternal(collection).setDataWithAxisChange(id, data);
 }
 /** @internal */
-export function adoptSeriesCollectionData(collection: SeriesCollection, id: string, data: SeriesData): boolean {
-  return seriesCollectionInternal(collection).adoptDataWithAxisChange(id, data);
+export function adoptSeriesCollectionData(collection: SeriesCollection, id: string, data: SeriesData, axisIsCoveredByPrimary = false): boolean {
+  return seriesCollectionInternal(collection).adoptDataWithAxisChange(id, data, axisIsCoveredByPrimary);
 }
 /** @internal */
 export function updateSeriesCollectionPoint(collection: SeriesCollection, id: string, point: SeriesPoint): boolean {
