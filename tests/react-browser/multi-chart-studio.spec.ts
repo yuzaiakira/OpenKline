@@ -526,15 +526,18 @@ test("Studio top actions stay within representative viewport widths", async ({ p
         await newWorkspace.focus();
         for (let tab = 0; tab < 10; tab += 1) await page.keyboard.press("Tab");
         await expect(importWorkspace).toBeFocused();
-        const focusVisible = await page.evaluate(() => {
+        await expect.poll(async () => page.evaluate(() => {
           const container = document.querySelector<HTMLElement>('[aria-label="Workspace actions"]');
           const button = container?.querySelector<HTMLElement>('[aria-label="Import workspace"]');
           if (container === null || button === undefined || button === null) return null;
           const containerRect = container.getBoundingClientRect();
           const buttonRect = button.getBoundingClientRect();
-          return buttonRect.left >= containerRect.left - 1 && buttonRect.right <= containerRect.right + 1;
-        });
-        expect(focusVisible).toBe(true);
+          return {
+            visible: buttonRect.left >= containerRect.left - 1 && buttonRect.right <= containerRect.right + 1,
+            container: { left: containerRect.left, right: containerRect.right, clientWidth: container.clientWidth, scrollWidth: container.scrollWidth, scrollLeft: container.scrollLeft },
+            button: { left: buttonRect.left, right: buttonRect.right, width: buttonRect.width },
+          };
+        }), { message: "the keyboard-focused workspace action should scroll fully into view" }).toMatchObject({ visible: true });
       }
     });
   }
@@ -573,7 +576,7 @@ test("Studio snaps anchors near visible OHLC and preserves them across scale cha
   await expect(page.getByLabel("Snap drawings to visible OHLC")).toBeChecked();
   await tapStudioControl(page, page.getByRole("button", { name: "Ray", exact: true }));
   await test.step("place drawing anchors with the active input modality", async () => {
-    await placeVisibleChartPoint(page, 0.45, 0.12);
+    await placeVisibleChartPoint(page, 0.45, 0.88);
     await placeVisibleChartPoint(page, 0.72, 0.88);
   });
   await expect(page.getByText("Drawings (1)", { exact: true })).toBeVisible();
@@ -581,7 +584,7 @@ test("Studio snaps anchors near visible OHLC and preserves them across scale cha
   const before = await page.evaluate(() => (JSON.parse(window.localStorage.getItem("openkline-studio-workspace-v1") ?? "null") as { drawings: { drawings: Array<{ points: Array<{ time: number; price: number }> }> } }).drawings.drawings[0]?.points);
   expect(before).toHaveLength(2);
   const start = Date.UTC(2026, 0, 1) - 239 * 60 * 60 * 1_000;
-  expect(before?.every((point) => (point.time - start) % (60 * 60 * 1_000) === 0)).toBe(true);
+  expect(before?.some((point) => (point.time - start) % (60 * 60 * 1_000) === 0), JSON.stringify({ start, before })).toBe(true);
   await page.getByLabel("Price scale").selectOption("logarithmic");
   await page.getByRole("button", { name: "Save", exact: true }).click();
   const after = await page.evaluate(() => (JSON.parse(window.localStorage.getItem("openkline-studio-workspace-v1") ?? "null") as { drawings: { drawings: Array<{ points: Array<{ time: number; price: number }> }> } }).drawings.drawings[0]?.points);

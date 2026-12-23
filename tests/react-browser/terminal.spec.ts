@@ -50,6 +50,7 @@ test.describe("OpenKline terminal", () => {
 
   test("switches theme, opens the dock, and persists a workspace", async ({ page }) => {
     await page.goto("/terminal");
+    await expect(page.locator("main canvas").first()).toBeVisible();
     await page.getByRole("button", { name: "Toggle theme" }).click();
     await expect(page.locator("main[data-theme='light']")).toBeVisible();
 
@@ -65,6 +66,7 @@ test.describe("OpenKline terminal", () => {
     await expect(page.getByText(/Workspace saved locally/)).toBeVisible();
     await expect(page.evaluate(() => window.localStorage.getItem("openkline-terminal-workspace-v2"))).resolves.toContain("BTC-USD");
     await page.reload();
+    await expect(page.locator("main canvas").first()).toBeVisible();
     await page.getByRole("button", { name: "Restore workspace" }).click();
     await expect(page.locator("main[data-theme='light']")).toBeVisible();
   });
