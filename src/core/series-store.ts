@@ -13,6 +13,7 @@ import {
   getPointStoreRangeExtremaByTime,
   getPointStoreRevision,
   getPointStoreView,
+  replacePointStoreFromTime,
   type TimeValuePoint,
 } from "./point-store.js";
 import type {
@@ -157,7 +158,7 @@ export class SeriesCollection {
       throw new Error(`Series ${id} requires time/value point data`);
     }
     const preservesAxis = axisIsCoveredByPrimary || this.canAddSeriesTimesWithoutChangingUnion(series, data);
-    (series.store as PointStore).replaceFromTime(fromTime, data as readonly TimeValuePoint[]);
+    replacePointStoreFromTime(series.store as PointStore, fromTime, data as readonly TimeValuePoint[]);
     if (!preservesAxis) this.invalidateTimes();
     return !preservesAxis;
   }

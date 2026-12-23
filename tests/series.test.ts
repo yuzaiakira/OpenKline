@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { ChartModel } from "../src/core/chart-model.js";
 import { toHeikinAshi } from "../src/core/candle-series.js";
-import { appendPointStoreStyleTransitionIndices, PointStore, PointValidationError } from "../src/core/point-store.js";
+import { appendPointStoreStyleTransitionIndices, PointStore, PointValidationError, replacePointStoreFromTime } from "../src/core/point-store.js";
 import { CandleStore, getCandleStoreRangeExtremaByTime } from "../src/core/candle-store.js";
 import { getSeriesCollectionDataView, getSeriesCollectionTimePointsView, getSeriesSnapshotRange, getSeriesSnapshotSource, replaceSeriesCollectionDataFromTime, setSeriesCollectionData, updateSeriesCollectionPoint, SeriesCollection } from "../src/core/series-store.js";
 import { getPaneBounds, getPaneScaleRange } from "../src/core/chart-coordinates.js";
@@ -462,7 +462,7 @@ test("derived-series tail replacement refreshes only the affected point-color bo
     { time: 4, value: 4, color: "blue" },
     { time: 5, value: 5, color: "red" },
   ]);
-  store.replaceFromTime(3, [
+  replacePointStoreFromTime(store, 3, [
     { time: 3, value: 30, color: "blue" },
     { time: 4, value: 40, color: "red" },
     { time: 5, value: 50, color: "red" },

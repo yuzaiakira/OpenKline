@@ -54,7 +54,8 @@ export class PointStore<T extends TimeValuePoint = TimeValuePoint> {
   }
 
   /** @internal Replace a validated tail while retaining an untouched prefix. */
-  public replaceFromTime(fromTime: number, points: readonly T[]): void {
+  // @ts-ignore -- called through the module-local structural adapter below.
+  private replaceFromTime(fromTime: number, points: readonly T[]): void {
     const start = this.findInsertionIndex(fromTime);
     let previous = this.points[start - 1];
     let previousStyle = previous === undefined ? undefined : pointRenderStyleKey(previous);
@@ -344,6 +345,7 @@ export class PointStore<T extends TimeValuePoint = TimeValuePoint> {
 interface PointStoreInternalView {
   getAllView(): readonly TimeValuePoint[];
   adoptData(points: TimeValuePoint[]): void;
+  replaceFromTime(fromTime: number, points: readonly TimeValuePoint[]): void;
   revision: number;
   lastMutation: Readonly<{ revision: number; index: number; kind: "reset" | "append" | "replace" | "insert" }>;
   getRangeExtremaByTime(from: number, to: number): { min: number; max: number } | undefined;
@@ -358,6 +360,10 @@ function pointStoreInternal(store: PointStore): PointStoreInternalView {
 
 /** @internal Renderer and model implementation access; not part of the package entry point. */
 export function adoptPointStoreData(store: PointStore, points: TimeValuePoint[]): void { pointStoreInternal(store).adoptData(points); }
+/** @internal */
+export function replacePointStoreFromTime(store: PointStore, fromTime: number, points: readonly TimeValuePoint[]): void {
+  pointStoreInternal(store).replaceFromTime(fromTime, points);
+}
 /** @internal */
 export function getPointStoreView(store: PointStore): readonly TimeValuePoint[] { return pointStoreInternal(store).getAllView(); }
 /** @internal */
