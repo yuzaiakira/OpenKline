@@ -27,8 +27,12 @@ test("WebGL2 batches all built-in series and keeps crosshair rendering on the Ca
     chart.addVolumeSeries({ pane: volumePane.id }).setData(data.map((bar, index) => ({ time: bar.time, value: index % 4 === 0 ? -bar.volume : bar.volume, ...(index % 9 === 0 ? { color: "#7755cc" } : {}) })));
     chart.addHistogramSeries({ pane: volumePane.id }).setData(data.map((bar, index) => ({ time: bar.time, value: index % 4 === 0 ? -bar.volume : bar.volume })));
     chart.addIndicator("EMA", { period: 10, pane: "main" });
-    chart.addDrawing("trend-line", { points: [{ time: data[20]!.time, price: data[20]!.low }, { time: data[190]!.time, price: data[190]!.high }] });
     const control = getInternalRendererControl(host)!;
+    const beforeUnchangedPaneUpdate = control.diagnostics;
+    chart.addLineSeries({ id: "gpu-volume-line", pane: volumePane.id }).setData(data.map((bar, index) => ({ time: bar.time, value: index % 4 === 0 ? -bar.volume : bar.volume })));
+    const afterUnchangedPaneUpdate = control.diagnostics;
+    chart.addDrawing("trend-line", { points: [{ time: data[20]!.time, price: data[20]!.low }, { time: data[190]!.time, price: data[190]!.high }] });
+    const afterDrawing = control.diagnostics;
     const first = control.diagnostics;
     const originalWrapper = host.firstElementChild;
     const countBefore = first.webgl?.renderCount ?? 0;
@@ -41,6 +45,8 @@ test("WebGL2 batches all built-in series and keeps crosshair rendering on the Ca
     chart.destroy();
     return {
       initial: first,
+      reusedUnchangedPaneGeometry: (afterUnchangedPaneUpdate.webgl?.geometryCacheHits ?? 0) > (beforeUnchangedPaneUpdate.webgl?.geometryCacheHits ?? 0),
+      drawingDidNotBuildSeriesGeometry: (afterDrawing.webgl?.geometryBuildCount ?? 0) === (afterUnchangedPaneUpdate.webgl?.geometryBuildCount ?? 0),
       crosshairDidNotRenderSeries: (afterCrosshair.webgl?.renderCount ?? 0) === countBefore,
       paneDrawCalls: first.webgl?.drawCalls,
       panUpdatedGpuScene: (afterPan.webgl?.renderCount ?? 0) > countBefore,
@@ -55,6 +61,8 @@ test("WebGL2 batches all built-in series and keeps crosshair rendering on the Ca
   expect(result.initial.supportedSeries).toHaveLength(9);
   expect(result.initial.webgl?.drawCalls).toBeGreaterThanOrEqual(2);
   expect(result.initial.webgl?.bufferAllocations).toBeGreaterThan(0);
+  expect(result.reusedUnchangedPaneGeometry).toBe(true);
+  expect(result.drawingDidNotBuildSeriesGeometry).toBe(true);
   expect(result.crosshairDidNotRenderSeries).toBe(true);
   expect(result.panUpdatedGpuScene).toBe(true);
   expect(result.stableWrapperReturnedByMount).toBe(true);

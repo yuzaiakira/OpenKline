@@ -1,6 +1,6 @@
 import type { CoordinateSize, PaneBounds } from "../../core/chart-coordinates.js";
 import type { PriceScale, TimeScale } from "../../core/scales.js";
-import type { SeriesSnapshot } from "../../core/series-store.js";
+import { getSeriesSnapshotSource, type SeriesSnapshot } from "../../core/series-store.js";
 import type { ChartTheme } from "../../types.js";
 import type { ChartRenderer, RendererCapabilities, RendererFrame, RendererMountOptions, RendererOverlayFrame } from "../contract.js";
 import { appendPaneSeriesGeometry, WebGlGeometryWriter } from "./webgl2-series-geometry.js";
@@ -42,10 +42,7 @@ export interface WebGlRendererDiagnostics {
 }
 
 interface PaneGeometryCache {
-  readonly timeScale: TimeScale;
-  readonly scale: PriceScale;
-  readonly pane: PaneBounds;
-  readonly theme: ChartTheme;
+  readonly key: string;
   readonly writer: WebGlGeometryWriter;
   readonly vertices: Float32Array;
 }
@@ -92,7 +89,9 @@ export class WebGl2Renderer implements ChartRenderer {
   private geometryBuildCount = 0;
   private geometryCacheHits = 0;
   private sceneRevision = 0;
-  private readonly paneGeometryCache = new WeakMap<readonly SeriesSnapshot[], PaneGeometryCache>();
+  private readonly paneGeometryCache = new Map<string, PaneGeometryCache>();
+  private readonly sourceIdentityIds = new WeakMap<object, number>();
+  private nextSourceIdentityId = 1;
   private readonly lostHandler = (event: Event): void => {
     event.preventDefault();
     if (this.disposed) return;
@@ -195,6 +194,10 @@ export class WebGl2Renderer implements ChartRenderer {
       this.renderCount += 1;
       const timeScale = scene.coordinates.timeScale;
       if (timeScale === null || width <= 0 || height <= 0) return;
+      const activePaneIds = new Set(scene.clipPanes.map((pane) => pane.id));
+      for (const paneId of this.paneGeometryCache.keys()) {
+        if (!activePaneIds.has(paneId)) this.paneGeometryCache.delete(paneId);
+      }
       const ratioX = canvas.width / Math.max(1, width);
       const ratioY = canvas.height / Math.max(1, height);
       for (const pane of scene.clipPanes) {
@@ -335,8 +338,23 @@ export class WebGl2Renderer implements ChartRenderer {
     pane: PaneBounds,
     theme: ChartTheme,
   ): Float32Array {
-    const cached = this.paneGeometryCache.get(series);
-    if (cached !== undefined && cached.timeScale === timeScale && cached.scale === scale && cached.pane === pane && cached.theme === theme) {
+    const timeKey = [timeScale.timeForX(pane.left), timeScale.timeForX(pane.right)].join(":");
+    const rawRange = scale.getRawRange();
+    const transformedRange = scale.getScaleRange();
+    const scaleKey = JSON.stringify([rawRange.min, rawRange.max, transformedRange.min, transformedRange.max, scale.state]);
+    const seriesKey = series.map((item) => {
+      const source = getSeriesSnapshotSource(item);
+      const identity = source?.identity ?? item.data;
+      let identityId = this.sourceIdentityIds.get(identity);
+      if (identityId === undefined) {
+        identityId = this.nextSourceIdentityId++;
+        this.sourceIdentityIds.set(identity, identityId);
+      }
+      return [item.id, item.type, identityId, source?.revision ?? 0, source?.startIndex ?? 0, item.data.length, JSON.stringify(item.style), JSON.stringify(item.band), item.scaleReferencePrice ?? ""].join(":");
+    }).join("|");
+    const key = [pane.left, pane.right, pane.top, pane.bottom, timeKey, scaleKey, JSON.stringify(theme), seriesKey].join(";");
+    const cached = this.paneGeometryCache.get(pane.id);
+    if (cached?.key === key) {
       this.geometryCacheHits += 1;
       return cached.vertices;
     }
@@ -344,7 +362,7 @@ export class WebGl2Renderer implements ChartRenderer {
     writer.reset();
     appendPaneSeriesGeometry(writer, series, timeScale, scale, pane, theme);
     const vertices = writer.view;
-    this.paneGeometryCache.set(series, { timeScale, scale, pane, theme, writer, vertices });
+    this.paneGeometryCache.set(pane.id, { key, writer, vertices });
     this.geometryBuildCount += 1;
     return vertices;
   }

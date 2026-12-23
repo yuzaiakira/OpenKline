@@ -303,6 +303,10 @@ try {
           allIndicatorsFrameNextRafMs: Number(allIndicatorsFrameNextRafMs.toFixed(3)),
           lastAddToFrameWaitMs: Number(Math.max(0, performance.now() - lastAddCompletedAt).toFixed(3)),
           actualBackend: diagnostics?.actualBackend ?? "canvas2d",
+          geometryBuildCount: diagnostics?.webgl?.geometryBuildCount ?? null,
+          geometryCacheHits: diagnostics?.webgl?.geometryCacheHits ?? null,
+          uploadedBytes: diagnostics?.webgl?.uploadedBytes ?? null,
+          bufferAllocations: diagnostics?.webgl?.bufferAllocations ?? null,
           heapBefore,
           heapBeforeDestroy: performance.memory?.usedJSHeapSize ?? null,
         });
