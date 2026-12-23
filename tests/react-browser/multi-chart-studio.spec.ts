@@ -542,7 +542,7 @@ test("Studio management actions use accessible dialogs instead of browser blocki
   await page.getByRole("dialog").getByRole("button", { name: "Cancel", exact: true }).click();
 });
 
-test("Studio leaves distant OHLC anchors unsnapped and preserves raw anchors across scale changes", async ({ page }) => {
+test("Studio snaps anchors near visible OHLC and preserves them across scale changes", async ({ page }) => {
   await page.goto("/");
   const snapMode = page.getByLabel("Drawing snap mode");
   await expect(snapMode).toHaveValue("none");
@@ -555,15 +555,15 @@ test("Studio leaves distant OHLC anchors unsnapped and preserves raw anchors acr
   await expect(page.getByLabel("Snap drawings to visible OHLC")).toBeChecked();
   await tapStudioControl(page, page.getByRole("button", { name: "Ray", exact: true }));
   await test.step("place drawing anchors with the active input modality", async () => {
-    await placeVisibleChartPoint(page, 0.45, 0.24);
-    await placeVisibleChartPoint(page, 0.72, 0.32);
+    await placeVisibleChartPoint(page, 0.45, 0.12);
+    await placeVisibleChartPoint(page, 0.72, 0.88);
   });
   await expect(page.getByText("Drawings (1)", { exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Save", exact: true }).click();
   const before = await page.evaluate(() => (JSON.parse(window.localStorage.getItem("openkline-studio-workspace-v1") ?? "null") as { drawings: { drawings: Array<{ points: Array<{ time: number; price: number }> }> } }).drawings.drawings[0]?.points);
   expect(before).toHaveLength(2);
   const start = Date.UTC(2026, 0, 1) - 239 * 60 * 60 * 1_000;
-  expect(before?.some((point) => (point.time - start) % (60 * 60 * 1_000) !== 0)).toBe(true);
+  expect(before?.every((point) => (point.time - start) % (60 * 60 * 1_000) === 0)).toBe(true);
   await page.getByLabel("Price scale").selectOption("logarithmic");
   await page.getByRole("button", { name: "Save", exact: true }).click();
   const after = await page.evaluate(() => (JSON.parse(window.localStorage.getItem("openkline-studio-workspace-v1") ?? "null") as { drawings: { drawings: Array<{ points: Array<{ time: number; price: number }> }> } }).drawings.drawings[0]?.points);

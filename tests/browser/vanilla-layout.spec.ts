@@ -12,7 +12,6 @@ test("vanilla example uses the available width and exposes current indicator val
     await expect(legend.getByRole("heading", { name: /RSI/ })).toBeVisible();
     const layout = await page.evaluate(() => {
       const chartElement = document.querySelector<HTMLElement>("#chart")!;
-      const main = document.querySelector<HTMLElement>("main")!;
       return {
         chartWidth: chartElement.getBoundingClientRect().width,
         documentWidth: document.documentElement.scrollWidth,
