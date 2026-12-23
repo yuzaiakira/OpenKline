@@ -1,105 +1,105 @@
 # Canonical drawing coverage matrix
 
-The table is generated from registered builtInDrawingTools definitions (99 identifiers: 96 canonical tools and 3 aliases). Anchor bounds and category are source metadata. UI and icon columns verify catalog registration/derivation; they do not claim that every interaction, property, or renderer combination has specialized browser coverage.
+The table is generated from registered builtInDrawingTools definitions (99 identifiers: 96 canonical tools and 3 aliases). Anchor bounds and category are source metadata. Every canonical definition is represented in the shared deterministic engine lifecycle fixture (anchor validation, geometry, selection, movement, style, preview cancellation/commit, serialization, visibility, lock, deletion, undo and redo). “Specialized + shared lifecycle” means separate domain geometry reference assertions exist. Browser coverage remains representative by interaction family; the catalog-wide engine fixture does not claim that all 96 tools have been physically pointer-driven in every browser, pane, scale, theme, DPR, RTL, and renderer combination.
 
-| Canonical tool | Category | Required anchors | Shared UI catalog | Specialist icon | Geometry test coverage |
+| Canonical tool | Category | Required anchors | Shared UI catalog | Specialist icon | Geometry and lifecycle coverage |
 | --- | --- | ---: | --- | --- | --- |
-| horizontal-line | trend | 1–1 | yes | yes | focused |
-| vertical-line | trend | 1–1 | yes | yes | catalog contract |
-| trend-line | trend | 2–2 | yes | yes | focused |
-| ray | trend | 2–2 | yes | yes | focused |
-| extended-line | trend | 2–2 | yes | yes | focused |
-| parallel-channel | channel | 3–3 | yes | yes | focused |
-| rectangle | shape | 2–2 | yes | yes | focused |
-| fibonacci-retracement | fibonacci | 2–2 | yes | yes | focused |
-| fibonacci-extension | fibonacci | 3–3 | yes | yes | focused |
-| price-range | measurement | 2–2 | yes | yes | focused |
-| date-range | measurement | 2–2 | yes | yes | focused |
-| long-position | trend | 3–3 | yes | yes | focused |
-| short-position | trend | 3–3 | yes | yes | focused |
-| text | annotation | 1–1 | yes | yes | focused |
-| horizontal-ray | trend | 1–1 | yes | yes | catalog contract |
-| cross-line | cursor | 1–1 | yes | yes | catalog contract |
-| info-line | cursor | 2–2 | yes | yes | catalog contract |
-| trend-angle | trend | 2–2 | yes | yes | catalog contract |
-| arrow | trend | 2–2 | yes | yes | catalog contract |
-| dot | cursor | 1–1 | yes | yes | catalog contract |
-| regression-channel | channel | 3–3 | yes | yes | catalog contract |
-| regression-trend | trend | 3–3 | yes | yes | catalog contract |
-| flat-top-channel | channel | 3–3 | yes | yes | catalog contract |
-| flat-bottom-channel | channel | 3–3 | yes | yes | catalog contract |
-| pitchfork | pitchfork | 3–3 | yes | yes | catalog contract |
-| inside-pitchfork | pitchfork | 3–3 | yes | yes | catalog contract |
-| schiff-pitchfork | pitchfork | 3–3 | yes | yes | catalog contract |
-| modified-schiff-pitchfork | pitchfork | 3–3 | yes | yes | catalog contract |
-| rotated-rectangle | shape | 3–3 | yes | yes | catalog contract |
-| ellipse | shape | 2–2 | yes | yes | catalog contract |
-| circle | shape | 2–2 | yes | yes | catalog contract |
-| triangle | shape | 3–3 | yes | yes | catalog contract |
-| polyline | shape | 2–128 | yes | yes | catalog contract |
-| path | shape | 2–256 | yes | yes | catalog contract |
-| brush | shape | 2–512 | yes | yes | catalog contract |
-| freehand | shape | 2–512 | yes | yes | catalog contract |
-| highlighter | shape | 2–512 | yes | yes | catalog contract |
-| arc | shape | 3–3 | yes | yes | catalog contract |
-| curve | shape | 3–3 | yes | yes | catalog contract |
-| fibonacci-channel | channel | 3–3 | yes | yes | catalog contract |
-| fibonacci-time-zones | fibonacci | 2–2 | yes | yes | catalog contract |
-| fibonacci-time-zone | fibonacci | 2–2 | yes | yes | catalog contract |
-| fibonacci-circles | fibonacci | 2–2 | yes | yes | catalog contract |
-| fibonacci-arcs | fibonacci | 2–2 | yes | yes | catalog contract |
-| fibonacci-fan | fibonacci | 2–2 | yes | yes | catalog contract |
-| fibonacci-wedge | fibonacci | 3–3 | yes | yes | catalog contract |
-| gann-fan | gann | 2–2 | yes | yes | catalog contract |
-| gann-box | gann | 2–2 | yes | yes | catalog contract |
-| abcd | pattern | 4–4 | yes | yes | catalog contract |
-| xabcd | pattern | 5–5 | yes | yes | catalog contract |
-| head-and-shoulders | pattern | 5–5 | yes | yes | catalog contract |
-| triangle-pattern | pattern | 3–3 | yes | yes | catalog contract |
-| elliott-wave-impulse | pattern | 6–6 | yes | yes | catalog contract |
-| elliott-wave-correction | pattern | 4–4 | yes | yes | catalog contract |
-| cyclic-lines | cyclic | 2–2 | yes | yes | catalog contract |
-| date-price-range | measurement | 2–2 | yes | yes | catalog contract |
-| ruler | measurement | 2–2 | yes | yes | catalog contract |
-| risk-reward | trend | 3–3 | yes | yes | catalog contract |
-| forecast-projection | forecast | 3–3 | yes | yes | catalog contract |
-| anchored-vwap | volume | 1–1 | yes | yes | focused |
-| anchored-text | annotation | 1–1 | yes | yes | catalog contract |
-| note | annotation | 1–1 | yes | yes | catalog contract |
-| callout | annotation | 2–2 | yes | yes | catalog contract |
-| price-label | annotation | 1–1 | yes | yes | catalog contract |
-| arrow-marker | annotation | 1–1 | yes | yes | catalog contract |
-| flag-marker | annotation | 1–1 | yes | yes | catalog contract |
-| vertical-annotation-label | annotation | 1–1 | yes | yes | catalog contract |
-| horizontal-annotation-label | annotation | 1–1 | yes | yes | catalog contract |
-| disjoint-channel | channel | 4–4 | yes | yes | focused |
-| double-curve | shape | 4–4 | yes | yes | focused |
-| fibonacci-trend-time | fibonacci | 3–3 | yes | yes | focused |
-| fibonacci-speed-resistance-fan | fibonacci | 2–2 | yes | yes | catalog contract |
-| fibonacci-speed-resistance-arcs | fibonacci | 2–2 | yes | yes | focused |
-| fibonacci-spiral | fibonacci | 2–2 | yes | yes | focused |
-| pitchfan | pitchfork | 3–3 | yes | yes | catalog contract |
-| gann-square | gann | 2–2 | yes | yes | catalog contract |
-| gann-square-fixed | gann | 2–2 | yes | yes | focused |
-| cypher | pattern | 5–5 | yes | yes | catalog contract |
-| three-drives | pattern | 6–6 | yes | yes | catalog contract |
-| time-cycles | cyclic | 2–2 | yes | yes | catalog contract |
-| sine-line | cyclic | 2–2 | yes | yes | catalog contract |
-| measure | measurement | 2–2 | yes | yes | catalog contract |
-| bars-pattern | forecast | 3–3 | yes | yes | catalog contract |
-| ghost-feed | forecast | 2–2 | yes | yes | catalog contract |
-| sector | shape | 3–3 | yes | yes | focused |
-| fixed-range-volume-profile | volume | 2–2 | yes | yes | focused |
-| anchored-volume-profile | volume | 1–2 | yes | yes | catalog contract |
-| price-note | annotation | 1–1 | yes | yes | catalog contract |
-| pin | annotation | 1–1 | yes | yes | catalog contract |
-| table | annotation | 2–2 | yes | yes | focused |
-| comment | annotation | 1–1 | yes | yes | catalog contract |
-| signpost | annotation | 2–2 | yes | yes | catalog contract |
-| image | annotation | 2–2 | yes | yes | focused |
-| icon | annotation | 1–1 | yes | yes | catalog contract |
-| sticker | annotation | 1–1 | yes | yes | catalog contract |
-| arrow-marks | annotation | 2–128 | yes | yes | catalog contract |
+| horizontal-line | trend | 1–1 | yes | yes | specialized + shared lifecycle |
+| vertical-line | trend | 1–1 | yes | yes | shared lifecycle + catalog |
+| trend-line | trend | 2–2 | yes | yes | specialized + shared lifecycle |
+| ray | trend | 2–2 | yes | yes | specialized + shared lifecycle |
+| extended-line | trend | 2–2 | yes | yes | specialized + shared lifecycle |
+| parallel-channel | channel | 3–3 | yes | yes | specialized + shared lifecycle |
+| rectangle | shape | 2–2 | yes | yes | specialized + shared lifecycle |
+| fibonacci-retracement | fibonacci | 2–2 | yes | yes | specialized + shared lifecycle |
+| fibonacci-extension | fibonacci | 3–3 | yes | yes | specialized + shared lifecycle |
+| price-range | measurement | 2–2 | yes | yes | specialized + shared lifecycle |
+| date-range | measurement | 2–2 | yes | yes | specialized + shared lifecycle |
+| long-position | trend | 3–3 | yes | yes | specialized + shared lifecycle |
+| short-position | trend | 3–3 | yes | yes | specialized + shared lifecycle |
+| text | annotation | 1–1 | yes | yes | specialized + shared lifecycle |
+| horizontal-ray | trend | 1–1 | yes | yes | shared lifecycle + catalog |
+| cross-line | cursor | 1–1 | yes | yes | shared lifecycle + catalog |
+| info-line | cursor | 2–2 | yes | yes | shared lifecycle + catalog |
+| trend-angle | trend | 2–2 | yes | yes | shared lifecycle + catalog |
+| arrow | trend | 2–2 | yes | yes | shared lifecycle + catalog |
+| dot | cursor | 1–1 | yes | yes | shared lifecycle + catalog |
+| regression-channel | channel | 3–3 | yes | yes | shared lifecycle + catalog |
+| regression-trend | trend | 3–3 | yes | yes | shared lifecycle + catalog |
+| flat-top-channel | channel | 3–3 | yes | yes | shared lifecycle + catalog |
+| flat-bottom-channel | channel | 3–3 | yes | yes | shared lifecycle + catalog |
+| pitchfork | pitchfork | 3–3 | yes | yes | shared lifecycle + catalog |
+| inside-pitchfork | pitchfork | 3–3 | yes | yes | shared lifecycle + catalog |
+| schiff-pitchfork | pitchfork | 3–3 | yes | yes | shared lifecycle + catalog |
+| modified-schiff-pitchfork | pitchfork | 3–3 | yes | yes | shared lifecycle + catalog |
+| rotated-rectangle | shape | 3–3 | yes | yes | shared lifecycle + catalog |
+| ellipse | shape | 2–2 | yes | yes | shared lifecycle + catalog |
+| circle | shape | 2–2 | yes | yes | shared lifecycle + catalog |
+| triangle | shape | 3–3 | yes | yes | shared lifecycle + catalog |
+| polyline | shape | 2–128 | yes | yes | shared lifecycle + catalog |
+| path | shape | 2–256 | yes | yes | shared lifecycle + catalog |
+| brush | shape | 2–512 | yes | yes | shared lifecycle + catalog |
+| freehand | shape | 2–512 | yes | yes | shared lifecycle + catalog |
+| highlighter | shape | 2–512 | yes | yes | shared lifecycle + catalog |
+| arc | shape | 3–3 | yes | yes | shared lifecycle + catalog |
+| curve | shape | 3–3 | yes | yes | shared lifecycle + catalog |
+| fibonacci-channel | channel | 3–3 | yes | yes | shared lifecycle + catalog |
+| fibonacci-time-zones | fibonacci | 2–2 | yes | yes | shared lifecycle + catalog |
+| fibonacci-time-zone | fibonacci | 2–2 | yes | yes | shared lifecycle + catalog |
+| fibonacci-circles | fibonacci | 2–2 | yes | yes | shared lifecycle + catalog |
+| fibonacci-arcs | fibonacci | 2–2 | yes | yes | shared lifecycle + catalog |
+| fibonacci-fan | fibonacci | 2–2 | yes | yes | shared lifecycle + catalog |
+| fibonacci-wedge | fibonacci | 3–3 | yes | yes | shared lifecycle + catalog |
+| gann-fan | gann | 2–2 | yes | yes | shared lifecycle + catalog |
+| gann-box | gann | 2–2 | yes | yes | shared lifecycle + catalog |
+| abcd | pattern | 4–4 | yes | yes | shared lifecycle + catalog |
+| xabcd | pattern | 5–5 | yes | yes | shared lifecycle + catalog |
+| head-and-shoulders | pattern | 5–5 | yes | yes | shared lifecycle + catalog |
+| triangle-pattern | pattern | 3–3 | yes | yes | shared lifecycle + catalog |
+| elliott-wave-impulse | pattern | 6–6 | yes | yes | shared lifecycle + catalog |
+| elliott-wave-correction | pattern | 4–4 | yes | yes | shared lifecycle + catalog |
+| cyclic-lines | cyclic | 2–2 | yes | yes | shared lifecycle + catalog |
+| date-price-range | measurement | 2–2 | yes | yes | shared lifecycle + catalog |
+| ruler | measurement | 2–2 | yes | yes | shared lifecycle + catalog |
+| risk-reward | trend | 3–3 | yes | yes | shared lifecycle + catalog |
+| forecast-projection | forecast | 3–3 | yes | yes | shared lifecycle + catalog |
+| anchored-vwap | volume | 1–1 | yes | yes | specialized + shared lifecycle |
+| anchored-text | annotation | 1–1 | yes | yes | shared lifecycle + catalog |
+| note | annotation | 1–1 | yes | yes | shared lifecycle + catalog |
+| callout | annotation | 2–2 | yes | yes | shared lifecycle + catalog |
+| price-label | annotation | 1–1 | yes | yes | shared lifecycle + catalog |
+| arrow-marker | annotation | 1–1 | yes | yes | shared lifecycle + catalog |
+| flag-marker | annotation | 1–1 | yes | yes | shared lifecycle + catalog |
+| vertical-annotation-label | annotation | 1–1 | yes | yes | shared lifecycle + catalog |
+| horizontal-annotation-label | annotation | 1–1 | yes | yes | shared lifecycle + catalog |
+| disjoint-channel | channel | 4–4 | yes | yes | specialized + shared lifecycle |
+| double-curve | shape | 4–4 | yes | yes | specialized + shared lifecycle |
+| fibonacci-trend-time | fibonacci | 3–3 | yes | yes | specialized + shared lifecycle |
+| fibonacci-speed-resistance-fan | fibonacci | 2–2 | yes | yes | shared lifecycle + catalog |
+| fibonacci-speed-resistance-arcs | fibonacci | 2–2 | yes | yes | specialized + shared lifecycle |
+| fibonacci-spiral | fibonacci | 2–2 | yes | yes | specialized + shared lifecycle |
+| pitchfan | pitchfork | 3–3 | yes | yes | shared lifecycle + catalog |
+| gann-square | gann | 2–2 | yes | yes | shared lifecycle + catalog |
+| gann-square-fixed | gann | 2–2 | yes | yes | specialized + shared lifecycle |
+| cypher | pattern | 5–5 | yes | yes | shared lifecycle + catalog |
+| three-drives | pattern | 6–6 | yes | yes | shared lifecycle + catalog |
+| time-cycles | cyclic | 2–2 | yes | yes | shared lifecycle + catalog |
+| sine-line | cyclic | 2–2 | yes | yes | shared lifecycle + catalog |
+| measure | measurement | 2–2 | yes | yes | shared lifecycle + catalog |
+| bars-pattern | forecast | 3–3 | yes | yes | shared lifecycle + catalog |
+| ghost-feed | forecast | 2–2 | yes | yes | shared lifecycle + catalog |
+| sector | shape | 3–3 | yes | yes | specialized + shared lifecycle |
+| fixed-range-volume-profile | volume | 2–2 | yes | yes | specialized + shared lifecycle |
+| anchored-volume-profile | volume | 1–2 | yes | yes | shared lifecycle + catalog |
+| price-note | annotation | 1–1 | yes | yes | shared lifecycle + catalog |
+| pin | annotation | 1–1 | yes | yes | shared lifecycle + catalog |
+| table | annotation | 2–2 | yes | yes | specialized + shared lifecycle |
+| comment | annotation | 1–1 | yes | yes | shared lifecycle + catalog |
+| signpost | annotation | 2–2 | yes | yes | shared lifecycle + catalog |
+| image | annotation | 2–2 | yes | yes | specialized + shared lifecycle |
+| icon | annotation | 1–1 | yes | yes | shared lifecycle + catalog |
+| sticker | annotation | 1–1 | yes | yes | shared lifecycle + catalog |
+| arrow-marks | annotation | 2–128 | yes | yes | shared lifecycle + catalog |
 
 ## Compatibility aliases
 
@@ -126,7 +126,7 @@ no drawing definition or alias. It extended deterministic hit-test evidence to
 worst-case no-hit queries at 100, 1,000 and 5,000 objects and retained exact
 agreement with the prior snapshot reference. It did not add individual
 specialized financial-geometry or complete interaction cases for each
-canonical tool. Rows marked `catalog contract` remain registration/geometry
+canonical tool. Rows marked `shared lifecycle + catalog` remain registration/geometry
 availability evidence and must not be read as full per-tool create, preview,
 selection, anchor edit, object move, style, serialize/restore, lock/visibility
 and history coverage. See

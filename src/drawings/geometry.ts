@@ -1473,7 +1473,38 @@ function gannBoxGeometry(snapshot: DrawingSnapshot, converter: DrawingCoordinate
 }
 
 function createPatternTool(type: string, minPoints: number, maxPoints: number): DrawingToolDefinition {
-  return createPolylineTool(type, minPoints, maxPoints, false);
+  return {
+    type,
+    minPoints,
+    maxPoints,
+    validate: requireAtLeast(minPoints, maxPoints),
+    getGeometry: (snapshot, converter) => createPatternToolGeometry(snapshot, converter, type, true),
+    hitTest: (snapshot, x, y, converter, _bounds, tolerance) => geometryHit(createPatternToolGeometry(snapshot, converter, type), x, y, tolerance) ? nearestPointIndex(snapshot, x, y, converter) : -1,
+  };
+}
+
+function patternAnchorLabels(type: string, count: number): ReadonlyArray<readonly [number, string]> {
+  if (type === "head-and-shoulders" && count === 5) return [[0, "LS"], [2, "H"], [4, "RS"]];
+  if (type === "elliott-wave-impulse" && count === 6) return [[1, "1"], [2, "2"], [3, "3"], [4, "4"], [5, "5"]];
+  if (type === "elliott-wave-correction" && count === 4) return [[1, "A"], [2, "B"], [3, "C"]];
+  if (type === "three-drives" && count === 6) return [[1, "Drive 1"], [3, "Drive 2"], [5, "Drive 3"]];
+  const labels = type === "abcd" ? ["A", "B", "C", "D"]
+    : type === "xabcd" || type === "cypher" ? ["X", "A", "B", "C", "D"]
+      : [];
+  return labels.slice(0, count).map((label, index) => [index, label] as const);
+}
+
+function createPatternToolGeometry(snapshot: DrawingSnapshot, converter: DrawingCoordinateConverter, type: string, labelNeckline = false): readonly DrawingGeometry[] {
+  const points = snapshot.points.map((point) => screenPoint(point, converter));
+  const geometry: DrawingGeometry[] = [{ kind: "polyline", points, ...(type === "triangle-pattern" ? { closed: true } : {}) }];
+  if (type === "head-and-shoulders" && points.length === 5) geometry.push({ kind: "line", from: points[1]!, to: points[3]!, ...(labelNeckline ? { label: "Neckline" } : {}) });
+  if (snapshot.style.showLabels !== false) {
+    for (const [index, label] of patternAnchorLabels(type, points.length)) {
+      const point = points[index];
+      if (point !== undefined) geometry.push({ kind: "text", x: point.x + 5, y: point.y - 7, text: label });
+    }
+  }
+  return geometry;
 }
 
 function createCyclicLinesTool(): DrawingToolDefinition {

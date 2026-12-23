@@ -6,7 +6,7 @@ import {
   DrawingLifecycleError,
   DrawingValidationError,
 } from "../src/index.js";
-import type { DrawingToolDefinition } from "../src/index.js";
+import type { DrawingGeometry, DrawingSnapshot, DrawingToolDefinition } from "../src/index.js";
 import { resolveDrawingSnap } from "../src/drawings/snapping.js";
 
 const converter = {
@@ -57,6 +57,75 @@ test("professional drawing tools reuse geometry, hit testing, and validation con
   assert.throws(() => engine.create("parallel-channel", { points: [{ time: 10, price: 20 }, { time: 10, price: 20 }, { time: 10, price: 30 }] }), DrawingValidationError);
 });
 
+test("financial and pattern tools match deterministic geometry references", () => {
+  const engine = new DrawingEngine();
+  const retracement = engine.create("fibonacci-retracement", { points: [{ time: 10, price: 20 }, { time: 90, price: 80 }] });
+  const retracementGeometry = engine.getTool("fibonacci-retracement").getGeometry(retracement.getSnapshot(), converter, bounds);
+  assert.deepEqual(retracementGeometry[0], { kind: "line", from: { x: 10, y: 80 }, to: { x: 100, y: 80 }, label: "0.0%" });
+  assert.deepEqual(retracementGeometry[3], { kind: "line", from: { x: 10, y: 50 }, to: { x: 100, y: 50 }, label: "50.0%" });
+
+  const extension = engine.create("fibonacci-extension", { points: [{ time: 10, price: 20 }, { time: 30, price: 40 }, { time: 50, price: 30 }] });
+  const extensionGeometry = engine.getTool("fibonacci-extension").getGeometry(extension.getSnapshot(), converter, bounds);
+  assert.equal(extensionGeometry[4]?.kind, "line");
+  if (extensionGeometry[4]?.kind === "line") {
+    assert.equal(extensionGeometry[4].from.y, 37.64);
+    assert.equal(extensionGeometry[4].label, "161.8%");
+  }
+
+  const ray = engine.create("ray", { points: [{ time: 10, price: 20 }, { time: 20, price: 30 }] });
+  const extended = engine.create("extended-line", { points: [{ time: 10, price: 20 }, { time: 20, price: 30 }] });
+  const rayLine = engine.getTool("ray").getGeometry(ray.getSnapshot(), converter, bounds)[0];
+  const extendedLine = engine.getTool("extended-line").getGeometry(extended.getSnapshot(), converter, bounds)[0];
+  assert.deepEqual(rayLine, { kind: "line", from: { x: 10, y: 80 }, to: { x: 90, y: 0 } });
+  assert.deepEqual(extendedLine, { kind: "line", from: { x: 0, y: 90 }, to: { x: 90, y: 0 } });
+
+  const pitchfork = engine.create("pitchfork", { points: [{ time: 10, price: 10 }, { time: 30, price: 40 }, { time: 50, price: 20 }] });
+  const pitchforkGeometry = engine.getTool("pitchfork").getGeometry(pitchfork.getSnapshot(), converter, bounds);
+  assert.equal(pitchforkGeometry.length, 3);
+  const pitchforkAnchors = [{ x: 10, y: 90 }, { x: 30, y: 60 }, { x: 50, y: 80 }];
+  const pitchforkMedian = { x: 40, y: 70 };
+  pitchforkGeometry.forEach((geometry, index) => {
+    assert.equal(geometry.kind, "line");
+    if (geometry.kind === "line") {
+      assert.ok(distanceToSegment(pitchforkAnchors[index]!, geometry.from, geometry.to) < 1e-8, "each fork leg must retain its anchor");
+      assert.ok(distanceToSegment(pitchforkMedian, geometry.from, geometry.to) < 1e-8, "each fork leg must converge at the median point");
+    }
+  });
+
+  const long = engine.create("long-position", { points: [{ time: 10, price: 100 }, { time: 20, price: 90 }, { time: 40, price: 120 }] });
+  const positionGeometry = engine.getTool("long-position").getGeometry(long.getSnapshot(), converter, bounds);
+  assert.equal(positionGeometry.length, 5);
+  assert.deepEqual(positionGeometry.slice(2), [
+    { kind: "line", from: { x: 10, y: 0 }, to: { x: 40, y: 0 }, label: "Entry 100.00" },
+    { kind: "line", from: { x: 10, y: 10 }, to: { x: 40, y: 10 }, label: "Stop 90.00" },
+    { kind: "line", from: { x: 10, y: -20 }, to: { x: 40, y: -20 }, label: "Target 120.00 · R:R 2.00" },
+  ]);
+
+  const vwap = engine.create("anchored-vwap", {
+    points: [{ time: 10, price: 20 }],
+    inputs: { rows: [{ time: 10, close: 20, volume: 10 }, { time: 20, close: 30, volume: 30 }] },
+  });
+  const vwapGeometry = engine.getTool("anchored-vwap").getGeometry(vwap.getSnapshot(), converter, bounds);
+  assert.deepEqual(vwapGeometry[1], { kind: "polyline", points: [{ x: 10, y: 80 }, { x: 20, y: 72.5 }] });
+
+  const headAndShoulders = engine.create("head-and-shoulders", {
+    points: [{ time: 10, price: 60 }, { time: 20, price: 40 }, { time: 30, price: 80 }, { time: 40, price: 40 }, { time: 50, price: 60 }],
+  });
+  const hsGeometry = engine.getTool("head-and-shoulders").getGeometry(headAndShoulders.getSnapshot(), converter, bounds);
+  assert.deepEqual(hsGeometry[1], { kind: "line", from: { x: 20, y: 60 }, to: { x: 40, y: 60 }, label: "Neckline" });
+  assert.ok(hsGeometry.some((geometry) => geometry.kind === "text" && geometry.text === "LS"));
+  assert.ok(hsGeometry.some((geometry) => geometry.kind === "text" && geometry.text === "H"));
+  assert.ok(hsGeometry.some((geometry) => geometry.kind === "text" && geometry.text === "RS"));
+
+  const impulse = engine.create("elliott-wave-impulse", { points: fixturePoints(engine.getTool("elliott-wave-impulse")) });
+  const impulseGeometry = engine.getTool("elliott-wave-impulse").getGeometry(impulse.getSnapshot(), converter, bounds);
+  assert.deepEqual(impulseGeometry.filter((geometry) => geometry.kind === "text").map((geometry) => geometry.kind === "text" ? geometry.text : ""), ["1", "2", "3", "4", "5"]);
+  const trianglePattern = engine.create("triangle-pattern", { points: fixturePoints(engine.getTool("triangle-pattern")) });
+  const triangleGeometry = engine.getTool("triangle-pattern").getGeometry(trianglePattern.getSnapshot(), converter, bounds)[0];
+  assert.equal(triangleGeometry?.kind, "polyline");
+  assert.equal(triangleGeometry?.kind === "polyline" ? triangleGeometry.closed : undefined, true);
+});
+
 test("expanded drawing registry exposes functional geometry for each built-in catalog entry", () => {
   const engine = new DrawingEngine();
   const textTypes = new Set(["text", "anchored-text", "note", "callout"]);
@@ -76,6 +145,112 @@ test("expanded drawing registry exposes functional geometry for each built-in ca
   }
   assert.ok(builtInDrawingTools.length >= 60, "the registry should cover the broad drawing catalog");
 });
+
+test("every canonical drawing definition satisfies the shared creation, editing, persistence, and history contract", () => {
+  const canonicalTools = builtInDrawingTools.filter((tool) => tool.aliasOf === undefined);
+  assert.equal(canonicalTools.length, 96);
+  const textTypes = new Set(["text", "anchored-text", "note", "callout", "comment", "price-note"]);
+
+  for (const tool of canonicalTools) {
+    const points = fixturePoints(tool);
+    const options = { points, ...(textTypes.has(tool.type) ? { text: `${tool.type} fixture` } : {}) };
+    const engine = new DrawingEngine();
+    const drawing = engine.create(tool.type, options);
+    const initial = engine.get(drawing.id);
+    const item = engine.getRenderItems(converter, bounds).find((candidate) => candidate.snapshot.id === drawing.id);
+    assert.ok(item?.geometries.length, `${tool.type} must produce creation geometry`);
+
+    const tooFew: DrawingSnapshot = { ...initial, points: points.slice(0, tool.minPoints - 1) };
+    assert.throws(() => tool.validate(tooFew), DrawingValidationError, `${tool.type} must reject fewer than its required anchors`);
+    const invalidAnchor: DrawingSnapshot = { ...initial, points: points.map((point, index) => index === 0 ? { ...point, price: Number.NaN } : point) };
+    assert.throws(() => tool.validate(invalidAnchor), DrawingValidationError, `${tool.type} must reject invalid anchors`);
+    if (Number.isFinite(tool.maxPoints) && points.length < tool.maxPoints) {
+      const tooMany: DrawingSnapshot = {
+        ...initial,
+        points: [...points, ...Array.from({ length: tool.maxPoints - points.length + 1 }, (_, index) => ({ time: 90 + index, price: 37 + index }))],
+      };
+      assert.throws(() => tool.validate(tooMany), DrawingValidationError, `${tool.type} must enforce its maximum anchor count`);
+    }
+
+    const hit = hitProbe(tool, initial, item.geometries);
+    assert.ok(hit !== null, `${tool.type} must be selectable on its visible geometry`);
+    assert.equal(engine.hitTest(hit!.x, hit!.y, converter, bounds)?.id, drawing.id, `${tool.type} must participate in engine selection`);
+
+    const movedAnchor = { time: initial.points[0]!.time + 1, price: initial.points[0]!.price + 0.25 };
+    engine.movePoint(drawing.id, 0, movedAnchor);
+    assert.deepEqual(engine.get(drawing.id).points[0], movedAnchor, `${tool.type} must support anchor movement`);
+    engine.move(drawing.id, 2, 1);
+    assert.deepEqual(engine.get(drawing.id).points[0], { time: movedAnchor.time + 2, price: movedAnchor.price + 1 }, `${tool.type} must support whole-object movement`);
+    engine.setStyle(drawing.id, { lineWidth: 2, color: "#2864dc" });
+    assert.equal(engine.get(drawing.id).style.lineWidth, 2, `${tool.type} must accept relevant common style edits`);
+
+    const beforePreview = engine.serialize();
+    engine.preview(drawing.id, { name: `${tool.type} draft`, style: { color: "#e04b4b" } });
+    assert.equal(engine.get(drawing.id).name, `${tool.type} draft`);
+    assert.deepEqual(engine.serialize(), beforePreview, `${tool.type} preview must not leak into persistence`);
+    engine.clearPreview(drawing.id);
+    assert.deepEqual(engine.serialize(), beforePreview, `${tool.type} cancellation must not mutate committed state`);
+    engine.preview(drawing.id, { style: { color: "#e04b4b" } });
+    assert.equal(engine.commitPreview(drawing.id), true);
+    assert.equal(engine.get(drawing.id).style.color, "#e04b4b");
+    assert.equal(engine.undo(), true);
+    assert.equal(engine.get(drawing.id).style.color, "#2864dc");
+    assert.equal(engine.redo(), true);
+    assert.equal(engine.get(drawing.id).style.color, "#e04b4b");
+
+    engine.setVisible(drawing.id, false);
+    assert.equal(engine.getRenderItems(converter, bounds).some((candidate) => candidate.snapshot.id === drawing.id), false, `${tool.type} hidden drawings must not render`);
+    engine.setVisible(drawing.id, true);
+    engine.setLocked(drawing.id, true);
+    const locked = engine.get(drawing.id);
+    engine.move(drawing.id, 5, 5);
+    engine.movePoint(drawing.id, 0, { time: locked.points[0]!.time + 5, price: locked.points[0]!.price + 5 });
+    assert.deepEqual(engine.get(drawing.id), locked, `${tool.type} locked drawings must not move`);
+    engine.setLocked(drawing.id, false);
+
+    const document = engine.serialize();
+    const restored = new DrawingEngine();
+    restored.restore(document);
+    assert.deepEqual(restored.serialize(), document, `${tool.type} must serialize and restore`);
+    engine.remove(drawing.id);
+    assert.equal(engine.getCommittedAll().length, 0);
+    assert.equal(engine.undo(), true, `${tool.type} deletion must be undoable`);
+    assert.equal(engine.getCommittedAll().length, 1);
+    assert.equal(engine.redo(), true, `${tool.type} deletion must be redoable`);
+    assert.equal(engine.getCommittedAll().length, 0);
+    engine.dispose();
+    restored.dispose();
+  }
+});
+
+function fixturePoints(tool: DrawingToolDefinition): Array<{ time: number; price: number }> {
+  if (["long-position", "risk-reward"].includes(tool.type)) return [{ time: 10, price: 100 }, { time: 20, price: 90 }, { time: 40, price: 120 }];
+  if (tool.type === "short-position") return [{ time: 10, price: 100 }, { time: 20, price: 110 }, { time: 40, price: 80 }];
+  return Array.from({ length: tool.minPoints }, (_, index) => ({ time: 10 + index * 10, price: 100 + (index % 2 === 0 ? index * 2 : -index * 2) }));
+}
+
+function distanceToSegment(point: { x: number; y: number }, from: { x: number; y: number }, to: { x: number; y: number }): number {
+  const dx = to.x - from.x;
+  const dy = to.y - from.y;
+  const lengthSquared = dx * dx + dy * dy;
+  const ratio = lengthSquared === 0 ? 0 : Math.max(0, Math.min(1, ((point.x - from.x) * dx + (point.y - from.y) * dy) / lengthSquared));
+  return Math.hypot(point.x - (from.x + ratio * dx), point.y - (from.y + ratio * dy));
+}
+
+function hitProbe(tool: DrawingToolDefinition, snapshot: DrawingSnapshot, geometries: readonly DrawingGeometry[]): { x: number; y: number } | null {
+  const probes = geometries.flatMap((geometry) => {
+    if (geometry.kind === "line") return [{ x: (geometry.from.x + geometry.to.x) / 2, y: (geometry.from.y + geometry.to.y) / 2 }];
+    if (geometry.kind === "rectangle") return [{ x: geometry.left + geometry.width / 2, y: geometry.top }, { x: geometry.left, y: geometry.top + geometry.height / 2 }];
+    if (geometry.kind === "polyline" || geometry.kind === "polygon") return geometry.points.slice(0, -1).map((point, index) => ({ x: (point.x + geometry.points[index + 1]!.x) / 2, y: (point.y + geometry.points[index + 1]!.y) / 2 }));
+    if (geometry.kind === "ellipse") return [{ x: geometry.cx + geometry.rx, y: geometry.cy }];
+    if (geometry.kind === "arc" || geometry.kind === "sector") return [{ x: geometry.cx + geometry.radius * Math.cos((geometry.startAngle + geometry.endAngle) / 2), y: geometry.cy + geometry.radius * Math.sin((geometry.startAngle + geometry.endAngle) / 2) }];
+    if (geometry.kind === "quadratic" || geometry.kind === "cubic") return [{ x: (geometry.from.x + geometry.to.x) / 2, y: (geometry.from.y + geometry.to.y) / 2 }];
+    if (geometry.kind === "histogram") return [{ x: geometry.x + geometry.width / 2, y: geometry.y + geometry.height / 2 }];
+    if (geometry.kind === "table" || geometry.kind === "image") return [{ x: geometry.x + geometry.width / 2, y: geometry.y + geometry.height / 2 }];
+    return [{ x: geometry.x, y: geometry.y }];
+  });
+  return probes.find((probe) => tool.hitTest(snapshot, probe.x, probe.y, converter, bounds, 4) >= 0) ?? null;
+}
 
 test("extended drawing catalog exposes category metadata and specialized geometry", () => {
   const engine = new DrawingEngine();
