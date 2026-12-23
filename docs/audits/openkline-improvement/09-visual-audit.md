@@ -68,3 +68,42 @@ properties and object-tree captures were inspected. Complete overlay collision
 coverage, all requested container/theme/RTL/DPR/backend combinations, and
 large Object Tree rendering remain open. The Task 09.1 report records the
 updated browser and accessibility limitations.
+
+## Task 09.2 responsive re-inspection
+
+The React Studio viewport check covers widths 390, 412, 640, 800 and 1280.
+It found that Firefox could leave the keyboard-focused Import action partly
+outside the mobile workspace-action scroller. The focus handler now measures
+the focused control on the next animation frame and scrolls the horizontal
+container after the browser's native focus movement. The check polls the
+actual focus-visible condition rather than assuming that a scroll has
+finished in the same JavaScript turn. The responsive React suite also verifies
+that the initial Studio chart and primary controls remain visible, and that
+the mobile panel switcher remains obvious.
+
+The vanilla indicator legend now removes disposed indicator handles on the
+chart's `indicatorChange` event and ignores only the stale-handle lifecycle
+error during a concurrent redraw. The complete serial Chromium browser run
+passed the vanilla layout/legend and interaction cases. This fixes a real
+console error seen when indicator removal and workspace restoration left a
+disposed handle in the legend's local list.
+
+Task 09.2 re-captured the Vanilla example at 1440×900, 390×844 and 320×568.
+The 390px layout now shows the RSI, MACD and Stochastic title/value cards in
+the initial viewport. At 320px the chart keeps 460px height so its five panes
+remain readable and the legend cards follow in the page scroll. Canvas2D time
+labels now shift inward at pane edges and adjacent duplicate date labels are
+omitted. Before and after desktop/mobile captures were inspected at full
+resolution; the previously clipped final date is fully visible. The 320px
+capture was also inspected after the larger chart height was restored. Exact
+paths and SHA-256 values are in the external Task 09.2 evidence manifest.
+
+The prior 1440×900 Studio desktop and 390×844 mobile captures were inspected
+at full resolution. The chart and primary controls are visible on desktop;
+mobile shows the active chart and panel switcher, with workspace actions in a
+horizontal scroller. The chart Object Tree still overlaps part of the chart
+and axis in its current overlay position, so collision-free placement across
+all viewport, axis, theme, RTL and renderer combinations remains partially
+open. Widget narrow-container physical touch and WebKit/Mobile Safari visual
+reviews remain environment-blocked. The current task adds focused responsive
+browser evidence; it does not claim full overlay or device coverage.

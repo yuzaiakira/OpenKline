@@ -119,3 +119,68 @@ No relevant backlog item is marked resolved by Task 09.1.
   host lacks `libicu74` and `libflite1`; no physical-device or screen-reader
   verification was done. Automated axe/contrast/focus/keyboard checks passed
   in the available Chromium suites but do not establish WCAG conformance.
+
+## Task 09.2 status update
+
+The ordered implementation, closure matrix, measurements, browser failures and
+remaining criteria are in
+[`11-task-09-2-outstanding-closure.md`](11-task-09-2-outstanding-closure.md).
+Task 09.2 did not start Task 10 and does not mark the broad backlog closed.
+
+- **Object Tree — PARTIAL.** A shared framework-neutral `VirtualList` now
+  powers Workbench, Studio and Widget object lists. Stable identity, bounded
+  visible rows, selection reveal, focus, keyboard handling and scroll anchoring
+  are implemented. The 100/1,000/5,000 synthetic drawing-row run used 14–19
+  rows and 31 DOM descendants; full app-level 5,000-object and all cross-surface
+  group/ownership interaction scenarios are not asserted in one browser test.
+- **OK-015 — PARTIAL.** All 96 canonical definitions have an individual
+  deterministic shared lifecycle case and all are created through the browser
+  catalog workflow. Specialist formula/reference coverage and all backend,
+  pane, scale, RTL and DPR combinations remain uneven. Drawing hit-test
+  reference matches remain correct through 5,000 objects; linear no-hit p95
+  was 0.0771 ms at 1,000 and 0.7698 ms at 5,000, so no spatial index was
+  retained. Canvas2D 1,000-object pan p95 measured 16.7 ms in one run.
+- **OK-004/007/010/011/019 — PARTIAL.** Studio chart-first desktop/mobile,
+  Vanilla indicator labels/values, Widget narrow controls, shared list use and
+  drawing focus behavior were corrected or verified. The Workbench toast can
+  still overlap the lower time-axis region. Vanilla edge labels are now clamped
+  inside the pane and adjacent duplicate date labels are suppressed; 390px
+  keeps the three legend cards above the fold, while 320px preserves 460px of
+  chart height and allows vertical scrolling. Widget physical-device input is
+  not verified, and complete all-surface shared component/state parity remains
+  open.
+- **OK-005 — PARTIAL.** Current 100k HA synchronous preparation was about
+  1.3–1.8 ms, but input-to-next-rAF p95 was 18.3 ms and second-rAF about
+  33.4 ms. Immutable array copying and exact recursive suffix propagation
+  remain. No structural-sharing representation was adopted because published
+  snapshots must remain immutable and no measured implementation established a
+  safe compatibility improvement.
+- **OK-006 — PARTIAL.** Current five-correction p95 was 321.6 ms Canvas2D and
+  216.0 ms software WebGL2. The Canvas2D target and chart-level append target
+  remain open. Public correction calls remain synchronous and propagate exact
+  recursive changes; a new batch API was not added.
+- **OK-022 — PARTIAL; current workload target met.** Current all-17 calculation
+  and add total was 774.4 ms Canvas2D and 758.4 ms software WebGL2. WebGL pane
+  reuse avoids rebuilding unchanged panes. The current first-indicator
+  next-rAF was 15.3 ms; all-indicator next-rAF was 73.2/133.6 ms. Completed
+  paint and GPU completion were unavailable, and the Chromium versions differ
+  from the Task 09.1 reference.
+- **OK-020 — PARTIAL.** Dense and high-scale runs cover 10k/100k/1m, plus
+  one/two/four charts and drawing-list sizes. One-million input-to-next-rAF
+  p95 was about 17 ms, with a 385 ms long task and 335 ms TBT. Browser heap
+  proxies are not RSS or GPU memory. Studio After-New and replacement-empty
+  slopes measured 0.888 and 1.022 MB/cycle. Captured V8 snapshots showed the
+  expected two/five canvas elements strongly rooted through active one/four
+  panel DOM; no extra detached chart canvas appeared in these snapshots. The
+  non-canvas heap slope remains unexplained and is not described as a fixed
+  memory leak.
+- **OK-008/018 — PARTIAL/ENVIRONMENT-BLOCKED.** Managed Chromium and Firefox
+  user-space binaries were used. Available browser assertions passed apart
+  from preserved `ERR_NETWORK_CHANGED` and an intermittent React Worker
+  error; focused cases passed. Full WebKit/Mobile Safari execution is blocked
+  before test startup by host `libicu74` and `libflite1`. Physical-device and
+  screen-reader checks were not available. No retries, sleeps, skips or
+  weakened assertions were added.
+- **Release authorization — OWNER-BLOCKED, unchanged.** No new license or
+  redistribution clearance was asserted, no package was published and no
+  release was created.

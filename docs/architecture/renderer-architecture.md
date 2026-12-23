@@ -213,3 +213,47 @@ The paired visual evidence is outside the repository under `/tmp/openkline-task0
 - One-million-candle loading succeeds but costs about one second for Canvas2D and more for software WebGL2; 1m pan/zoom remains well over 16.7 ms. The current visible geometry builder still scans the visible source span and has no GPU-side LOD cache.
 - A 1,000-drawing pan p95 is near or above the frame target and hit testing has no spatial candidate index. Indicator calculations remain CPU-side in both backends.
 - Same-host software-WebGL results are useful for this implementation comparison, but they do not verify hardware GPU throughput. The browser compatibility suite retains known Mobile Chrome chart-workbench shell failures; the separate compatibility note records exact baseline comparisons and unavailable WebKit environments.
+
+### Task 09.2 pane-geometry reuse and current dense measurements
+
+The software-WebGL2 all-indicator workload now reuses unchanged per-pane
+geometry when indicators are added to another pane. This reduces repeated
+projection/build work without deferring synchronous API operations or changing
+render events. In the current Chromium 156 SwiftShader run, all 17 indicators
+over 100k candles and four panes took 758.4 ms total, with 24 geometry builds,
+39 cache hits, and 113,166,576 uploaded bytes. Canvas2D measured 774.4 ms.
+The same-workload Task 09.1 reference was 1,176.3 ms for software WebGL2 and
+750.7 ms for Canvas2D, but the earlier run used Chromium 158, so the numbers
+are retained as separate observations rather than a strict paired comparison.
+
+The final 100k HA fit and navigation operations measured about 1.3–1.8 ms
+synchronous preparation, but their action-to-next-rAF p95 was about 18.3 ms
+and their second-rAF boundary was about 33.4 ms. This confirms that the
+remaining wait is not HA conversion alone. Dense-series drawing still has
+substantial visible geometry and Canvas2D submission work; next-rAF and
+second-rAF are scheduling boundaries, not completed paint. An O(n) immutable
+output-array copy remains on HA append to protect published snapshots.
+
+At one million candles, the current high-scale run measured 102 ms data
+preparation, 234 ms load, and 16.8–17.0 ms p95 fit/pan/zoom input-to-next-rAF.
+Source and displayed lengths both remained 1,000,008 including range padding.
+The browser heap proxy fell from 280.7 MB before destroy to 115.1 MB after;
+this is not RSS or GPU memory. The run recorded a 385 ms long task and 335 ms
+total blocking time. No claim is made that the historical 1.8 GB RSS
+observation has been fixed because no matched RSS measurement was collected.
+
+In the current 1,000-drawing Canvas2D benchmark, pan input-to-next-rAF p95 was
+16.7 ms. Drawing hit testing remains a deterministic topmost linear scan;
+worst-case no-hit p95 was 0.0771 ms at 1,000 and 0.7698 ms at 5,000 drawings.
+The hit-test timings are much smaller than the chart frame time, so a spatial
+index was not added. Annotation geometry and submission remain the more
+plausible drawing-heavy frame bottleneck. Software-WebGL2 still requires a
+matched current 1,000-drawing pan run before its earlier 44.3 ms p95 can be
+replaced.
+
+Current raw logs, hardware/browser details and hashes are retained outside
+the product tree in the private Task 09.2 evidence directory. The scripts
+measure synchronous work, action-to-next-rAF and available heap proxies
+separately. No completed paint or GPU completion measurement was available;
+the hybrid path did not expose a valid asynchronous timer-query sample in
+this run.

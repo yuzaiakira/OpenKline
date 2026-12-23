@@ -111,14 +111,17 @@ draft has not yet produced an object.
 
 ## Verification boundary
 
-The unit suite checks registry contracts, declared anchor bounds, geometry
-availability, selected family-specific financial shapes, previews, z-order,
-history, serialization, and a custom tool. A deterministic randomized test
-compares cached hit testing with the defensive snapshot reference after
-mutations and restoration. This is not per-tool proof of all financial
-semantics, every browser input sequence, or all pane/axis combinations. The
-Task 09 report records browser, accessibility, and benchmark evidence and any
-remaining gaps.
+The unit suite represents every canonical definition in a deterministic
+shared lifecycle case: anchor bounds/validation, non-empty geometry, a
+positive hit on generated geometry, selection, first-anchor and whole-object
+movement, common styling, preview cancel/commit, undo/redo, visibility, lock,
+serialization/restoration, and deletion history. Separate reference cases
+cover selected financial and geometric formulas. The shared case is not
+per-tool proof of exact formula semantics, all variable-length anchors,
+tool-specific inputs/styles, or every browser input sequence. A deterministic
+randomized test compares cached hit testing with the defensive snapshot
+reference after mutations and restoration. The Task 09.2 closure report
+records browser, accessibility, and benchmark evidence and remaining gaps.
 
 Task 09.1 kept the drawing implementation and registered inventory unchanged.
 Its expanded deterministic hit-test workload compares distributed/offscreen,
@@ -126,7 +129,27 @@ dense-overlap and guaranteed no-hit queries at 100, 1,000 and 5,000 drawings.
 The cached z-order scan matches the prior snapshot reference, but remains
 linear in the number of candidates. The 1,000-drawing Canvas2D pan p95 was
 17.6 ms, so the 16.7 ms objective remains unmet. No spatial index was
-implemented or benchmarked in this task. The full drawing-tool matrix remains
-family-level for many definitions; a populated registry and non-empty geometry
-do not prove full financial-semantic, selection, editing, persistence and
-undo/redo correctness for each tool.
+implemented because measured hit testing was already below 1 ms p95 at 5,000
+objects while chart pan remained materially slower. The shared interaction
+fixture now covers common engine semantics for all canonical definitions; the
+exact financial formula and specialist input behavior remain family-level for
+many tools. A populated registry and non-empty geometry do not prove those
+specialist semantics.
+
+## Task 09.2 Object Tree and lifecycle update
+
+Workbench and Studio object lists, plus the retained Widget Object Tree
+integration, use the framework-neutral `VirtualList`. Its fixed-height window
+retains stable keyed row nodes with five rows of overscan, accessible listitem
+semantics, focus tracking, selected-row reveal, and scroll anchoring. Search
+filters model rows before updating the bounded DOM. The browser benchmark
+exercises 100, 1,000 and 5,000 deterministic rows and records update/filter/
+selection/mutation time and rendered node count. It measures the shared list
+fixture rather than a fully populated live Studio or Workbench chart; that
+integration boundary remains explicit.
+
+Drawing render geometry continues to use one shared converter and one
+Canvas2D annotation consumer in both Canvas2D and WebGL2 modes. The cached
+topmost-order hit-test result remains reference-equivalent. Large annotation
+geometry preparation and Canvas2D submission remain the relevant pan
+bottleneck. See the Task 09.2 closure report for matched measurements.
