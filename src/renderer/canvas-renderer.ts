@@ -7,7 +7,7 @@ import type { PaneBounds } from "../core/chart-coordinates.js";
 import type { ChartCoordinateSystem } from "../core/chart-coordinates.js";
 import type { ChartRenderer, CurrentPriceMarker, RendererDataSnapshot, RendererFrame, RendererOverlayFrame, RenderOptions } from "./contract.js";
 import { CanvasAnnotationPainter } from "./canvas-annotation-painter.js";
-import { normalizeLineWidth, normalizeOpacity } from "./canvas-paint-utils.js";
+import { fitCanvasLabelToBounds, normalizeLineWidth, normalizeOpacity } from "./canvas-paint-utils.js";
 
 export class CanvasRenderer implements ChartRenderer {
   public readonly capabilities = {
@@ -204,7 +204,7 @@ export class CanvasRenderer implements ChartRenderer {
       this.annotations.drawPluginOverlays(context, scene.overlays, mainPane, lastPane, theme);
     }
     const lastPane = panes[panes.length - 1];
-    if (lastPane !== undefined) this.drawTimeLabels(context, timeScale, lastPane.bottom, theme, options);
+    if (lastPane !== undefined) this.drawTimeLabels(context, timeScale, lastPane, theme, options);
     this.overlayState = { revision: frame.revision, data, size: coordinates.size, theme, options, coordinates };
     this.baseFrame = null;
     if (crosshair !== null) {
@@ -633,7 +633,7 @@ export class CanvasRenderer implements ChartRenderer {
     context.restore();
   }
 
-  private drawTimeLabels(context: CanvasRenderingContext2D, timeScale: TimeScale, y: number, theme: ChartTheme, options: RenderOptions): void {
+  private drawTimeLabels(context: CanvasRenderingContext2D, timeScale: TimeScale, pane: PaneBounds, theme: ChartTheme, options: RenderOptions): void {
     context.fillStyle = theme.text;
     context.font = "12px system-ui, sans-serif";
     context.textAlign = "center";
@@ -642,12 +642,16 @@ export class CanvasRenderer implements ChartRenderer {
       .map((tick) => ({ ...tick, x: timeScale.xForTime(tick.time) }))
       .sort((left, right) => left.x - right.x);
     let rightmostLabel = Number.NEGATIVE_INFINITY;
+    let previousLabel: string | undefined;
     for (const tick of ticks) {
+      if (tick.label === previousLabel) continue;
+      previousLabel = tick.label;
       const width = context.measureText(tick.label).width;
-      const left = tick.x - width / 2;
-      if (left < rightmostLabel + 8) continue;
-      context.fillText(tick.label, tick.x, y + 8);
-      rightmostLabel = tick.x + width / 2;
+      const placement = fitCanvasLabelToBounds(tick.x, width, pane.left, pane.right);
+      if (placement === null || placement.left < rightmostLabel + 8) continue;
+      context.textAlign = placement.align;
+      context.fillText(tick.label, placement.x, pane.bottom + 8);
+      rightmostLabel = placement.right;
     }
   }
 

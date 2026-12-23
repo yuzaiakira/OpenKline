@@ -4,6 +4,7 @@ import test from "node:test";
 import { ChartModel } from "../src/core/chart-model.js";
 import { createChartCoordinateSystem, deviceToLogicalPixel, logicalToDevicePixel } from "../src/core/chart-coordinates.js";
 import { RenderScheduler, type FrameClock } from "../src/renderer/render-scheduler.js";
+import { fitCanvasLabelToBounds } from "../src/renderer/canvas-paint-utils.js";
 import type { RendererInvalidation } from "../src/renderer/contract.js";
 
 class ControlledFrameClock implements FrameClock {
@@ -109,6 +110,29 @@ test("render scheduler disposal cancels pending frames and isolates chart instan
   assert.deepEqual(right, [["layout"]]);
   rightScheduler.request("data", "sync");
   assert.deepEqual(right, [["layout"], ["data"]]);
+});
+
+test("time-axis labels stay inside pane bounds at both edges", () => {
+  assert.deepEqual(fitCanvasLabelToBounds(4, 20, 0, 100), {
+    x: 20,
+    align: "right",
+    left: 0,
+    right: 20,
+  });
+  assert.deepEqual(fitCanvasLabelToBounds(96, 20, 0, 100), {
+    x: 80,
+    align: "left",
+    left: 80,
+    right: 100,
+  });
+  assert.deepEqual(fitCanvasLabelToBounds(50, 20, 0, 100), {
+    x: 50,
+    align: "center",
+    left: 40,
+    right: 60,
+  });
+  assert.equal(fitCanvasLabelToBounds(50, 101, 0, 100), null);
+  assert.equal(fitCanvasLabelToBounds(Number.NaN, 10, 0, 100), null);
 });
 
 test("Chart core stays behind the renderer port and the concrete backend remains in composition", async () => {

@@ -15,7 +15,12 @@
       .indicator-legend ul { display: flex; flex-wrap: wrap; gap: .25rem .65rem; margin: 0; padding: 0; list-style: none; font-size: .78rem; }
       .indicator-legend li { display: flex; gap: .25rem; color: #94a3b8; }
       .indicator-legend strong { color: #e2e8f0; font-variant-numeric: tabular-nums; }
-      @media (max-width: 600px) { #chart { min-height: 560px; height: 72vh; } }
+      @media (max-width: 600px) {
+        #chart { min-height: 240px; height: min(58vh, calc(100svh - 330px)); }
+        .indicator-legend article { gap: .15rem; padding: .35rem .45rem; }
+        .indicator-legend ul { gap: .2rem .45rem; font-size: .72rem; }
+      }
+      @media (max-width: 360px) { #chart { min-height: 460px; height: 460px; } }
     </style>
   </head>
   <body>
