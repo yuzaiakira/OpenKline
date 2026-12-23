@@ -149,6 +149,19 @@ export class SeriesCollection {
     return !preservesAxis;
   }
 
+  /** @internal Replace an owned indicator output tail without reprocessing its prefix. */
+  // @ts-ignore -- module-local adapter accesses this private method by structural cast below.
+  private replaceDataFromTimeWithAxisChange(id: string, fromTime: number, data: SeriesData, axisIsCoveredByPrimary = false): boolean {
+    const series = this.require(id);
+    if (isCandleSeriesType(series.type) || (data.length > 0 && isCandleData(data))) {
+      throw new Error(`Series ${id} requires time/value point data`);
+    }
+    const preservesAxis = axisIsCoveredByPrimary || this.canAddSeriesTimesWithoutChangingUnion(series, data);
+    (series.store as PointStore).replaceFromTime(fromTime, data as readonly TimeValuePoint[]);
+    if (!preservesAxis) this.invalidateTimes();
+    return !preservesAxis;
+  }
+
   /** @internal Read the store-owned source without copying for internal calculations. */
   // @ts-ignore -- module-local adapter accesses this private method by structural cast below.
   private getDataView(id: string, cutoffTime: number | null = null): readonly SeriesPoint[] {
@@ -449,6 +462,7 @@ export class SeriesCollection {
 interface SeriesCollectionInternal {
   setDataWithAxisChange(id: string, data: SeriesData): boolean;
   adoptDataWithAxisChange(id: string, data: SeriesData, axisIsCoveredByPrimary?: boolean): boolean;
+  replaceDataFromTimeWithAxisChange(id: string, fromTime: number, data: SeriesData, axisIsCoveredByPrimary?: boolean): boolean;
   updateWithAxisChange(id: string, point: SeriesPoint): boolean;
   getDataView(id: string, cutoffTime?: number | null): readonly SeriesPoint[];
   getTimePointsView(): readonly number[];
@@ -465,6 +479,10 @@ export function setSeriesCollectionData(collection: SeriesCollection, id: string
 /** @internal */
 export function adoptSeriesCollectionData(collection: SeriesCollection, id: string, data: SeriesData, axisIsCoveredByPrimary = false): boolean {
   return seriesCollectionInternal(collection).adoptDataWithAxisChange(id, data, axisIsCoveredByPrimary);
+}
+/** @internal Replace a derived series suffix and preserve its unchanged prefix. */
+export function replaceSeriesCollectionDataFromTime(collection: SeriesCollection, id: string, fromTime: number, data: SeriesPoint[], axisIsCoveredByPrimary = false): boolean {
+  return seriesCollectionInternal(collection).replaceDataFromTimeWithAxisChange(id, fromTime, data as SeriesData, axisIsCoveredByPrimary);
 }
 /** @internal */
 export function updateSeriesCollectionPoint(collection: SeriesCollection, id: string, point: SeriesPoint): boolean {

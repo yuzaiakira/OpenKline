@@ -23,7 +23,8 @@ try {
     const sizes = [1_000, 10_000, 100_000];
     const intervalMs = 60_000;
     const start = Date.UTC(2026, 0, 1);
-    const nextFrame = () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    const nextFrame = () => new Promise((resolve) => requestAnimationFrame(resolve));
+    const afterTwoFrames = async () => { await nextFrame(); await nextFrame(); };
     const createCandles = (count) => Array.from({ length: count }, (_, index) => {
       const close = 100 + Math.sin(index / 23) * 4 + index / count;
       return { time: start + index * intervalMs, open: close - 0.5, high: close + 1, low: close - 1, close, volume: 1_000 + (index % 10_000) };
@@ -55,6 +56,58 @@ try {
       const sorted = [...values].sort((left, right) => left - right);
       return Number((sorted[Math.min(sorted.length - 1, Math.max(0, Math.ceil(sorted.length * ratio) - 1))] ?? 0).toFixed(3));
     };
+    const stats = (values) => ({
+      count: values.length,
+      p50Ms: percentile(values, 0.5),
+      p95Ms: percentile(values, 0.95),
+      maxMs: Number(Math.max(...values, 0).toFixed(3)),
+    });
+    const measureVisual = async (action, samples = 8) => {
+      for (let index = 0; index < 2; index += 1) {
+        action(index, true);
+        await afterTwoFrames();
+      }
+      const synchronous = [];
+      const nextRaf = [];
+      const secondRaf = [];
+      for (let index = 0; index < samples; index += 1) {
+        const started = performance.now();
+        action(index, false);
+        synchronous.push(performance.now() - started);
+        await nextFrame();
+        nextRaf.push(performance.now() - started);
+        await nextFrame();
+        secondRaf.push(performance.now() - started);
+      }
+      return {
+        synchronousOperation: stats(synchronous),
+        inputToNextRaf: stats(nextRaf),
+        inputToSecondRaf: stats(secondRaf),
+      };
+    };
+    const measureFit = async (chart, candles, samples = 8) => {
+      const recentFrom = candles[Math.max(0, candles.length - 2_000)]?.time;
+      const recentTo = candles.at(-1)?.time;
+      const fitOnce = async () => {
+        if (recentFrom !== undefined && recentTo !== undefined) chart.setVisibleTimeRange({ from: recentFrom, to: recentTo });
+        await afterTwoFrames();
+        const started = performance.now();
+        chart.fitContent();
+        const synchronousMs = performance.now() - started;
+        await nextFrame();
+        const nextRafMs = performance.now() - started;
+        await nextFrame();
+        return { synchronousMs, nextRafMs, secondRafMs: performance.now() - started };
+      };
+      for (let index = 0; index < 2; index += 1) await fitOnce();
+      const samplesOut = [];
+      for (let index = 0; index < samples; index += 1) samplesOut.push(await fitOnce());
+      return {
+        synchronousOperation: stats(samplesOut.map((item) => item.synchronousMs)),
+        inputToNextRaf: stats(samplesOut.map((item) => item.nextRafMs)),
+        inputToSecondRaf: stats(samplesOut.map((item) => item.secondRafMs)),
+      };
+    };
     for (const size of sizes) {
       const candles = createCandles(size);
       for (const benchmarkCase of cases) {
@@ -68,18 +121,11 @@ try {
         await nextFrame();
         fillRectCalls = 0;
         strokeCalls = 0;
-        const started = performance.now();
-        chart.fitContent();
-        await nextFrame();
-        const fitFrameMs = performance.now() - started;
+        const fit = await measureFit(chart, candles);
         const fitCounts = { fillRect: fillRectCalls, stroke: strokeCalls };
         fillRectCalls = 0;
         strokeCalls = 0;
-        const navigationStarted = performance.now();
-        chart.pan(1);
-        chart.zoom(0.99, 0.5);
-        await nextFrame();
-        const navigationMs = performance.now() - navigationStarted;
+        const navigation = await measureVisual(() => { chart.pan(1); chart.zoom(0.99, 0.5); });
         const navigationCounts = { fillRect: fillRectCalls, stroke: strokeCalls };
         const sourceLength = benchmarkCase.id === "volume" || benchmarkCase.id === "histogram"
           ? chart.getSeriesInfo().find((item) => item.id === `bench-${benchmarkCase.id}`)?.dataLength ?? size
@@ -131,7 +177,7 @@ try {
         chart.destroy();
         const canvasAfterDestroy = root.querySelectorAll("canvas").length;
         root.remove();
-        results.push({ size, series: benchmarkCase.id, sourceLength, fitFrameMs: Number(fitFrameMs.toFixed(3)), navigationMs: Number(navigationMs.toFixed(3)), fitCounts, navigationCounts, ...(heikinAshiMutations === undefined ? {} : { heikinAshiMutations }), canvasBeforeDestroy, canvasAfterDestroy });
+        results.push({ size, series: benchmarkCase.id, sourceLength, fit, navigation, fitCounts, navigationCounts, ...(heikinAshiMutations === undefined ? {} : { heikinAshiMutations }), canvasBeforeDestroy, canvasAfterDestroy });
       }
     }
     contextPrototype.fillRect = originalFillRect;

@@ -53,6 +53,34 @@ export class PointStore<T extends TimeValuePoint = TimeValuePoint> {
     this.recordMutation("reset", 0);
   }
 
+  /** @internal Replace a validated tail while retaining an untouched prefix. */
+  public replaceFromTime(fromTime: number, points: readonly T[]): void {
+    const start = this.findInsertionIndex(fromTime);
+    let previous = this.points[start - 1];
+    let previousStyle = previous === undefined ? undefined : pointRenderStyleKey(previous);
+    const next = this.points.slice(0, start);
+    const nextTimes = this.times.slice(0, start);
+    const transitions = this.colorTransitions.slice(0, this.findColorTransition(start));
+    for (let offset = 0; offset < points.length; offset += 1) {
+      const point = points[offset]!;
+      const index = start + offset;
+      validatePoint(point, index);
+      if (point.time < fromTime) throw new PointValidationError(index, "replacement timestamps must not precede the replacement time");
+      if (previous !== undefined && point.time <= previous.time) throw new PointValidationError(index, "timestamps must be strictly increasing");
+      const style = pointRenderStyleKey(point);
+      if (previousStyle !== undefined && style !== previousStyle) transitions.push(index);
+      next.push({ ...point } as T);
+      nextTimes.push(point.time);
+      previous = point;
+      previousStyle = style;
+    }
+    this.points = next;
+    this.times = nextTimes;
+    this.colorTransitions = transitions;
+    this.blockExtrema = null;
+    this.recordMutation("replace", start);
+  }
+
   /** Adopt a validated, newly allocated internal point snapshot. */
   // @ts-ignore -- module-local adapter accesses this private slot by structural cast below.
   private adoptData(points: T[]): void {

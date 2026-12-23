@@ -2,9 +2,9 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { ChartModel } from "../src/core/chart-model.js";
 import { toHeikinAshi } from "../src/core/candle-series.js";
-import { PointStore, PointValidationError } from "../src/core/point-store.js";
+import { appendPointStoreStyleTransitionIndices, PointStore, PointValidationError } from "../src/core/point-store.js";
 import { CandleStore, getCandleStoreRangeExtremaByTime } from "../src/core/candle-store.js";
-import { getSeriesCollectionDataView, getSeriesCollectionTimePointsView, getSeriesSnapshotRange, getSeriesSnapshotSource, setSeriesCollectionData, updateSeriesCollectionPoint, SeriesCollection } from "../src/core/series-store.js";
+import { getSeriesCollectionDataView, getSeriesCollectionTimePointsView, getSeriesSnapshotRange, getSeriesSnapshotSource, replaceSeriesCollectionDataFromTime, setSeriesCollectionData, updateSeriesCollectionPoint, SeriesCollection } from "../src/core/series-store.js";
 import { getPaneBounds, getPaneScaleRange } from "../src/core/chart-coordinates.js";
 import { prepareCandleRenderPoints, preparePointBandRenderPairs, preparePointRenderPoints, type CandleLodSource, type PointLodSource } from "../src/renderer/candle-lod.js";
 import { TimeScale } from "../src/core/scales.js";
@@ -432,6 +432,44 @@ test("PointStore rejects malformed and duplicate time/value data", () => {
   store.update({ time: 2, value: 3 });
   store.update({ time: 1, value: 2 });
   assert.deepEqual(store.getAll(), [{ time: 1, value: 2 }, { time: 2, value: 3 }]);
+});
+
+test("derived-series tail replacement preserves snapshots and avoids rebuilding the shared time axis", () => {
+  const collection = new SeriesCollection();
+  const candles = collection.add("candlestick", { id: "tail-price" });
+  const indicator = collection.add("line", { id: "tail-indicator" });
+  const source = Array.from({ length: 5 }, (_, index) => ({ time: index + 1, open: 10, high: 12, low: 8, close: 11 }));
+  collection.setData(candles, source);
+  collection.setData(indicator, source.map((candle) => ({ time: candle.time, value: candle.close })));
+  const axis = getSeriesCollectionTimePointsView(collection);
+  const previousView = getSeriesCollectionDataView(collection, indicator);
+
+  assert.equal(replaceSeriesCollectionDataFromTime(collection, indicator, 3, [{ time: 3, value: 30 }, { time: 4, value: 40 }], true), false);
+  assert.deepEqual(getSeriesCollectionDataView(collection, indicator), [{ time: 1, value: 11 }, { time: 2, value: 11 }, { time: 3, value: 30 }, { time: 4, value: 40 }]);
+  assert.deepEqual(previousView, source.map((candle) => ({ time: candle.time, value: candle.close })), "the previously published view stays intact");
+  assert.equal(getSeriesCollectionTimePointsView(collection), axis, "trusted output times remain covered by the primary series");
+
+  replaceSeriesCollectionDataFromTime(collection, indicator, 4, [], true);
+  assert.deepEqual(getSeriesCollectionDataView(collection, indicator), [{ time: 1, value: 11 }, { time: 2, value: 11 }, { time: 3, value: 30 }]);
+});
+
+test("derived-series tail replacement refreshes only the affected point-color boundaries", () => {
+  const store = new PointStore();
+  store.setData([
+    { time: 1, value: 1, color: "red" },
+    { time: 2, value: 2, color: "red" },
+    { time: 3, value: 3, color: "blue" },
+    { time: 4, value: 4, color: "blue" },
+    { time: 5, value: 5, color: "red" },
+  ]);
+  store.replaceFromTime(3, [
+    { time: 3, value: 30, color: "blue" },
+    { time: 4, value: 40, color: "red" },
+    { time: 5, value: 50, color: "red" },
+  ]);
+  const transitions = new Set<number>();
+  appendPointStoreStyleTransitionIndices(store, 0, 5, transitions);
+  assert.deepEqual([...transitions].sort((left, right) => left - right), [1, 2, 3]);
 });
 
 test("ChartModel keeps panes independent while sharing one time viewport", () => {

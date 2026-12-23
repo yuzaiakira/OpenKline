@@ -327,6 +327,8 @@ export class CanvasRenderer implements ChartRenderer {
       pane.left,
       pane.right,
       applyLod ? 1 : 0,
+      source?.revision ?? "",
+      source?.startIndex ?? "",
       timeScale.xForTime(first.time),
       timeScale.xForTime(last.time),
     ].join(":");
@@ -348,7 +350,7 @@ export class CanvasRenderer implements ChartRenderer {
     const first = points[0];
     const last = points.at(-1);
     if (first === undefined || last === undefined) return [];
-    const key = [points.length, pane.left, pane.right, timeScale.xForTime(first.time), timeScale.xForTime(last.time), baseline ?? "", styleMode].join(":");
+    const key = [points.length, pane.left, pane.right, source?.revision ?? "", source?.startIndex ?? "", timeScale.xForTime(first.time), timeScale.xForTime(last.time), baseline ?? "", styleMode].join(":");
     const cached = this.pointRenderCache.get(points);
     if (cached?.key === key) return cached.points;
     const rendered = preparePointRenderPoints(points, timeScale, pane, baseline, source, styleMode);

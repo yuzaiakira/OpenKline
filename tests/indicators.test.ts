@@ -9,6 +9,7 @@ import {
   type IndicatorResult,
 } from "../src/index.js";
 import { shareIndicatorInputView } from "../src/indicators/engine.js";
+import { smaDefinition } from "../src/indicators/builtins.js";
 
 const registry = createDefaultIndicatorRegistry();
 
@@ -394,22 +395,33 @@ test("built-in historical correction suffix caches survive repeated corrections 
     ["WILLIAMS_R", { period: 7 }], ["OBV", {}], ["MFI", { period: 7 }],
     ["ADX", { period: 7 }], ["DONCHIAN_CHANNELS", { period: 7 }], ["KELTNER_CHANNELS", { period: 7, multiplier: 2 }],
   ];
-  const correctedIndex = original.length - 4;
-
   for (const [id, parameters] of definitions) {
     const shared = [...original];
     const updated = registry.create(id, parameters);
     updated.setInput(shareIndicatorInputView(shared));
-    for (const delta of [0.35, -0.2]) {
-      const current = shared[correctedIndex]!;
-      const correction = { ...current, close: current.close + delta, high: Math.max(current.high, current.close + delta), low: Math.min(current.low, current.close + delta) };
-      shared[correctedIndex] = correction;
-      updated.update(correction);
-      const reference = registry.create(id, parameters);
-      reference.setInput(shared);
-      assertIndicatorResultsClose(updated.getResult(), reference.getResult(), `${id} correction checkpoint at delta ${delta}`);
-      reference.dispose();
+    for (const correctedIndex of [0, Math.floor(original.length / 2), original.length - 1]) {
+      for (const delta of [0.35, -0.2]) {
+        const current = shared[correctedIndex]!;
+        const correction = { ...current, close: current.close + delta, high: Math.max(current.high, current.close + delta), low: Math.min(current.low, current.close + delta) };
+        shared[correctedIndex] = correction;
+        updated.update(correction);
+        const reference = registry.create(id, parameters);
+        reference.setInput(shared);
+        assertIndicatorResultsClose(updated.getResult(), reference.getResult(), `${id} correction at index ${correctedIndex}, delta ${delta}`);
+        reference.dispose();
+      }
     }
+
+    const insertionIndex = Math.floor(shared.length / 2);
+    const previous = shared[insertionIndex - 1]!;
+    const next = shared[insertionIndex]!;
+    const inserted = { time: Math.floor((previous.time + next.time) / 2), open: 90, high: 93, low: 88, close: 91, volume: 240 };
+    shared.splice(insertionIndex, 0, inserted);
+    updated.update(inserted);
+    const insertionReference = registry.create(id, parameters);
+    insertionReference.setInput(shared);
+    assertIndicatorResultsClose(updated.getResult(), insertionReference.getResult(), `${id} historical insertion`);
+    insertionReference.dispose();
 
     const appended = { ...candles([91])[0]!, time: shared.at(-1)!.time + 60_000 };
     shared.push(appended);
@@ -485,4 +497,29 @@ test("built-in indicator output remains privately owned while public results are
   assert.ok(exposedPoints);
   exposedPoints[2] = { time: exposedPoints[2]!.time, value: -999 };
   assert.equal(instance.getResult().outputs[0]?.points[2]?.value, 13);
+});
+
+test("a modified built-in definition does not inherit trusted internal result ownership", () => {
+  let externallyOwned: IndicatorResult | undefined;
+  const modified = {
+    ...smaDefinition,
+    calculate: (input: readonly Candle[], parameters: Parameters<typeof smaDefinition.calculate>[1]) => {
+      externallyOwned = smaDefinition.calculate(input, parameters);
+      return externallyOwned;
+    },
+  } satisfies typeof smaDefinition;
+  const customRegistry = createDefaultIndicatorRegistry();
+  assert.equal(customRegistry.unregister("SMA"), true);
+  customRegistry.register(modified);
+  const instance = customRegistry.create("SMA", { period: 2 });
+  instance.setInput(candles([10, 12, 14]));
+
+  const internal = instance.getResultReference?.();
+  assert.ok(internal);
+  assert.notEqual(internal, externallyOwned, "modified calculators must be copied into instance-owned storage");
+  const externalPoint = externallyOwned?.outputs[0]?.points[2] as { time: number; value: number | null } | undefined;
+  assert.ok(externalPoint);
+  (externallyOwned!.outputs[0]!.points as Array<{ time: number; value: number | null }>)[2] = { ...externalPoint, value: -999 };
+  assert.equal(instance.getResult().outputs[0]?.points[2]?.value, 13);
+  instance.dispose();
 });

@@ -68,7 +68,7 @@ class ManagedIndicator implements IndicatorInstance {
   private result: IndicatorResult;
   private incrementalState: unknown;
   private incrementalStateBeforeLatest: unknown;
-  private correctionCheckpoint: { index: number; state: unknown; prefix: IndicatorResult } | undefined;
+  private correctionCheckpoint: { index: number; stateBefore: unknown; stateAfter: unknown } | undefined;
   private usesSharedInput = false;
   private processedInputLength = 0;
   private processedLatestTime: number | undefined;
@@ -229,26 +229,29 @@ class ManagedIndicator implements IndicatorInstance {
       || changedIndex >= input.length
     ) return false;
 
-    const candidateCheckpoint = this.correctionCheckpoint;
-    const checkpoint = candidateCheckpoint !== undefined && candidateCheckpoint.index <= changedIndex
-      ? candidateCheckpoint
-      : undefined;
     const changedTime = input[changedIndex]!.time;
-    let result = checkpoint === undefined
-      ? createResultPrefix(this.result, changedTime)
-      : cloneResultPrefix(checkpoint.prefix);
-    let state = checkpoint === undefined
-      ? this.definition.initializeIncrementalState?.(input.slice(0, changedIndex), this.parameters)
-      : checkpoint.state;
-    const replayStart = checkpoint?.index ?? changedIndex;
+    const checkpoint = this.correctionCheckpoint;
+    let state = checkpoint?.index === changedIndex
+      ? checkpoint.stateBefore
+      : checkpoint !== undefined && checkpoint.index + 1 === changedIndex
+        ? checkpoint.stateAfter
+        : this.definition.initializeIncrementalState?.(input.slice(0, changedIndex), this.parameters);
+    let result = truncateResultFromTime(this.result, changedTime);
+    const stateBeforeChanged = state;
     let stateBeforeLatest: unknown;
+    const requestedLength = this.definition.incrementalInputLength?.(this.parameters);
+    const previousInputCapacity = requestedLength === undefined
+      ? 0
+      : Math.max(0, Math.floor(requestedLength));
+    const previousOutputLengths = result.outputs.map((output) => output.points.length);
     const advance = (index: number): boolean => {
-      const requestedLength = this.definition.incrementalInputLength?.(this.parameters);
       const previousInputStart = requestedLength === undefined
         ? 0
-        : Math.max(0, index - Math.max(0, Math.floor(requestedLength)));
+        : Math.max(0, index - previousInputCapacity);
       const previousInput = input.slice(previousInputStart, index);
-      const previousOutputLengths = result.outputs.map((output) => output.points.length);
+      for (let outputIndex = 0; outputIndex < result.outputs.length; outputIndex += 1) {
+        previousOutputLengths[outputIndex] = result.outputs[outputIndex]!.points.length;
+      }
       if (index === input.length - 1) stateBeforeLatest = state;
       const incremental = calculateIncremental({
         previousInput,
@@ -259,21 +262,19 @@ class ManagedIndicator implements IndicatorInstance {
         parameters: this.parameters,
       });
       if (incremental === undefined) return false;
-      const update = isIncrementalUpdate(incremental) ? incremental : { result: incremental };
-      validateIncrementalResult(update.result, this.definition.metadata, previousOutputLengths, "state" in update);
-      result = update.result;
-      if ("state" in update) state = update.state;
+      const hasState = isIncrementalUpdate(incremental);
+      const nextResult = hasState ? incremental.result : incremental;
+      validateIncrementalResult(nextResult, this.definition.metadata, previousOutputLengths, hasState);
+      result = nextResult;
+      if (hasState && "state" in incremental) state = incremental.state;
       return true;
     };
 
-    for (let index = replayStart; index < changedIndex; index += 1) {
-      if (!advance(index)) return false;
-    }
-    const stateBeforeChanged = state;
-    const prefixBeforeChanged = createResultPrefix(result, changedTime);
+    let stateAfterChanged = state;
     for (let index = changedIndex; index < input.length; index += 1) {
       if (index === input.length - 1) stateBeforeLatest = state;
       if (!advance(index)) return false;
+      if (index === changedIndex) stateAfterChanged = state;
     }
 
     this.result = result;
@@ -281,8 +282,8 @@ class ManagedIndicator implements IndicatorInstance {
     this.incrementalStateBeforeLatest = stateBeforeLatest;
     this.correctionCheckpoint = {
       index: changedIndex,
-      state: stateBeforeChanged,
-      prefix: prefixBeforeChanged,
+      stateBefore: stateBeforeChanged,
+      stateAfter: stateAfterChanged,
     };
     return true;
   }
@@ -318,23 +319,12 @@ function findCandleIndex(input: readonly Candle[], time: number): number {
   return low < input.length && input[low]?.time === time ? low : -1;
 }
 
-function createResultPrefix(result: IndicatorResult, changedTime: number): IndicatorResult {
-  return {
-    indicatorId: result.indicatorId,
-    parameters: { ...result.parameters },
-    outputs: result.outputs.map((output) => ({
-      ...output,
-      points: output.points.slice(0, lowerBoundPointTime(output.points, changedTime)),
-    })),
-  };
-}
-
-function cloneResultPrefix(result: IndicatorResult): IndicatorResult {
-  return {
-    indicatorId: result.indicatorId,
-    parameters: { ...result.parameters },
-    outputs: result.outputs.map((output) => ({ ...output, points: [...output.points] })),
-  };
+function truncateResultFromTime(result: IndicatorResult, changedTime: number): IndicatorResult {
+  for (const output of result.outputs) {
+    const points = output.points as IndicatorPoint[];
+    points.length = lowerBoundPointTime(points, changedTime);
+  }
+  return result;
 }
 
 function lowerBoundPointTime(points: readonly IndicatorPoint[], time: number): number {

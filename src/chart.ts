@@ -1,4 +1,4 @@
-import { ChartModel, getChartModelCandleView, setChartModelOwnedSeriesData, type VisibleChartData } from "./core/chart-model.js";
+import { ChartModel, getChartModelCandleView, replaceChartModelOwnedSeriesDataFromTime, setChartModelOwnedSeriesData, type VisibleChartData } from "./core/chart-model.js";
 import { isCandleSeriesType } from "./core/candle-series.js";
 import { validateCandles } from "./core/candle-store.js";
 import { normalizePriceScaleOptions, normalizePriceScaleRange, TimeScale } from "./core/scales.js";
@@ -5548,7 +5548,7 @@ export class Chart {
   private refreshIndicatorsFromUpdate(candle: Candle, appendOnly: boolean): void {
     for (const state of this.indicators.values()) {
       state.instance.update(candle);
-      this.syncIndicator(state, appendOnly, state.instance.getResultReference?.() ?? state.instance.getResult(), true);
+      this.syncIndicator(state, appendOnly, state.instance.getResultReference?.() ?? state.instance.getResult(), true, appendOnly ? undefined : candle.time);
     }
   }
 
@@ -5615,7 +5615,7 @@ export class Chart {
     delete state.worker;
   }
 
-  private syncIndicator(state: ManagedChartIndicator, appendOnly = false, result = state.instance.getResultReference?.() ?? state.instance.getResult(), preservePrimaryTimeAxis = false): void {
+  private syncIndicator(state: ManagedChartIndicator, appendOnly = false, result = state.instance.getResultReference?.() ?? state.instance.getResult(), preservePrimaryTimeAxis = false, changedFromTime?: number): void {
     const outputs = result.outputs;
     state.outputSeriesIds.forEach((seriesId, index) => {
       const output = outputs[index];
@@ -5624,6 +5624,15 @@ export class Chart {
         if (lastPoint?.value !== null && lastPoint !== undefined) {
           this.model.updateSeries(seriesId, { time: lastPoint.time, value: lastPoint.value });
         }
+        return;
+      }
+      if (changedFromTime !== undefined && output !== undefined && isTrustedBuiltInInstance(state.instance)) {
+        const tail: Array<{ time: number; value: number }> = [];
+        for (let pointIndex = lowerBoundIndicatorTime(output.points, changedFromTime); pointIndex < output.points.length; pointIndex += 1) {
+          const point = output.points[pointIndex]!;
+          if (point.time >= changedFromTime && point.value !== null) tail.push({ time: point.time, value: point.value });
+        }
+        replaceChartModelOwnedSeriesDataFromTime(this.model, seriesId, changedFromTime, tail, preservePrimaryTimeAxis);
         return;
       }
       const data: Array<{ time: number; value: number }> = [];
@@ -6367,6 +6376,17 @@ function lowerBoundCandleTime(candles: readonly Candle[], time: number): number 
   while (low < high) {
     const middle = Math.floor((low + high) / 2);
     if (candles[middle]!.time < time) low = middle + 1;
+    else high = middle;
+  }
+  return low;
+}
+
+function lowerBoundIndicatorTime(points: readonly { readonly time: number }[], time: number): number {
+  let low = 0;
+  let high = points.length;
+  while (low < high) {
+    const middle = Math.floor((low + high) / 2);
+    if ((points[middle]?.time ?? Number.POSITIVE_INFINITY) < time) low = middle + 1;
     else high = middle;
   }
   return low;

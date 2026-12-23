@@ -6,6 +6,7 @@ import {
   getSeriesCollectionTimePointsView,
   setSeriesCollectionData,
   adoptSeriesCollectionData,
+  replaceSeriesCollectionDataFromTime,
   updateSeriesCollectionPoint,
   type SeriesData,
   type SeriesSnapshot,
@@ -153,6 +154,18 @@ export class ChartModel {
     const hadTimePoints = this.collection.getTimePointCount(this.replayCutoffTime) > 0;
     const wasAtLatest = this.followLatest && this.isAtLatest();
     const timeAxisChanged = adoptSeriesCollectionData(this.collection, id, data as SeriesData, axisIsCoveredByPrimary);
+    if (!hadTimePoints) this.resetToLatest();
+    else this.preserveViewportAfterDataChange(wasAtLatest);
+    if (timeAxisChanged) this.invalidateTimeAxis();
+    else this.invalidateVisibleData();
+  }
+
+  /** @internal Adopt only the changed suffix of a trusted derived series. */
+  // @ts-ignore -- module-local adapter accesses this private method by structural cast below.
+  private replaceOwnedSeriesDataFromTime(id: string, fromTime: number, data: SeriesPoint[], axisIsCoveredByPrimary = false): void {
+    const hadTimePoints = this.collection.getTimePointCount(this.replayCutoffTime) > 0;
+    const wasAtLatest = this.followLatest && this.isAtLatest();
+    const timeAxisChanged = replaceSeriesCollectionDataFromTime(this.collection, id, fromTime, data, axisIsCoveredByPrimary);
     if (!hadTimePoints) this.resetToLatest();
     else this.preserveViewportAfterDataChange(wasAtLatest);
     if (timeAxisChanged) this.invalidateTimeAxis();
@@ -494,6 +507,7 @@ export class ChartModel {
 interface ChartModelInternal {
   get allCandlesView(): readonly Candle[];
   setOwnedSeriesData(id: string, data: SeriesPoint[], axisIsCoveredByPrimary?: boolean): void;
+  replaceOwnedSeriesDataFromTime(id: string, fromTime: number, data: SeriesPoint[], axisIsCoveredByPrimary?: boolean): void;
 }
 
 function chartModelInternal(model: ChartModel): ChartModelInternal {
@@ -505,6 +519,10 @@ export function getChartModelCandleView(model: ChartModel): readonly Candle[] { 
 /** @internal Adopt a built-in indicator's newly allocated point output. */
 export function setChartModelOwnedSeriesData(model: ChartModel, id: string, data: SeriesPoint[], axisIsCoveredByPrimary = false): void {
   chartModelInternal(model).setOwnedSeriesData(id, data, axisIsCoveredByPrimary);
+}
+/** @internal Replace only a trusted built-in indicator output suffix. */
+export function replaceChartModelOwnedSeriesDataFromTime(model: ChartModel, id: string, fromTime: number, data: SeriesPoint[], axisIsCoveredByPrimary = false): void {
+  chartModelInternal(model).replaceOwnedSeriesDataFromTime(id, fromTime, data, axisIsCoveredByPrimary);
 }
 
 const MAX_VISIBLE_COUNT = 1_000_000;

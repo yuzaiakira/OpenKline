@@ -32,7 +32,7 @@ try {
       const close = 100 + Math.sin(index / 23) * 4 + index / 1_000_000;
       return { time: start + index * 60_000, open: close - 0.5, high: close + 1, low: close - 1, close, volume: 1_000 + (index % 10_000) };
     });
-    globalThis.__openklineProfileState = { chart, series, data };
+    globalThis.__openklineProfileState = { chart, series, data, root };
   });
   const session = await page.context().newCDPSession(page);
   await session.send("Profiler.enable");
@@ -52,6 +52,56 @@ try {
     const stopped = await session.send("Profiler.stop");
     profiles[phase] = { durationMs: Number(timing.toFixed(3)), topFunctions: summarize(stopped.profile), profile: stopped.profile };
   }
+  await page.evaluate(() => {
+    const previous = globalThis.__openklineProfileState;
+    previous.chart.destroy();
+    previous.root.remove();
+    globalThis.__openklineProfileState = null;
+    globalThis.gc?.();
+  });
+  await page.evaluate(async () => {
+    const module = await import("/dist/src/index.js");
+    const root = document.createElement("div");
+    root.style.cssText = "width: 1200px; height: 620px";
+    document.body.append(root);
+    const chart = module.createChart(root, { width: 1200, height: 620, timeZone: "UTC" });
+    const data = Array.from({ length: 100_000 }, (_, index) => {
+      const close = 100 + Math.sin(index / 23) * 4 + index / 100_000;
+      return { time: Date.UTC(2026, 0, 1) + index * 60_000, open: close - 0.5, high: close + 1, low: close - 1, close, volume: 1_000 + index % 10_000 };
+    });
+    chart.setData(data);
+    chart.fitContent();
+    chart.addIndicator("EMA", { period: 34 });
+    chart.addIndicator("RSI", { period: 14, pane: "new" });
+    globalThis.__openKlineCorrectionProfileState = { chart, root, data };
+  });
+  await session.send("Profiler.start");
+  const correctionTiming = await page.evaluate(() => {
+    const state = globalThis.__openKlineCorrectionProfileState;
+    const started = performance.now();
+    for (let correction = 0; correction < 5; correction += 1) {
+      const index = 50_000 + correction;
+      const source = state.data[index];
+      const delta = (correction + 1) / 100_000;
+      state.chart.update({ ...source, close: source.close + delta, high: source.high + delta });
+    }
+    return performance.now() - started;
+  });
+  const correctionStopped = await session.send("Profiler.stop");
+  profiles.fiveHistoricalCorrections = {
+    candles: 100_000,
+    indicatorIds: ["EMA", "RSI"],
+    correctionTimingMs: Number(correctionTiming.toFixed(3)),
+    topFunctions: summarize(correctionStopped.profile),
+    profile: correctionStopped.profile,
+  };
+  await page.evaluate(() => {
+    const state = globalThis.__openKlineCorrectionProfileState;
+    state.chart.destroy();
+    state.root.remove();
+    globalThis.__openKlineCorrectionProfileState = null;
+    globalThis.gc?.();
+  });
   const result = {
     schemaVersion: 1,
     generatedAt: new Date().toISOString(),
@@ -61,7 +111,7 @@ try {
   };
   mkdirSync(dirname(outputPath), { recursive: true });
   writeFileSync(outputPath, `${JSON.stringify(result, null, 2)}\n`);
-  console.log(JSON.stringify({ outputPath, summary: Object.fromEntries(Object.entries(profiles).map(([key, value]) => [key, { durationMs: value.durationMs, topFunctions: value.topFunctions.slice(0, 12) }])) }, null, 2));
+  console.log(JSON.stringify({ outputPath, summary: Object.fromEntries(Object.entries(profiles).map(([key, value]) => [key, { durationMs: value.durationMs ?? value.correctionTimingMs, topFunctions: value.topFunctions.slice(0, 12) }])) }, null, 2));
   await page.close();
 } finally {
   await browser?.close();
