@@ -6,7 +6,9 @@
  */
 import { spawn } from "node:child_process";
 import { createServer } from "node:net";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { cpus, freemem, totalmem } from "node:os";
+import { dirname } from "node:path";
 import { chromium } from "@playwright/test";
 import { chromiumLaunchOptions } from "./playwright-browser-selection.mjs";
 
@@ -36,6 +38,8 @@ try {
   });
   const page = await browser.newPage({ viewport: { width: 1_440, height: 900 } });
   await page.goto(`${baseUrl}/examples/vanilla/index.html`);
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send("HeapProfiler.enable");
 
   const reports = [];
   for (const panelCount of panelCounts) {
@@ -85,7 +89,7 @@ try {
             style: { color: "#ef4444", lineWidth: 1, locked: false, visible: true },
           });
         }
-        return { chart, candles };
+        return { chart, series, candles };
       });
       await nextFrame();
       const loadMs = performance.now() - loadStarted;
@@ -97,7 +101,7 @@ try {
       const rangeSamples = [];
       const serializeSamples = [];
       const restoreSamples = [];
-      const first = charts[0];
+      let first = charts[0];
       for (let index = 0; index < samples; index += 1) {
         const candle = first.candles[Math.floor(first.candles.length * ((index + 1) / (samples + 1)))];
         const crosshairStarted = performance.now();
@@ -121,13 +125,28 @@ try {
       }
       await nextFrame();
 
+      const replacementStarted = performance.now();
+      for (let replacement = 0; replacement < 5; replacement += 1) {
+        for (let chartIndex = 0; chartIndex < charts.length; chartIndex += 1) {
+          const entry = charts[chartIndex];
+          if (entry === undefined) continue;
+          const replacementData = buildCandles(chartIndex);
+          entry.series.setData(replacementData);
+          entry.candles = replacementData;
+        }
+      }
+      const datasetReplacementMs = performance.now() - replacementStarted;
+      globalThis.gc?.();
+      await nextFrame();
+      globalThis.gc?.();
+      const heapAfterReplacement = performance.memory?.usedJSHeapSize ?? null;
+
       const heapBeforeDispose = performance.memory?.usedJSHeapSize ?? null;
       const registrationBefore = controller.getChartIds().length;
       controller.destroy();
       charts.forEach(({ chart }) => chart.destroy());
       roots.forEach((root) => root.remove());
-      globalThis.gc?.();
-      const heapAfterDispose = performance.memory?.usedJSHeapSize ?? null;
+      const remainingOwnedCanvasesAfterDestroy = roots.reduce((total, root) => total + root.querySelectorAll("canvas").length, 0);
 
       const mountSamples = [];
       let leakedRegistrations = 0;
@@ -154,9 +173,11 @@ try {
         mountSamples.push(performance.now() - started);
       }
       globalThis.gc?.();
+      globalThis.__openKlineLifecycleMemoryHold = { charts, roots, first };
 
       return {
         panelCount: count,
+        explicitGarbageCollectionAvailable: typeof globalThis.gc === "function",
         barsPerPanel: bars,
         drawingsPerPanel: drawings,
         loadMs: Number(loadMs.toFixed(3)),
@@ -165,13 +186,37 @@ try {
         visibleRange: statistics(rangeSamples),
         serializeWorkspace: statistics(serializeSamples),
         restoreWorkspace: statistics(restoreSamples),
+        datasetReplacementCycles: 5,
+        datasetReplacementMs: Number(datasetReplacementMs.toFixed(3)),
         disposeCycle: statistics(mountSamples),
         leakedRegistrationCycles: leakedRegistrations,
+        heapAfterReplacement,
         heapBeforeDispose,
-        heapAfterDispose,
-        remainingOwnedCanvases: roots.reduce((total, root) => total + root.querySelectorAll("canvas").length, 0),
+        heapAfterDisposeRetained: null,
+        heapAfterRelease: null,
+        remainingOwnedCanvases: remainingOwnedCanvasesAfterDestroy,
       };
     }, { panelCount, barCount, drawingCount, iterations, disposeCycles });
+    await cdp.send("HeapProfiler.collectGarbage");
+    report.heapAfterDisposeRetained = await page.evaluate(() => performance.memory?.usedJSHeapSize ?? null);
+    const snapshotPath = process.env.OPENKLINE_MULTI_CHART_HEAP_SNAPSHOT_PATH;
+    if (snapshotPath !== undefined && panelCount === 4) {
+      report.heapSnapshotWhileDestroyedReferencesRetained = await captureHeapSnapshot(cdp, `${snapshotPath}.retained.heapsnapshot`);
+    }
+    await page.evaluate(() => {
+      const held = globalThis.__openKlineLifecycleMemoryHold;
+      if (held !== null && typeof held === "object") {
+        held.charts.length = 0;
+        held.roots.length = 0;
+        held.first = null;
+      }
+      globalThis.__openKlineLifecycleMemoryHold = null;
+    });
+    await cdp.send("HeapProfiler.collectGarbage");
+    report.heapAfterRelease = await page.evaluate(() => performance.memory?.usedJSHeapSize ?? null);
+    if (snapshotPath !== undefined && panelCount === 4) {
+      report.heapSnapshotAfterReferencesReleased = await captureHeapSnapshot(cdp, `${snapshotPath}.released.heapsnapshot`);
+    }
     reports.push(report);
     console.log(JSON.stringify({ multiChartLifecycleProgress: report }));
   }
@@ -189,6 +234,7 @@ try {
       buildMode: "dist ESM via serve-example",
       warmUpPolicy: "none beyond first visual frame after load",
       gcPolicy: "optional globalThis.gc after dispose when exposed",
+      chartReferenceRetention: "heapAfterDisposeRetained is sampled while the destroyed chart entries remain reachable; heapAfterRelease follows clearing chart, series, candle, and root references and another optional GC",
       timingMethod: "performance.now()",
       barCount,
       drawingCount,
@@ -197,6 +243,7 @@ try {
     },
     reports,
   }, null, 2));
+  await cdp.detach();
 } finally {
   await browser?.close();
   server.kill("SIGTERM");
@@ -231,4 +278,42 @@ async function waitForServer(url, server) {
     await new Promise((resolve) => setTimeout(resolve, 100));
   }
   throw new Error(`Timed out waiting for ${url}`);
+}
+
+async function captureHeapSnapshot(cdp, path) {
+  mkdirSync(dirname(path), { recursive: true });
+  const chunks = [];
+  const onChunk = (event) => { chunks.push(event.chunk); };
+  cdp.on("HeapProfiler.addHeapSnapshotChunk", onChunk);
+  try {
+    await cdp.send("HeapProfiler.takeHeapSnapshot", { reportProgress: false, captureNumericValue: true });
+    const text = chunks.join("");
+    writeFileSync(path, text);
+    const snapshot = JSON.parse(text);
+    const nodeFields = snapshot.snapshot.meta.node_fields;
+    const nodeTypeIndex = nodeFields.indexOf("type");
+    const nodeNameIndex = nodeFields.indexOf("name");
+    const nodeSizeIndex = nodeFields.indexOf("self_size");
+    const nodeTypes = snapshot.snapshot.meta.node_types[0];
+    let liveSelfSizeBytes = 0;
+    let chartInstances = 0;
+    let candleStores = 0;
+    for (let index = 0; index < snapshot.nodes.length; index += nodeFields.length) {
+      const type = nodeTypes[snapshot.nodes[index + nodeTypeIndex]];
+      const name = snapshot.strings[snapshot.nodes[index + nodeNameIndex]];
+      liveSelfSizeBytes += snapshot.nodes[index + nodeSizeIndex];
+      if (type === "object" && name === "Chart") chartInstances += 1;
+      if (type === "object" && name === "CandleStore") candleStores += 1;
+    }
+    return {
+      nodeCount: snapshot.nodes.length / nodeFields.length,
+      liveSelfSizeBytes,
+      liveSelfSizeMb: Number((liveSelfSizeBytes / 1_048_576).toFixed(3)),
+      chartInstanceCount: chartInstances,
+      candleStoreCount: candleStores,
+      filePath: path,
+    };
+  } finally {
+    cdp.off("HeapProfiler.addHeapSnapshotChunk", onChunk);
+  }
 }

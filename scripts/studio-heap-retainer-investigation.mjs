@@ -77,6 +77,9 @@ try {
       await expectPanelCount(page, 1);
       await settle(page, settleMs);
       const afterNew = await measureCheckpoint(page, cdp, `restore-cycle-${cycle}-after-new`);
+      if (captureSnapshots && cycle === cycles) {
+        await captureHeapSnapshot(cdp, join(artifactDirectory, `after-${cycles}-new-panel.heapsnapshot`));
+      }
       await page.getByLabel("Workspace", { exact: true }).selectOption(workspaceId);
       await page.locator('[data-workspace-restore-panels="4"]').waitFor();
       await expectPanelCount(page, 4);
@@ -192,7 +195,7 @@ try {
       implication: "Per-cycle delta (~2.7 MB) includes expected multi-panel construction cost. The climbing heapBefore series (~+1.3 MB/cycle at 1-panel checkpoints) is the suspicious signal under investigation.",
     },
     instrumentation: {
-      diagnostics: "window.__openklineStudioDiagnostics enabled via addInitScript",
+      diagnostics: "DOM-only panel and canvas counts; no app-global diagnostic closure is installed because heap snapshots showed it retains the React scope being measured",
       heapApi: "performance.memory.usedJSHeapSize after CDP GC",
       snapshots: captureSnapshots ? "written under artifacts/studio-heap-retainers" : "disabled (set OPENKLINE_HEAP_SNAPSHOTS=1)",
     },
@@ -235,17 +238,16 @@ function interpret({ restore, idle, replacement, panelLifecycle }) {
   const restoreSlope = restore.slopeAfterNewMbPerCycle;
   const idleSlope = idle.slopeMbPerCycle;
   const resourceStable = restore.points.every((point) => (
-    point.afterNew.diagnostics.syncChartIds.length === point.afterNew.diagnostics.panelIds.length
-    && point.afterNew.diagnostics.snapshotKeys.every((key) => point.afterNew.diagnostics.panelIds.includes(key))
-    && point.afterNew.diagnostics.strategyResultCount === 0
-    && point.afterNew.diagnostics.archivedPanelCount === 0
-    && point.afterRestore.diagnostics.syncChartIds.length === 4
+    point.afterNew.diagnostics.panelIds.length === 1
+    && point.afterNew.diagnostics.canvasCount === 2
+    && point.afterRestore.diagnostics.panelIds.length === 4
+    && point.afterRestore.diagnostics.canvasCount === 5
   ));
   const classifications = [];
   if (resourceStable) {
     classifications.push({
       label: "VERIFIED CLEANUP BEHAVIOR",
-      detail: "Sync ids, snapshot keys, strategy caches, and archived panels return to ownership baselines after New/restore cycles.",
+      detail: "DOM-owned panels and canvas layers return to one-panel and four-panel baselines after workspace transitions.",
     });
   }
   if (Math.abs(idleSlope) >= Math.abs(restoreSlope) * 0.5 && Math.abs(restoreSlope) > 0.05) {
@@ -278,9 +280,6 @@ function interpret({ restore, idle, replacement, panelLifecycle }) {
 
 async function runInContext(browser, options, run) {
   const context = await browser.newContext(options);
-  await context.addInitScript(() => {
-    window.__OPENKLINE_ENABLE_STUDIO_DIAGNOSTICS__ = true;
-  });
   const page = await context.newPage();
   page.setDefaultTimeout(60_000);
   const cdp = await context.newCDPSession(page);

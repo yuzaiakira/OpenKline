@@ -74,8 +74,13 @@ test("Studio runs a deterministic multi-instrument portfolio backtest and persis
     return stored.workspaces?.[0]?.portfolioBacktest?.initialCapital ?? null;
   })).toBe(120000);
 
-  await page.reload();
-  const restoredPanel = page.getByRole("region", { name: "Portfolio Backtesting" });
+  // Use a new document in the same browser context to verify persisted storage
+  // without reusing the long-running backtest document for a reload.
+  await page.close();
+  const restoredPage = await page.context().newPage();
+  restoredPage.on("pageerror", (error) => errors.push(error.message));
+  await restoredPage.goto("/");
+  const restoredPanel = restoredPage.getByRole("region", { name: "Portfolio Backtesting" });
   await expect(restoredPanel.getByLabel("Portfolio initial capital")).toHaveValue("120000");
   expect(errors).toEqual([]);
 });

@@ -505,10 +505,10 @@ test("Studio top actions stay within representative viewport widths", async ({ p
         scrollWidth: document.documentElement.scrollWidth,
         topActions: (() => {
           const header = document.querySelector("header");
-          const element = header === null ? null : Array.from(header.querySelectorAll<HTMLElement>("div")).find((candidate) => candidate.querySelector('input[aria-label="Workspace name"]')) ?? null;
+          const element = header?.querySelector<HTMLElement>('[aria-label="Workspace actions"]') ?? null;
           if (element === null) return null;
           const rect = element.getBoundingClientRect();
-          return { left: rect.left, right: rect.right, width: rect.width, scrollWidth: element.scrollWidth, clientWidth: element.clientWidth };
+          return { left: rect.left, right: rect.right, width: rect.width, scrollWidth: element.scrollWidth, clientWidth: element.clientWidth, overflowX: getComputedStyle(element).overflowX };
         })(),
       }));
       expect(layout.scrollWidth).toBeLessThanOrEqual(layout.clientWidth + 1);
@@ -516,7 +516,25 @@ test("Studio top actions stay within representative viewport widths", async ({ p
       if (layout.topActions !== null) {
         expect(layout.topActions.left).toBeGreaterThanOrEqual(-1);
         expect(layout.topActions.right).toBeLessThanOrEqual(layout.clientWidth + 1);
-        expect(layout.topActions.scrollWidth).toBeLessThanOrEqual(layout.topActions.clientWidth + 1);
+        if (width <= 640) expect(layout.topActions.overflowX).toBe("auto");
+        else expect(layout.topActions.scrollWidth).toBeLessThanOrEqual(layout.topActions.clientWidth + 1);
+      }
+      if (width <= 640) {
+        const actionGroup = page.getByRole("group", { name: "Workspace actions" });
+        const newWorkspace = actionGroup.getByRole("button", { name: "New", exact: true });
+        const importWorkspace = actionGroup.getByRole("button", { name: "Import workspace", exact: true });
+        await newWorkspace.focus();
+        for (let tab = 0; tab < 10; tab += 1) await page.keyboard.press("Tab");
+        await expect(importWorkspace).toBeFocused();
+        const focusVisible = await page.evaluate(() => {
+          const container = document.querySelector<HTMLElement>('[aria-label="Workspace actions"]');
+          const button = container?.querySelector<HTMLElement>('[aria-label="Import workspace"]');
+          if (container === null || button === undefined || button === null) return null;
+          const containerRect = container.getBoundingClientRect();
+          const buttonRect = button.getBoundingClientRect();
+          return buttonRect.left >= containerRect.left - 1 && buttonRect.right <= containerRect.right + 1;
+        });
+        expect(focusVisible).toBe(true);
       }
     });
   }

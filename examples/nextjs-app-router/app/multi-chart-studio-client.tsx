@@ -887,7 +887,22 @@ const ChartPanel = forwardRef<ChartPanelHandle, ChartPanelProps>(function ChartP
     if (initializedRef.current && nextKey !== marketKeyRef.current) replaceMarketData(panel.symbol, panel.timeframe);
   }, [panel.symbol, panel.timeframe, replaceMarketData]);
 
-  useEffect(() => () => { replayUnsubscribeRef.current?.(); replayRef.current?.dispose(); replayRef.current = null; }, []);
+  useEffect(() => () => {
+    replayUnsubscribeRef.current?.();
+    replayUnsubscribeRef.current = null;
+    replayRef.current?.dispose();
+    replayRef.current = null;
+    chartRef.current = null;
+    canonicalWorkspaceRef.current = null;
+    symbolWorkspacesRef.current.clear();
+    comparisonSeriesIdsRef.current.clear();
+    comparisonNormalStylesRef.current.clear();
+    comparisonNormalProfileVisibilityRef.current.clear();
+    comparisonMultiTimeframeVisibilityRef.current.clear();
+    comparisonNormalScaleRef.current = null;
+    activeDrawingToolRef.current = null;
+    drawingCountRef.current = 0;
+  }, []);
 
   const visibleRangeLabel = visibleTimeRange === null || visibleTimeRange.from === null || visibleTimeRange.to === null ? "empty" : `${visibleTimeRange.from}:${visibleTimeRange.to}`;
   return <article ref={rootRef} className={`${styles.multiChartPanel} ${active ? styles.multiChartPanelActive : ""}`} onPointerDown={() => onActivate(panel.panelId)} data-panel-id={panel.panelId} data-crosshair-time={crosshairTime === null ? "" : String(crosshairTime)} data-visible-time-range={visibleRangeLabel} data-replay-cutoff={snapshot.replayStatus.currentTimestamp === null ? "" : String(snapshot.replayStatus.currentTimestamp)} data-replay-visible-latest={snapshot.replayVisibleLatest === null ? "" : String(snapshot.replayVisibleLatest)}>
@@ -1007,9 +1022,19 @@ export default function MultiChartStudioClient() {
   const dialogRef = useRef<HTMLElement | null>(null);
   const dialogWasOpenRef = useRef(false);
   const [libraryBackingId, setLibraryBackingId] = useState<string | null>(null);
-  const [baselineFingerprint, setBaselineFingerprint] = useState<string | null>(null);
-  const [liveFingerprint, setLiveFingerprint] = useState<string | null>(null);
-  const [sessionOriginFingerprint, setSessionOriginFingerprint] = useState<string | null>(null);
+  const baselineFingerprintRef = useRef<string | null>(null);
+  const liveFingerprintRef = useRef<string | null>(null);
+  const [, setFingerprintRevision] = useState(0);
+  const setBaselineFingerprint = useCallback((fingerprint: string | null): void => {
+    if (baselineFingerprintRef.current === fingerprint) return;
+    baselineFingerprintRef.current = fingerprint;
+    setFingerprintRevision((revision) => revision + 1);
+  }, []);
+  const setLiveFingerprint = useCallback((fingerprint: string | null): void => {
+    if (liveFingerprintRef.current === fingerprint) return;
+    liveFingerprintRef.current = fingerprint;
+    setFingerprintRevision((revision) => revision + 1);
+  }, []);
   const [saveFailed, setSaveFailed] = useState(false);
   const navigationGenerationRef = useRef(0);
   const pendingNavigationRef = useRef<PendingStudioNavigation | null>(null);
@@ -1514,7 +1539,6 @@ export default function MultiChartStudioClient() {
     setLibraryBackingId(baseline.libraryId);
     setBaselineFingerprint(baseline.fingerprint);
     setLiveFingerprint(baseline.fingerprint);
-    setSessionOriginFingerprint(null);
     userDirtyRef.current = false;
     setPristineUnsaved(false);
     setSaveFailed(false);
@@ -1528,8 +1552,7 @@ export default function MultiChartStudioClient() {
     setSaveFailed(false);
   }, []);
 
-  const markUnsavedSessionOrigin = useCallback((fingerprint: string | null): void => {
-    setSessionOriginFingerprint(fingerprint);
+  const markUnsavedSessionOrigin = useCallback((): void => {
     setPristineUnsaved(true);
   }, []);
 
@@ -1599,8 +1622,8 @@ export default function MultiChartStudioClient() {
 
   const currentSaveStatus = resolveStudioWorkspaceSaveStatus({
     libraryBackingId,
-    baselineFingerprint,
-    liveFingerprint,
+    baselineFingerprint: baselineFingerprintRef.current,
+    liveFingerprint: liveFingerprintRef.current,
     saveFailed,
   });
   const pristineUnsavedWorkspace = libraryBackingId === null && pristineUnsaved;
@@ -1612,7 +1635,7 @@ export default function MultiChartStudioClient() {
     readonly trigger?: HTMLElement | null;
   }): void => {
     let fingerprint = refreshLiveFingerprint();
-    let effectiveBaseline = baselineFingerprint;
+    let effectiveBaseline = baselineFingerprintRef.current;
     // Chart serialization can drift after save/restore without a user edit.
     // Only treat fingerprint mismatch as dirty when the user has edited.
     if (
@@ -1674,7 +1697,7 @@ export default function MultiChartStudioClient() {
       },
       args.trigger,
     );
-  }, [adoptPersistedBaseline, baselineFingerprint, collectDocument, libraryBackingId, pristineUnsaved, refreshLiveFingerprint, saveFailed, saveWorkspace, workspaceName]);
+  }, [adoptPersistedBaseline, collectDocument, libraryBackingId, pristineUnsaved, refreshLiveFingerprint, saveFailed, saveWorkspace, workspaceName]);
 
   useEffect(() => {
     const pending = pendingBaselineAfterRestoreRef.current;
@@ -1723,7 +1746,8 @@ export default function MultiChartStudioClient() {
     // While a new/detached desk remains pristine, track hydration into the session origin
     // so chart readiness does not look like a user edit.
     if (libraryBackingId !== null || !pristineUnsaved) return;
-    markUnsavedSessionOrigin(refreshLiveFingerprint());
+    refreshLiveFingerprint();
+    markUnsavedSessionOrigin();
   }, [libraryBackingId, markUnsavedSessionOrigin, panelReadyEpoch, panels, layout, pristineUnsaved, refreshLiveFingerprint]);
 
   useEffect(() => {
@@ -1731,13 +1755,13 @@ export default function MultiChartStudioClient() {
     // Re-accept live content as the baseline until the user dirties the desk.
     if (libraryBackingId === null || userDirtyRef.current) return;
     const fingerprint = refreshLiveFingerprint();
-    if (fingerprint === null || baselineFingerprint === null || fingerprint === baselineFingerprint) return;
+    if (fingerprint === null || baselineFingerprintRef.current === null || fingerprint === baselineFingerprintRef.current) return;
     try {
       adoptPersistedBaseline(collectDocument(libraryBackingId, workspaceName), libraryBackingId);
     } catch {
       // Keep prior baseline when live serialize is temporarily invalid.
     }
-  }, [adoptPersistedBaseline, baselineFingerprint, collectDocument, libraryBackingId, panelReadyEpoch, panels, layout, refreshLiveFingerprint, workspaceName]);
+  }, [adoptPersistedBaseline, collectDocument, libraryBackingId, panelReadyEpoch, panels, layout, refreshLiveFingerprint, workspaceName]);
 
   const changeLayout = (nextLayout: StudioLayout): void => {
     const desired = chartCount(nextLayout);
@@ -2651,12 +2675,11 @@ export default function MultiChartStudioClient() {
     setWatchlistModel(new WatchlistModel(defaultWatchlists(), (prefix) => `${prefix}-studio-${serialRef.current++}`));
     clearPersistedBaseline();
     setPristineUnsaved(true);
-    setSessionOriginFingerprint(null);
     setLiveFingerprint(null);
     setNotice("New empty Studio workspace started.");
     queueMicrotask(() => {
-      const fingerprint = refreshLiveFingerprint();
-      markUnsavedSessionOrigin(fingerprint);
+      refreshLiveFingerprint();
+      markUnsavedSessionOrigin();
     });
   };
   const newWorkspace = (trigger?: HTMLElement | null): void => {
@@ -2738,8 +2761,7 @@ export default function MultiChartStudioClient() {
         if (result.detachLiveWorkspace) {
           setWorkspaceId(allocateStudioWorkspaceId([], "workspace"));
           clearPersistedBaseline();
-          setSessionOriginFingerprint(null);
-          queueMicrotask(() => { markUnsavedSessionOrigin(refreshLiveFingerprint()); });
+          queueMicrotask(() => { refreshLiveFingerprint(); markUnsavedSessionOrigin(); });
         }
         setNotice(`Deleted saved workspace “${targetName}”. Live charts remain open as an unsaved desk.`);
         return;
@@ -2754,8 +2776,7 @@ export default function MultiChartStudioClient() {
       if (result.detachLiveWorkspace) {
         setWorkspaceId(allocateStudioWorkspaceId(result.collection.workspaces.map((item) => item.id), "workspace"));
         clearPersistedBaseline();
-        setSessionOriginFingerprint(null);
-        queueMicrotask(() => { markUnsavedSessionOrigin(refreshLiveFingerprint()); });
+        queueMicrotask(() => { refreshLiveFingerprint(); markUnsavedSessionOrigin(); });
         setNotice(`Deleted saved workspace “${targetName}”. Live charts remain open as an unsaved desk; no other workspace was loaded.`);
       } else {
         setNotice(`Deleted saved workspace “${targetName}” from this browser.`);
@@ -2872,7 +2893,7 @@ export default function MultiChartStudioClient() {
       <label>Active chart<select aria-label="Active chart panel" value={activePanelId} onChange={(event) => setActivePanelId(event.target.value)}>{panels.map((panel) => <option key={panel.panelId} value={panel.panelId}>{panel.panelId} · {panel.symbol}</option>)}</select></label>
       <label>Active symbol<select aria-label="Active symbol" value={activePanel.symbol} disabled={replayActive} onChange={(event) => changeActiveSymbol(event.target.value)}>{symbols.map((symbol) => <option key={symbol}>{symbol}</option>)}</select></label>
       <label>Timeframe<select aria-label="Active timeframe" value={activePanel.timeframe} disabled={replayActive} onChange={(event) => changeActiveTimeframe(event.target.value as Timeframe)}>{timeframes.map((timeframe) => <option key={timeframe}>{timeframe}</option>)}</select></label>
-      <div className={styles.topActions} role="group" aria-label="Workspace actions"><button type="button" onClick={(event) => newWorkspace(event.currentTarget)}>New</button><button type="button" onClick={() => { void saveWorkspace(false); }} disabled={replayActive}>Save</button><button type="button" onClick={() => { void saveWorkspace(true); }} disabled={replayActive}>Save As</button><button type="button" onClick={(event) => renameWorkspace(event.currentTarget)} disabled={replayActive}>Rename</button><button type="button" onClick={duplicateWorkspace} disabled={replayActive}>Duplicate</button><button type="button" onClick={(event) => deleteWorkspace(event.currentTarget)}>Delete</button><button type="button" onClick={(event) => loadWorkspace(workspaceId, event.currentTarget)}>Load</button><select aria-label="Workspace" value={workspaceEntries.some((entry) => entry.id === workspaceId) ? workspaceId : ""} onChange={(event) => { if (event.target.value !== "") loadWorkspace(event.target.value, event.currentTarget); }}>{workspaceEntries.some((entry) => entry.id === workspaceId) ? null : <option value="" disabled>{workspaceEntries.length === 0 ? "No saved workspaces" : "Unsaved desk"}</option>}{workspaceEntries.map((entry) => <option key={entry.id} value={entry.id}>{entry.id === workspaceId ? studioWorkspaceSelectorLabel({ id: entry.id, name: workspaceName }, workspaceEntries.map((candidate) => candidate.id === workspaceId ? { id: workspaceId, name: workspaceName } : candidate)) : studioWorkspaceSelectorLabel(entry, workspaceEntries)}</option>)}</select><input aria-label="Workspace name" value={workspaceName} onChange={(event) => setWorkspaceName(event.target.value)} /><output aria-label="Workspace save status" data-workspace-save-status={currentSaveStatus} data-workspace-library-id={libraryBackingId ?? ""} data-workspace-save-failed={saveFailed ? "true" : "false"}>{describeStudioWorkspaceSaveStatus(currentSaveStatus, workspaceName)}</output><button type="button" aria-label="Export workspace" onClick={() => { try { const named = normalizeStudioWorkspaceName(workspaceName); const document = collectDocument(workspaceId, named); const file = new Blob([JSON.stringify(document, null, 2)], { type: "application/json" }); const url = URL.createObjectURL(file); const anchor = window.document.createElement("a"); anchor.href = url; anchor.download = `openkline-${named.toLowerCase().replace(/\s+/g, "-")}.json`; anchor.click(); URL.revokeObjectURL(url); setNotice(`Exported “${named}” (${document.charts.length} panel${document.charts.length === 1 ? "" : "s"}).`); } catch (error) { setNotice(error instanceof Error ? error.message : String(error)); } }}>Export</button><button type="button" aria-label="Import workspace" onClick={(event) => { dialogTriggerRef.current = event.currentTarget; importInputRef.current?.click(); }}>Import</button><input ref={importInputRef} type="file" accept="application/json,.json" hidden aria-label="Workspace import file" onChange={(event) => { const file = event.target.files?.[0]; if (file !== undefined) importWorkspace(file, dialogTriggerRef.current); event.currentTarget.value = ""; }} /></div>
+      <div className={styles.topActions} role="group" aria-label="Workspace actions" onFocusCapture={(event) => { if (window.matchMedia("(max-width: 640px)").matches && event.target instanceof HTMLElement) event.target.scrollIntoView({ block: "nearest", inline: "nearest" }); }}><button type="button" onClick={(event) => newWorkspace(event.currentTarget)}>New</button><button type="button" onClick={() => { void saveWorkspace(false); }} disabled={replayActive}>Save</button><button type="button" onClick={() => { void saveWorkspace(true); }} disabled={replayActive}>Save As</button><button type="button" onClick={(event) => renameWorkspace(event.currentTarget)} disabled={replayActive}>Rename</button><button type="button" onClick={duplicateWorkspace} disabled={replayActive}>Duplicate</button><button type="button" onClick={(event) => deleteWorkspace(event.currentTarget)}>Delete</button><button type="button" onClick={(event) => loadWorkspace(workspaceId, event.currentTarget)}>Load</button><select aria-label="Workspace" value={workspaceEntries.some((entry) => entry.id === workspaceId) ? workspaceId : ""} onChange={(event) => { if (event.target.value !== "") loadWorkspace(event.target.value, event.currentTarget); }}>{workspaceEntries.some((entry) => entry.id === workspaceId) ? null : <option value="" disabled>{workspaceEntries.length === 0 ? "No saved workspaces" : "Unsaved desk"}</option>}{workspaceEntries.map((entry) => <option key={entry.id} value={entry.id}>{entry.id === workspaceId ? studioWorkspaceSelectorLabel({ id: entry.id, name: workspaceName }, workspaceEntries.map((candidate) => candidate.id === workspaceId ? { id: workspaceId, name: workspaceName } : candidate)) : studioWorkspaceSelectorLabel(entry, workspaceEntries)}</option>)}</select><input aria-label="Workspace name" value={workspaceName} onChange={(event) => setWorkspaceName(event.target.value)} /><output aria-label="Workspace save status" data-workspace-save-status={currentSaveStatus} data-workspace-library-id={libraryBackingId ?? ""} data-workspace-save-failed={saveFailed ? "true" : "false"}>{describeStudioWorkspaceSaveStatus(currentSaveStatus, workspaceName)}</output><button type="button" aria-label="Export workspace" onClick={() => { try { const named = normalizeStudioWorkspaceName(workspaceName); const document = collectDocument(workspaceId, named); const file = new Blob([JSON.stringify(document, null, 2)], { type: "application/json" }); const url = URL.createObjectURL(file); const anchor = window.document.createElement("a"); anchor.href = url; anchor.download = `openkline-${named.toLowerCase().replace(/\s+/g, "-")}.json`; anchor.click(); URL.revokeObjectURL(url); setNotice(`Exported “${named}” (${document.charts.length} panel${document.charts.length === 1 ? "" : "s"}).`); } catch (error) { setNotice(error instanceof Error ? error.message : String(error)); } }}>Export</button><button type="button" aria-label="Import workspace" onClick={(event) => { dialogTriggerRef.current = event.currentTarget; importInputRef.current?.click(); }}>Import</button><input ref={importInputRef} type="file" accept="application/json,.json" hidden aria-label="Workspace import file" onChange={(event) => { const file = event.target.files?.[0]; if (file !== undefined) importWorkspace(file, dialogTriggerRef.current); event.currentTarget.value = ""; }} /></div>
     </header>
         <section className={styles.toolbar} aria-label="Chart tools" data-drawing-toolbar-panel={activePanel.panelId} data-active-drawing-tool={activeSnapshot.activeDrawingTool ?? ""}>
       <div className={styles.toolGroup} aria-label="Chart type">{presentationChoices.map(([kind, label]) => <button key={kind} type="button" aria-pressed={presentation === kind} onClick={() => updatePresentation(kind)}>{label}</button>)}<button type="button" onClick={() => activeHandle?.getChart()?.fitContent()}>Fit</button><button type="button" onClick={() => activeHandle?.getChart()?.resetView()}>Reset</button></div>
