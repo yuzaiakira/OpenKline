@@ -398,6 +398,11 @@ No package runtime dependency or public API baseline changed.
 
 ## Final Git state
 
-Filled after commit and normal push to `origin/staging`. `main` must remain at
-`0c87e7e6fa851f475ee656dfd4a5f711262180f9` and an ancestor of the final
-staging commit.
+Starting references were verified as `staging=afa4d2f228e97a688a97e9f29dd80cf397e0a977`
+and `main=0c87e7e6fa851f475ee656dfd4a5f711262180f9`. The Task 09.3
+implementation and closure report were committed as
+`1b980b57c74a2cea815a5f03b37c80962e406a8a` and pushed normally; fetch
+confirmed `origin/staging` matched that commit while `origin/main` remained
+unchanged. `main` remains an ancestor of staging. A final documentation-only
+commit records the post-push state; its SHA is included in the delivery
+summary.
