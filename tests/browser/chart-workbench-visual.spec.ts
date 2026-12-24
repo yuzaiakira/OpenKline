@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { clickChartPriceAxis, clickPrimaryChartPane } from "./chart-workbench-helpers.js";
+import { clickChartPriceAxis, clickPrimaryChartPane, disposeWorkbenchChart } from "./chart-workbench-helpers.js";
 
 const route = "/examples/chart-workbench/index.html";
 const primaryGlyphPattern = /[←→↑↓↔↕⌘⚙★☆✕×÷✓]/;
@@ -85,6 +85,8 @@ async function assertWorkspace(page: import("@playwright/test").Page, theme: "da
 }
 
 test.describe("Chart Workbench design system and layout", () => {
+  test.afterEach(async ({ page }) => disposeWorkbenchChart(page));
+
   test("dedicated icon gallery renders every registry entry in all preview states and themes", async ({ page }, testInfo) => {
     await page.goto("/examples/chart-workbench/icon-gallery.html", { waitUntil: "networkidle" });
     await expect(page.locator("#icon-count")).toContainText("icons");
@@ -378,6 +380,118 @@ test.describe("Chart Workbench design system and layout", () => {
       expect(diagnostics.widthOverflow).toBeLessThanOrEqual(1);
       expect(diagnostics.heightOverflow).toBeLessThanOrEqual(1);
       await expect(page.locator(".right-sidebar")).toBeVisible();
+    }
+  });
+
+  test("drawing activation notices stay clear of chart and navigation controls", async ({ page }, testInfo) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto(route, { waitUntil: "networkidle" });
+    const workspaceBeforeToast = await page.locator(".workspace").boundingBox();
+    await page.locator('#drawing-groups [data-favorite-start-tool="trend-line"]').click();
+    const toast = page.locator("#toast-region .toast").first();
+    await expect(toast).toContainText(/trend line selected/i);
+    const workspaceAfterToast = await page.locator(".workspace").boundingBox();
+    expect(workspaceBeforeToast).not.toBeNull();
+    expect(workspaceAfterToast).not.toBeNull();
+    expect(Math.abs((workspaceAfterToast?.y ?? 0) - (workspaceBeforeToast?.y ?? 0))).toBeLessThanOrEqual(1);
+    const waitForChartCanvasResize = async () => {
+      await expect.poll(() => page.evaluate(() => {
+        const canvas = document.querySelector<HTMLCanvasElement>("#chart-host canvas");
+        if (canvas === null) return false;
+        const rect = canvas.getBoundingClientRect();
+        const ratio = Math.max(1, window.devicePixelRatio || 1);
+        return Math.abs(canvas.width - rect.width * ratio) <= ratio && Math.abs(canvas.height - rect.height * ratio) <= ratio;
+      }), { message: "chart backing store matches the current CSS layout" }).toBe(true);
+    };
+    await page.evaluate(() => {
+      const style = document.createElement("style");
+      style.id = "task-09-3-legacy-toast-capture";
+      style.textContent = ".app-shell { grid-template-rows: var(--topbar-height) minmax(0, 1fr) var(--bottom-toolbar-height) auto 0 !important; } .toast-region { position: fixed !important; right: 24px !important; bottom: 48px !important; z-index: 150 !important; display: grid !important; gap: 7px !important; pointer-events: none !important; } .toast { animation: none !important; } @media (max-width: 820px) { .app-shell { grid-template-rows: auto minmax(0, 1fr) 35px auto 22px !important; } }";
+      document.head.append(style);
+    });
+    await waitForChartCanvasResize();
+    const legacyGeometry = await page.evaluate(() => {
+      const notice = document.querySelector<HTMLElement>("#toast-region .toast");
+      const canvas = document.querySelector<HTMLCanvasElement>("#chart-host canvas");
+      const sidebar = document.querySelector<HTMLElement>(".right-sidebar");
+      const stage = document.querySelector<HTMLElement>(".chart-stage");
+      if (notice === null || canvas === null || sidebar === null || stage === null) return null;
+      const toastRect = notice.getBoundingClientRect();
+      const canvasRect = canvas.getBoundingClientRect();
+      const stageRect = stage.getBoundingClientRect();
+      const sidebarRect = sidebar.getBoundingClientRect();
+      const timeAxis = new DOMRect(canvasRect.left + 12, canvasRect.bottom - 36, Math.max(0, canvasRect.width - 80), 36);
+      const intersects = (left: DOMRect, right: DOMRect) => left.right > right.left && left.left < right.right && left.bottom > right.top && left.top < right.bottom;
+      return {
+        toast: { x: toastRect.x, y: toastRect.y, width: toastRect.width, height: toastRect.height },
+        timeAxis: { x: timeAxis.x, y: timeAxis.y, width: timeAxis.width, height: timeAxis.height },
+        sidebar: { x: sidebarRect.x, y: sidebarRect.y, width: sidebarRect.width, height: sidebarRect.height },
+        stage: { x: stageRect.x, y: stageRect.y, width: stageRect.width, height: stageRect.height },
+        timeAxisCollision: intersects(toastRect, timeAxis),
+        sidebarCollision: intersects(toastRect, sidebarRect),
+        chartCollision: intersects(toastRect, stageRect),
+      };
+    });
+    expect(legacyGeometry).not.toBeNull();
+    expect(legacyGeometry?.timeAxisCollision || legacyGeometry?.sidebarCollision || legacyGeometry?.chartCollision)
+      .toBe(true);
+    await page.screenshot({ path: testInfo.outputPath("workbench-toast-before-fixed-overlay-1440x900.png"), animations: "disabled" });
+    await page.setViewportSize({ width: 390, height: 844 });
+    await waitForChartCanvasResize();
+    const legacyMobileCollision = await page.evaluate(() => {
+      const notice = document.querySelector<HTMLElement>("#toast-region .toast");
+      const canvas = document.querySelector<HTMLCanvasElement>("#chart-host canvas");
+      const sidebar = document.querySelector<HTMLElement>(".right-sidebar");
+      if (notice === null || canvas === null || sidebar === null) return false;
+      const toastRect = notice.getBoundingClientRect();
+      const canvasRect = canvas.getBoundingClientRect();
+      const sidebarRect = sidebar.getBoundingClientRect();
+      const timeAxis = new DOMRect(canvasRect.left + 12, canvasRect.bottom - 36, Math.max(0, canvasRect.width - 80), 36);
+      const intersects = (left: DOMRect, right: DOMRect) => left.right > right.left && left.left < right.right && left.bottom > right.top && left.top < right.bottom;
+      return intersects(toastRect, timeAxis) || intersects(toastRect, sidebarRect);
+    });
+    await page.screenshot({ path: testInfo.outputPath("workbench-toast-before-fixed-overlay-390x844.png"), animations: "disabled" });
+    expect(legacyMobileCollision, "the fixed-position baseline overlaps a chart axis or active sidebar panel").toBe(true);
+    await page.evaluate(() => document.getElementById("task-09-3-legacy-toast-capture")?.remove());
+    const readGeometry = () => page.evaluate(() => {
+      const notice = document.querySelector<HTMLElement>("#toast-region .toast");
+      const stage = document.querySelector<HTMLElement>(".chart-stage");
+      const canvas = document.querySelector<HTMLCanvasElement>("#chart-host canvas");
+      const bottomToolbar = document.querySelector<HTMLElement>(".bottom-toolbar");
+      const workspace = document.querySelector<HTMLElement>(".workspace");
+      const sidebar = document.querySelector<HTMLElement>(".right-sidebar");
+      if (notice === null || stage === null || canvas === null || bottomToolbar === null || workspace === null || sidebar === null) return null;
+      const toastRect = notice.getBoundingClientRect();
+      const stageRect = stage.getBoundingClientRect();
+      const canvasRect = canvas.getBoundingClientRect();
+      const bottomRect = bottomToolbar.getBoundingClientRect();
+      const workspaceRect = workspace.getBoundingClientRect();
+      const sidebarRect = sidebar.getBoundingClientRect();
+      const intersects = (left: DOMRect, right: DOMRect) => left.right > right.left && left.left < right.right && left.bottom > right.top && left.top < right.bottom;
+      const timeAxis = new DOMRect(canvasRect.left + 12, canvasRect.bottom - 36, Math.max(0, canvasRect.width - 80), 36);
+      return {
+        toast: { x: toastRect.x, y: toastRect.y, width: toastRect.width, height: toastRect.height },
+        stage: { x: stageRect.x, y: stageRect.y, width: stageRect.width, height: stageRect.height },
+        bottom: { x: bottomRect.x, y: bottomRect.y, width: bottomRect.width, height: bottomRect.height },
+        workspace: { x: workspaceRect.x, y: workspaceRect.y, width: workspaceRect.width, height: workspaceRect.height },
+        overlapsChart: intersects(toastRect, stageRect),
+        overlapsTimeAxis: intersects(toastRect, timeAxis),
+        overlapsBottomToolbar: intersects(toastRect, bottomRect),
+        overlapsSidebar: intersects(toastRect, sidebarRect),
+        beforeWorkspace: toastRect.bottom <= workspaceRect.top,
+      };
+    });
+    for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 }]) {
+      await page.setViewportSize(viewport);
+      await waitForChartCanvasResize();
+      const geometry = await readGeometry();
+      await page.screenshot({ path: testInfo.outputPath(`workbench-toast-${viewport.width}x${viewport.height}.png`), animations: "disabled" });
+      expect(geometry, JSON.stringify(viewport)).not.toBeNull();
+      expect(geometry?.overlapsTimeAxis, JSON.stringify(geometry)).toBe(false);
+      expect(geometry?.overlapsChart, JSON.stringify(geometry)).toBe(false);
+      expect(geometry?.overlapsBottomToolbar, JSON.stringify(geometry)).toBe(false);
+      expect(geometry?.overlapsSidebar, JSON.stringify(geometry)).toBe(false);
+      expect(geometry?.beforeWorkspace, JSON.stringify(geometry)).toBe(true);
     }
   });
 });

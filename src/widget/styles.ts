@@ -26,6 +26,8 @@ ${designTokensToCss("dark")}
   min-width: 240px;
   min-height: 280px;
   height: 100%;
+  container-type: inline-size;
+  container-name: openkline-widget;
   overflow: hidden;
   color: var(--openkline-widget-text);
   background: var(--openkline-widget-bg);
@@ -416,13 +418,46 @@ ${designTokensToCss("light")}
     min-height: 44px;
     min-width: 44px;
   }
-  [data-openkline-widget] [data-openkline-chart-grid][data-layout="two-horizontal"],
-  [data-openkline-widget] [data-openkline-chart-grid][data-layout="four-grid"] {
-    grid-template-columns: 1fr;
-    grid-template-rows: repeat(auto-fit, minmax(160px, 1fr));
-  }
   [data-openkline-widget] [data-openkline-panel] {
     width: 100%;
+  }
+}
+@container openkline-widget (max-width: 640px) {
+  [data-openkline-widget] [data-openkline-toolbar] {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    overflow-y: hidden;
+    overscroll-behavior-x: contain;
+    scrollbar-width: thin;
+    min-height: 56px;
+  }
+  [data-openkline-widget] [data-openkline-toolbar] > button {
+    flex: 0 0 auto;
+  }
+  [data-openkline-widget] [data-openkline-field] {
+    flex: 0 0 auto;
+  }
+  [data-openkline-widget] [data-openkline-field] label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+    border: 0;
+  }
+  [data-openkline-widget] button,
+  [data-openkline-widget] select,
+  [data-openkline-widget] input {
+    min-height: 44px;
+    min-width: 44px;
+  }
+  [data-openkline-widget] [data-openkline-chart-grid][data-layout="two-horizontal"],
+  [data-openkline-widget] [data-openkline-chart-grid][data-layout="four-grid"] {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: repeat(auto-fit, minmax(160px, 1fr));
   }
 }
 ${designSystemComponentCss}

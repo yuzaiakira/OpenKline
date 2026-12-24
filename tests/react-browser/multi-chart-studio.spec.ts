@@ -51,6 +51,54 @@ test("Studio puts chart and primary controls in the initial desktop and mobile v
   await page.screenshot({ path: test.info().outputPath("studio-chart-first-mobile-390x844.png"), fullPage: false, animations: "disabled" });
 });
 
+test("Studio Object Tree scales with registered drawing objects and keeps selection in view", async ({ page }, testInfo) => {
+  test.setTimeout(90_000);
+  await page.addInitScript(() => {
+    (window as Window & { __OPENKLINE_ENABLE_STUDIO_DIAGNOSTICS__?: boolean }).__OPENKLINE_ENABLE_STUDIO_DIAGNOSTICS__ = true;
+  });
+  await page.goto("/");
+  await page.waitForFunction(() => typeof (window as Window & { __openklineStudioDiagnostics?: { loadDrawings?: unknown } }).__openklineStudioDiagnostics?.loadDrawings === "function");
+
+  const tree = page.locator('aside[aria-label="Object tree"] [data-object-virtual-list="true"]');
+  const baselineRows = Number(await tree.locator("[data-virtual-list-content]").getAttribute("data-virtual-list-total"));
+  const metrics: Array<{ count: number; restoreAndPublishMs: number; actionToSecondRafMs: number; totalRows: number; renderedRows: number; domNodes: number; workspaceBytes: number }> = [];
+  for (const count of [100, 1_000]) {
+    const request = await page.evaluate(async (drawingCount) => {
+      const diagnostics = (window as Window & { __openklineStudioDiagnostics?: { loadDrawings?: (value: number) => { count: number; elapsedMs: number; workspaceBytes: number } } }).__openklineStudioDiagnostics;
+      if (diagnostics?.loadDrawings === undefined) throw new Error("Studio drawing stress diagnostic is not enabled");
+      const started = performance.now();
+      const loaded = diagnostics.loadDrawings(drawingCount);
+      await new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+      return { ...loaded, actionToSecondRafMs: performance.now() - started };
+    }, count);
+    await expect.poll(() => tree.locator("[data-virtual-list-content]").getAttribute("data-virtual-list-total")).toBe(String(count + baselineRows));
+    const rendered = await tree.evaluate((element) => ({
+      totalRows: Number(element.querySelector<HTMLElement>("[data-virtual-list-content]")?.dataset.virtualListTotal),
+      renderedRows: element.querySelectorAll("[data-virtual-list-key]").length,
+      domNodes: element.querySelectorAll("*").length,
+    }));
+    expect(rendered.totalRows).toBeGreaterThanOrEqual(count);
+    expect(rendered.renderedRows).toBeLessThanOrEqual(32);
+    expect(rendered.domNodes).toBeLessThan(160);
+    metrics.push({ count, restoreAndPublishMs: request.elapsedMs, actionToSecondRafMs: request.actionToSecondRafMs, ...rendered, workspaceBytes: request.workspaceBytes });
+  }
+  await page.screenshot({ path: testInfo.outputPath("studio-object-tree-1000.png"), fullPage: false, animations: "disabled" });
+
+  const search = page.getByRole("searchbox", { name: "Search Active chart objects" });
+  await search.fill("studio-tree-stress-999");
+  await expect(tree.locator("[data-virtual-list-content]")).toHaveAttribute("data-virtual-list-total", "1");
+  const selected = tree.locator('[data-virtual-list-key="drawing:studio-tree-stress-999"]');
+  await expect(selected).toBeVisible();
+  await selected.getByRole("button", { name: "Select studio-tree-stress-999" }).click();
+  await expect(selected).toHaveAttribute("data-object-selected", "true");
+  await search.fill("");
+  await expect(tree.locator("[data-virtual-list-content]")).toHaveAttribute("data-virtual-list-total", String(1_000 + baselineRows));
+  await expect(tree.locator('[data-virtual-list-key="drawing:studio-tree-stress-999"]')).toBeVisible();
+
+  console.log(`STUDIO_OBJECT_TREE_METRICS=${JSON.stringify(metrics)}`);
+  await testInfo.attach("studio-object-tree-metrics.json", { body: JSON.stringify(metrics, null, 2), contentType: "application/json" });
+});
+
 test("multi-chart Studio preserves panel identity, isolated state, sync settings, watchlists, and named workspaces", async ({ page }) => {
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));

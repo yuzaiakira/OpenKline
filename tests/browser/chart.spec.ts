@@ -480,6 +480,7 @@ test("loads the standalone vanilla plugin example", async ({ page }) => {
 
 test("renders OHLC, hollow, Heikin-Ashi, and baseline series without replacing raw candles", async ({ page }) => {
   await page.goto("/examples/vanilla/index.html");
+  await page.waitForFunction(() => Boolean((globalThis as { __openklineChart?: unknown }).__openklineChart));
   const result = await page.evaluate(() => {
     type Candle = { time: number; open: number; high: number; low: number; close: number };
     type Series = { type: string; getData(): Candle[]; setData(data: Array<Candle | { time: number; value: number }>): void; remove(): void };

@@ -4,10 +4,10 @@ export const DEFAULT_SYSTEM_CHROMIUM_PATH = "/usr/bin/chromium";
 export const CHROMIUM_LAUNCH_ARGS = ["--no-sandbox", "--disable-dev-shm-usage", "--disable-gpu"];
 
 /**
- * Resolve Chromium without making a Playwright-managed installation depend on
- * a host-specific path. An explicit environment override remains authoritative;
- * the system binary is used only when it exists, otherwise Playwright's normal
- * browserName resolution is retained by omitting executablePath.
+ * Resolve Chromium without silently substituting an unrelated system build for
+ * the Playwright revision selected by the installed test package. An explicit
+ * override remains authoritative; when a managed path is supplied it is strict
+ * and must exist. The host binary is only used when no managed path is supplied.
  */
 export function resolveChromiumExecutable({
   envValue = process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH,
@@ -22,6 +22,14 @@ export function resolveChromiumExecutable({
       available: existsSync(explicitPath),
     };
   }
+  if (typeof managedPath === "string" && managedPath.trim() !== "") {
+    const executablePath = managedPath.trim();
+    return {
+      source: "playwright-managed",
+      executablePath,
+      available: existsSync(executablePath),
+    };
+  }
   if (existsSync(systemPath)) {
     return {
       source: "system-installed",
@@ -29,17 +37,16 @@ export function resolveChromiumExecutable({
       available: true,
     };
   }
-  return {
-    source: "playwright-managed",
-    executablePath: managedPath ?? null,
-    available: managedPath === undefined ? null : existsSync(managedPath),
-  };
+  return { source: "playwright-managed", executablePath: null, available: null };
 }
 
 export function chromiumLaunchOptions(options = {}) {
   const selection = resolveChromiumExecutable(options);
   if (selection.source === "explicit-local-override" && !selection.available) {
     throw new Error(`PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH does not exist: ${selection.executablePath}`);
+  }
+  if (selection.source === "playwright-managed" && selection.executablePath !== null && !selection.available) {
+    throw new Error(`Playwright-managed Chromium is missing at ${selection.executablePath}; run 'npx playwright install chromium' for this Playwright version.`);
   }
   return {
     ...(selection.executablePath === null ? {} : { executablePath: selection.executablePath }),

@@ -4,6 +4,7 @@ import { StrictMode, useCallback, useEffect, useRef, useState } from "react";
 import { FinancialChart } from "@openkline/react";
 import type { FinancialChartHandle } from "@openkline/react";
 import type { OpenKlinePlugin, WorkspaceDocument } from "openkline";
+import { ObjectTreeListFixture } from "./object-tree-fixture";
 
 const baseCandles = Array.from({ length: 16 }, (_, index) => {
   const close = 100 + index;
@@ -116,6 +117,7 @@ export default function LifecycleVerificationPage() {
         <button type="button" onClick={() => setMounted((value) => !value)}>{mounted ? "Unmount" : "Remount"}</button>
       </div>
       <output data-testid="lifecycle-snapshot" aria-live="polite">{JSON.stringify(snapshot)}</output>
+      <StrictMode><ObjectTreeListFixture /></StrictMode>
       {mounted ? (
         <StrictMode>
           <FinancialChart

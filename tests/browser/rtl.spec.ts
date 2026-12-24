@@ -2,9 +2,11 @@ import { expect, test } from "@playwright/test";
 
 test("RTL wheel zoom keeps the crosshair time anchored under the pointer", async ({ page }) => {
   await page.goto("/examples/vanilla/index.html");
+  await expect.poll(() => page.evaluate(() => Boolean((globalThis as { __openklineChart?: unknown }).__openklineChart)), {
+    message: "Vanilla chart module should finish mounting after the document is ready",
+  }).toBe(true);
   const canvas = page.locator("canvas");
   await expect(canvas).toHaveCount(1);
-  await page.waitForFunction(() => Boolean((globalThis as { __openklineChart?: unknown }).__openklineChart));
 
   await page.evaluate(() => {
     const chart = (globalThis as unknown as {
@@ -23,7 +25,10 @@ test("RTL wheel zoom keeps the crosshair time anchored under the pointer", async
   expect(box).not.toBeNull();
   if (box === null) return;
 
-  const pointer = { x: box.x + box.width * 0.82, y: box.y + 60 };
+  // Use a point in the upper plot pane. The vertical midpoint can land on a
+  // separator between stacked indicator panes under Pixel 7 emulation, where
+  // the chart correctly reports a null crosshair.
+  const pointer = { x: box.x + box.width * 0.7, y: box.y + box.height * 0.3 };
   await page.mouse.move(pointer.x, pointer.y);
   await expect.poll(async () => page.evaluate(() => (globalThis as { __rtlCrosshair?: { time: number | null } }).__rtlCrosshair?.time ?? null)).not.toBeNull();
   const beforeState = await page.evaluate(() => ({

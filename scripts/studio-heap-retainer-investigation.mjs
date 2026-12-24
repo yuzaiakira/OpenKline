@@ -18,9 +18,14 @@ import { chromiumLaunchOptions } from "./playwright-browser-selection.mjs";
 const port = 4177;
 const baseURL = `http://127.0.0.1:${port}`;
 const projectDirectory = fileURLToPath(new URL("../examples/nextjs-app-router/", import.meta.url));
-const artifactDirectory = fileURLToPath(new URL("../artifacts/studio-heap-retainers/", import.meta.url));
+const artifactDirectory = process.env.OPENKLINE_HEAP_ARTIFACT_DIR
+  ? process.env.OPENKLINE_HEAP_ARTIFACT_DIR
+  : fileURLToPath(new URL("../artifacts/studio-heap-retainers/", import.meta.url));
 const cycles = Number(process.env.OPENKLINE_HEAP_RETAINER_CYCLES ?? 20);
 const settleMs = Number(process.env.OPENKLINE_HEAP_RETAINER_SETTLE_MS ?? 250);
+const longIdleMs = Number(process.env.OPENKLINE_HEAP_LONG_IDLE_MS ?? 30_000);
+const snapshotCycles = new Set((process.env.OPENKLINE_HEAP_SNAPSHOT_CYCLES ?? "1,5,10,20")
+  .split(",").map((value) => Number(value.trim())).filter(Number.isInteger));
 const captureSnapshots = process.env.OPENKLINE_HEAP_SNAPSHOTS === "1";
 const npmBinary = "npm";
 
@@ -71,29 +76,39 @@ try {
   const restoreExperiment = await runInContext(browser, sharedContextOptions, async (page, cdp) => {
     await prepareStudio(page);
     const workspaceId = await seedFourPanelWorkspace(page);
+    await page.getByRole("button", { name: "New", exact: true }).first().click();
+    await expectPanelCount(page, 1);
+    await settle(page, settleMs);
+    const warmup = await measureCheckpoint(page, cdp, "warmup-after-new-one-panel");
+    if (captureSnapshots) {
+      await captureHeapSnapshot(cdp, join(artifactDirectory, "warmup-after-new-one-panel.heapsnapshot"));
+    }
     const points = [];
     for (let cycle = 1; cycle <= cycles; cycle += 1) {
-      await page.getByRole("button", { name: "New", exact: true }).first().click();
-      await expectPanelCount(page, 1);
-      await settle(page, settleMs);
-      const afterNew = await measureCheckpoint(page, cdp, `restore-cycle-${cycle}-after-new`);
-      if (captureSnapshots && cycle === cycles) {
-        await captureHeapSnapshot(cdp, join(artifactDirectory, `after-${cycles}-new-panel.heapsnapshot`));
-      }
       await page.getByLabel("Workspace", { exact: true }).selectOption(workspaceId);
       await page.locator('[data-workspace-restore-panels="4"]').waitFor();
       await expectPanelCount(page, 4);
       await settle(page, settleMs);
       const afterRestore = await measureCheckpoint(page, cdp, `restore-cycle-${cycle}-after-restore`);
+      await page.getByRole("button", { name: "New", exact: true }).first().click();
+      await expectPanelCount(page, 1);
+      await settle(page, settleMs);
+      const afterNew = await measureCheckpoint(page, cdp, `restore-cycle-${cycle}-after-new`);
+      if (captureSnapshots && snapshotCycles.has(cycle)) {
+        await captureHeapSnapshot(cdp, join(artifactDirectory, `cycle-${cycle}-after-new-one-panel.heapsnapshot`));
+      }
       points.push({ cycle, afterNew, afterRestore });
     }
-    if (captureSnapshots) {
-      await captureHeapSnapshot(cdp, join(artifactDirectory, `after-${cycles}-restore-cycles.heapsnapshot`));
-    }
+    await page.waitForTimeout(longIdleMs);
+    const afterLongIdle = await measureCheckpoint(page, cdp, `after-${longIdleMs}ms-idle-and-gc`);
+    if (captureSnapshots) await captureHeapSnapshot(cdp, join(artifactDirectory, `after-${cycles}-cycles-long-idle-one-panel.heapsnapshot`));
     return {
       name: "repeated-workspace-restoration",
       workspaceId,
+      warmup,
       points,
+      afterLongIdle,
+      longIdleMs,
       slopeAfterNewMbPerCycle: slope(points.map((point) => point.afterNew.heapUsedMb)),
       slopeAfterRestoreMbPerCycle: slope(points.map((point) => point.afterRestore.heapUsedMb)),
     };
@@ -197,7 +212,7 @@ try {
     instrumentation: {
       diagnostics: "DOM-only panel and canvas counts; no app-global diagnostic closure is installed because heap snapshots showed it retains the React scope being measured",
       heapApi: "performance.memory.usedJSHeapSize after CDP GC",
-      snapshots: captureSnapshots ? "written under artifacts/studio-heap-retainers" : "disabled (set OPENKLINE_HEAP_SNAPSHOTS=1)",
+      snapshots: captureSnapshots ? `written under ${artifactDirectory}; equivalent one-panel states at warmup, configured cycles (${[...snapshotCycles].join(", ")}), and after ${longIdleMs} ms idle` : "disabled (set OPENKLINE_HEAP_SNAPSHOTS=1)",
     },
   };
 

@@ -4,6 +4,9 @@ test("renderer lab compares equivalent Canvas2D and WebGL2 states and reports co
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
   await page.goto("/examples/renderer-lab/index.html");
+  await expect.poll(() => page.evaluate(() => Boolean((globalThis as { __openKlineRendererLab?: unknown }).__openKlineRendererLab)), {
+    message: "Renderer Lab module should finish mounting after the document is ready",
+  }).toBe(true);
   await expect(page.getByRole("heading", { name: "Renderer Lab" })).toBeVisible();
   await page.locator("#mode").selectOption("compare");
   await page.locator("#series").selectOption("baseline");

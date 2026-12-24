@@ -60,7 +60,7 @@ test("FinancialChart reconciles stable React identities through Strict Mode, wor
   await expect.poll(async () => (await snapshot(page)).theme).not.toBe(beforeTheme);
 
   const beforeUnmount = await snapshot(page);
-  await page.getByRole("button", { name: "Unmount" }).click();
+  await page.getByRole("button", { name: "Unmount", exact: true }).click();
   await expect(page.locator("canvas")).toHaveCount(0);
   await page.getByRole("button", { name: "Remount" }).click();
   await expect(page.locator("canvas")).toHaveCount(1);

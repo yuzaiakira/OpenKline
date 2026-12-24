@@ -1,12 +1,14 @@
-import { defineConfig } from "@playwright/test";
+import { chromium, defineConfig } from "@playwright/test";
 import { chromiumLaunchOptions, chromiumSelectionMetadata } from "./scripts/playwright-browser-selection.mjs";
 
-const chromiumOptions = chromiumLaunchOptions();
+const managedChromiumPath = chromium.executablePath();
+const chromiumOptions = chromiumLaunchOptions({ managedPath: managedChromiumPath });
+const browserSelection = chromiumSelectionMetadata({ managedPath: managedChromiumPath });
 const testPort = Number(process.env.OPENKLINE_TEST_PORT ?? 4173) + 2;
 const testBaseUrl = `http://127.0.0.1:${testPort}`;
 
 export default defineConfig({
-  metadata: { chromiumSelection: chromiumSelectionMetadata() },
+  metadata: { chromiumSelection: browserSelection },
   testDir: "tests/react-browser",
   testMatch: /(portfolio-backtesting|widget-integration)\.spec\.ts/,
   outputDir: process.env.PLAYWRIGHT_OUTPUT_DIR ?? "artifacts/playwright-results-react-production",

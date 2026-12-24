@@ -116,18 +116,42 @@ The table is generated from registered builtInDrawingTools definitions (99 ident
 - `tests/browser/chart-workbench.spec.ts` also creates all canonical tools through the rendered toolbar workflow. It verifies discoverability and creation, while the 96-case unit fixture verifies shared editing/persistence semantics. The full specialized editing matrix is not run in every pane, scale, theme, DPR, RTL, and renderer combination.
 - Shared icon tests verify one icon for each canonical definition, alias resolution, distinct chart styles and line families, safe SVG primitives, and every general icon. Gallery browser coverage checks the complete catalog and state/theme previews.
 - Studio, Workbench, and Terminal derive their drawing menus from canonical definitions. Custom registered tools remain available to Workbench through the chart catalog; unknown custom tools trigger a development diagnostic and use the explicit missing icon.
-- Indicator snapping targets raw visible main-pane series and uses a 12 CSS-pixel tolerance; Studio and Terminal now expose Off, Weak, Strong, Visible OHLC, and Indicator modes. Object-tree rendering is not virtualized, and hit testing still scans ordered candidates after its cached z-order pass.
+- Indicator snapping targets raw visible main-pane series and uses a 12 CSS-pixel tolerance; Studio and Terminal expose Off, Weak, Strong, Visible OHLC, and Indicator modes. Workbench, Studio, and Widget use bounded virtual row windows with stable identities. Hit testing scans ordered candidates after its cached z-order pass; reference-equivalent query benchmarks do not currently justify a spatial index.
 
 A registration count is not a feature-completion count. See drawing-engine.md for architecture and scope notes.
 
 ## Task 09.2 re-audit
 
 The canonical count remains 96 with 3 compatibility aliases. The shared lifecycle
-fixture and browser catalog creation coverage are now per-canonical; specialized
-formula and input coverage is still uneven. The virtualized Object Tree is used
+fixture and browser catalog creation coverage are per-canonical; specialist
+formula and input coverage is explicit below. The virtualized Object Tree is used
 by Workbench, Studio, and Widget integration surfaces. Deterministic cache
 benchmarks retain topmost-order equivalence for 100, 1,000 and 5,000 drawings,
 including no-hit cases. Linear candidate scanning remains because measured hit
 testing was below 1 ms p95 at 5,000 drawings and chart pan time was dominated by
-annotation geometry/render work. See the Task 09.2 closure report for the exact
-boundaries and current p95 measurements.
+annotation geometry/render work. See the Task 09.2 and Task 09.3 closure reports
+for exact boundaries and measurements.
+
+## Task 09.3 specialist references and application coverage
+
+`tests/drawings.test.ts` now independently asserts Fibonacci retracement levels,
+Gann fan slopes and viewport clipping, fixed Gann square geometry, parallel
+channel offset and slope, short-position stop/target risk ratio and invalid
+placement, price and date-price measurement text, fixed-range volume profile
+histogram geometry, and selection of a ray whose first anchor is offscreen.
+Existing deterministic references cover harmonic/pattern and wave geometry,
+pitchfork, Fibonacci arcs/spiral/speed resistance, anchored VWAP, annotations,
+and other channel/shape cases. The specialist tests supplement, rather than
+replace, the per-canonical lifecycle cases above.
+
+Application-level browser fixtures create actual registered drawings, including
+nested groups and workspace restoration. Workbench covers 100, 1,000 and 5,000
+objects; Widget and Studio cover 100 and 1,000. The measured virtual windows
+remain bounded (13 Workbench rows / 443 tree DOM nodes at desktop; 17 Widget
+rows / 103 object-tree DOM nodes; 16 Studio rows / 129 descendants in the
+measured selection state). Browser suites cover filtering, selection, visibility,
+locking, focus, group ownership, serialization, undo/redo where exposed, and
+pointer-only chart updates. These are representative application tests, not a
+Cartesian product across all panes, scales, themes, DPRs, RTL and renderer
+backends. The managed WebKit and Mobile Safari projects remain blocked by host
+runtime libraries; see the Task 09.3 closure report.

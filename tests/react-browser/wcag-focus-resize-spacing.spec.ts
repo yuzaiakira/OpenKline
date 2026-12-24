@@ -138,7 +138,12 @@ test("1.4.12 WCAG text-spacing overrides keep Object Tree actions readable and o
         /object tree/i.test(el.getAttribute("aria-label") ?? ""),
       ) as HTMLElement | undefined;
     if (!tree) return { ok: false, reason: "missing object tree" };
-    const buttons = Array.from(tree.querySelectorAll("button")) as HTMLElement[];
+    // Virtualized row templates keep unsupported actions mounted and mark them
+    // hidden so later capability changes can reveal them without replacing the
+    // row. Hidden controls have no layout box and are outside this collision
+    // audit's visible-control surface.
+    const buttons = Array.from(tree.querySelectorAll("button"))
+      .filter((button) => !button.hidden && getComputedStyle(button).display !== "none") as HTMLElement[];
     for (let i = 0; i < buttons.length; i += 1) {
       const a = buttons[i]!.getBoundingClientRect();
       if (a.width < 1 || a.height < 1) return { ok: false, reason: `zero-size button ${i}` };

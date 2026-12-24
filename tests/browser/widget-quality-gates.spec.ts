@@ -157,6 +157,82 @@ test("responsive widget widths keep controls hit-testable", async ({ page }, tes
   expect(evidence).toHaveLength(5);
 });
 
+test("320px embedded Widget stacks both chart panes and keeps secondary controls usable", async ({ page }, testInfo) => {
+  test.skip(!["chromium", "firefox", "mobile-chrome"].includes(testInfo.project.name), "Embedded-container checks use available Chromium and Firefox engines");
+  await page.setViewportSize({ width: 1024, height: 900 });
+  await mountQualityWidget(page, 320, 640);
+  const settleLayoutFrames = () => page.evaluate(() => new Promise<void>((resolve) => {
+    requestAnimationFrame(() => requestAnimationFrame(() => resolve()));
+  }));
+  await page.evaluate(() => {
+    const style = document.createElement("style");
+    style.id = "task-09-3-widget-legacy-narrow-layout";
+    style.textContent = "@container openkline-widget (max-width: 640px) { [data-openkline-widget] [data-openkline-toolbar] { flex-wrap: wrap !important; overflow: visible !important; min-height: 0 !important; } [data-openkline-widget] [data-openkline-field] { flex: 1 1 auto !important; } [data-openkline-widget] [data-openkline-chart-grid][data-layout=two-horizontal], [data-openkline-widget] [data-openkline-chart-grid][data-layout=four-grid] { grid-template-columns: 1fr 1fr !important; grid-template-rows: 1fr !important; } }";
+    document.head.append(style);
+  });
+  await settleLayoutFrames();
+  if (testInfo.project.name === "chromium") {
+    await page.locator("[data-openkline-widget]").screenshot({ path: testInfo.outputPath("widget-responsive-320-before-container-layout.png"), animations: "disabled" });
+  }
+  await page.evaluate(() => document.getElementById("task-09-3-widget-legacy-narrow-layout")?.remove());
+  await settleLayoutFrames();
+
+  const layout = await page.evaluate(() => {
+    const root = document.querySelector<HTMLElement>("[data-openkline-widget]");
+    const grid = root?.querySelector<HTMLElement>("[data-openkline-chart-grid]");
+    const slots = Array.from(grid?.querySelectorAll<HTMLElement>("[data-openkline-chart-slot]") ?? []);
+    return {
+      rootWidth: root?.getBoundingClientRect().width ?? 0,
+      columns: grid == null ? "" : getComputedStyle(grid).gridTemplateColumns,
+      slots: slots.map((slot) => {
+        const rect = slot.getBoundingClientRect();
+        const chart = slot.querySelector<HTMLElement>("[data-openkline-chart]")?.getBoundingClientRect();
+        return { x: rect.x, y: rect.y, width: rect.width, height: rect.height, chartWidth: chart?.width ?? 0, chartHeight: chart?.height ?? 0 };
+      }),
+    };
+  });
+  expect(layout.rootWidth).toBe(320);
+  expect(layout.slots).toHaveLength(2);
+  expect(layout.slots[0]!.width).toBeGreaterThan(290);
+  expect(layout.slots[1]!.width).toBeGreaterThan(290);
+  expect(layout.slots[1]!.x).toBe(layout.slots[0]!.x);
+  expect(layout.slots[1]!.y).toBeGreaterThan(layout.slots[0]!.y);
+  expect(layout.slots[0]!.chartWidth).toBeGreaterThan(290);
+  expect(layout.slots[1]!.chartWidth).toBeGreaterThan(290);
+  expect(layout.slots[1]!.chartHeight).toBeGreaterThan(160);
+  if (testInfo.project.name === "chromium") {
+    await page.locator("[data-openkline-widget]").screenshot({ path: testInfo.outputPath("widget-responsive-320-embedded.png"), animations: "disabled" });
+  }
+
+  const trigger = page.getByRole("button", { name: "Watchlist", exact: true });
+  const toolbar = page.locator("[data-openkline-toolbar]");
+  const scrollState = await toolbar.evaluate((element) => ({
+    clientWidth: element.clientWidth,
+    scrollWidth: element.scrollWidth,
+  }));
+  expect(scrollState.scrollWidth).toBeGreaterThan(scrollState.clientWidth);
+  await trigger.focus();
+  await expect.poll(() => page.evaluate(() => {
+    const button = document.querySelector<HTMLElement>('[data-openkline-panel-trigger="watchlist"]');
+    const toolbarElement = button?.closest<HTMLElement>("[data-openkline-toolbar]");
+    if (button === null || button === undefined || toolbarElement === null || toolbarElement === undefined) return false;
+    const buttonRect = button.getBoundingClientRect();
+    const toolbarRect = toolbarElement.getBoundingClientRect();
+    return buttonRect.left >= toolbarRect.left && buttonRect.right <= toolbarRect.right;
+  })).toBe(true);
+  await trigger.press("Enter");
+  const panel = page.locator('[data-openkline-panel="watchlist"]');
+  await expect(panel).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(panel).toBeHidden();
+  await expect(trigger).toBeFocused();
+  await page.evaluate(() => {
+    const globals = window as Window & { __openklineQualityWidget?: { destroy(): void }; __openklineQualityHost?: HTMLElement };
+    globals.__openklineQualityWidget?.destroy();
+    globals.__openklineQualityHost?.remove();
+  });
+});
+
 test("CSP inject mode reports violations under style-src self while external mode stays clean", async ({ page }, testInfo) => {
   test.skip(!desktopBrowsers(testInfo.project.name), "CSP enforcement uses desktop Chromium/Firefox/WebKit");
 

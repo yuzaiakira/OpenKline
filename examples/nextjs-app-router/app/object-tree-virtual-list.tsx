@@ -1,6 +1,6 @@
 "use client";
 
-import { useLayoutEffect, useRef, useState } from "react";
+import { memo, useLayoutEffect, useRef, useState } from "react";
 import { VirtualList } from "../../../dist/src/design-system/virtual-list.js";
 
 export interface ObjectTreeVirtualRow {
@@ -27,13 +27,13 @@ interface ObjectTreeVirtualListProps {
   readonly onAction: (action: ObjectTreeVirtualAction, row: ObjectTreeVirtualRow) => void;
 }
 
-export function ObjectTreeVirtualList({ label, rows, className, disabled = false, onAction }: ObjectTreeVirtualListProps) {
+export const ObjectTreeVirtualList = memo(function ObjectTreeVirtualList({ label, rows, className, disabled = false, onAction }: ObjectTreeVirtualListProps) {
   const [query, setQuery] = useState("");
   const viewportRef = useRef<HTMLDivElement>(null);
   const listRef = useRef<VirtualList<ObjectTreeVirtualRow> | null>(null);
-  const actionRef = useRef(onAction);
+  const propsRef = useRef({ disabled, onAction });
   const currentRowsRef = useRef<ReadonlyMap<string, ObjectTreeVirtualRow>>(new Map());
-  actionRef.current = onAction;
+  propsRef.current = { disabled, onAction };
 
   const normalizedQuery = query.trim().toLocaleLowerCase();
   const filteredRows = normalizedQuery.length === 0
@@ -55,53 +55,51 @@ export function ObjectTreeVirtualList({ label, rows, className, disabled = false
         const primary = document.createElement("button");
         primary.type = "button";
         primary.dataset.virtualListFocus = "";
-        primary.dataset.objectVirtualAction = row.kind === "drawing" ? "select" : "toggle-visibility";
         const text = document.createElement("span");
         text.dataset.objectVirtualLabel = "";
         const detail = document.createElement("small");
         detail.dataset.objectVirtualDetail = "";
         primary.append(text, detail);
         element.append(primary);
-        if (row.kind === "drawing") {
-          for (const [action, title] of [["toggle-visibility", "Toggle visibility"], ["toggle-lock", "Toggle lock"], ["remove", "Remove"]] as const) {
-            const button = document.createElement("button");
-            button.type = "button";
-            button.dataset.objectVirtualAction = action;
-            button.title = title;
-            button.textContent = action === "toggle-visibility" ? "Hide" : action === "toggle-lock" ? "Lock" : "Delete";
-            element.append(button);
-          }
-        } else if (row.kind === "indicator" || row.canRemove === true) {
+        for (const [action, title, initialText] of [
+          ["toggle-visibility", "Toggle visibility", "Hide"],
+          ["toggle-lock", "Toggle lock", "Lock"],
+          ["remove", "Remove", "Delete"],
+        ] as const) {
           const button = document.createElement("button");
           button.type = "button";
-          button.dataset.objectVirtualAction = "remove";
-          button.title = row.kind === "indicator" ? "Remove indicator" : "Remove series";
-          button.textContent = "Remove";
+          button.dataset.objectVirtualAction = action;
+          button.title = title;
+          button.textContent = initialText;
           element.append(button);
         }
-        if (row.color !== undefined) {
-          const color = document.createElement("input");
-          color.type = "color";
-          color.dataset.objectVirtualAction = "set-color";
-          color.title = `Set ${row.label} color`;
-          color.addEventListener("input", () => {
-            const current = currentRowsRef.current.get(row.key);
-            if (current !== undefined) actionRef.current("set-color", { ...current, color: color.value });
-          });
-          element.append(color);
-        }
+        const color = document.createElement("input");
+        color.type = "color";
+        color.dataset.objectVirtualAction = "set-color";
+        color.addEventListener("input", () => {
+          const current = currentRowsRef.current.get(row.key);
+          if (current === undefined || propsRef.current.disabled || current.disabled === true || current.color === undefined) return;
+          propsRef.current.onAction("set-color", { ...current, color: color.value });
+        });
+        element.append(color);
         element.addEventListener("click", (event) => {
           const target = event.target instanceof HTMLElement
             ? event.target.closest<HTMLElement>("[data-object-virtual-action]")
             : null;
           const action = target?.dataset.objectVirtualAction as ObjectTreeVirtualAction | undefined;
           const current = currentRowsRef.current.get(row.key);
-          if (action !== undefined && action !== "set-color" && current !== undefined) actionRef.current(action, current);
+          if (action !== undefined && action !== "set-color" && current !== undefined
+            && !propsRef.current.disabled && current.disabled !== true) {
+            propsRef.current.onAction(action, current);
+          }
         });
         return element;
       },
       updateRow: (element, row) => {
-        const signature = [row.label, row.detail ?? "", Boolean(row.selected), row.visible !== false, Boolean(row.locked), row.color ?? "", Boolean(disabled)].join("\u001f");
+        const parentDisabled = propsRef.current.disabled;
+        const rowDisabled = parentDisabled || row.disabled === true;
+        const signature = [row.kind, row.label, row.detail ?? "", Boolean(row.selected), row.visible !== false,
+          Boolean(row.locked), row.color ?? "", row.canRemove === true, row.disabled === true, parentDisabled].join("\u001f");
         if (element.dataset.objectVirtualSignature === signature) return;
         element.dataset.objectVirtualSignature = signature;
         element.dataset.objectVirtualRow = row.kind;
@@ -121,13 +119,27 @@ export function ObjectTreeVirtualList({ label, rows, className, disabled = false
         if (text !== null) text.textContent = row.label;
         if (detail !== null) detail.textContent = row.detail ?? "";
         if (primary !== null) {
-          primary.disabled = disabled || row.disabled === true;
+          if (row.kind === "drawing") primary.dataset.objectVirtualAction = "select";
+          else if (row.kind === "series") primary.dataset.objectVirtualAction = "toggle-visibility";
+          else primary.removeAttribute("data-object-virtual-action");
+          primary.disabled = rowDisabled || row.kind === "indicator";
           primary.setAttribute("aria-label", row.kind === "drawing" ? `Select ${row.id}` : `${row.label}${row.detail ? `, ${row.detail}` : ""}`);
           primary.setAttribute("aria-current", row.selected ? "true" : "false");
         }
         for (const button of Array.from(element.querySelectorAll<HTMLButtonElement>("[data-object-virtual-action]"))) {
+          if (button === primary) continue;
           const action = button.dataset.objectVirtualAction;
-          button.disabled = disabled || row.disabled === true;
+          const supported = action === "toggle-visibility"
+            ? row.kind !== "indicator"
+            : action === "toggle-lock"
+              ? row.kind === "drawing"
+              : action === "remove"
+                ? row.kind === "drawing" || row.kind === "indicator" || row.canRemove === true
+                : action === "select"
+                  ? row.kind === "drawing"
+                  : true;
+          button.hidden = !supported;
+          button.disabled = rowDisabled || !supported;
           if (action === "toggle-visibility") {
             button.textContent = row.visible === false ? "Show" : "Hide";
             button.setAttribute("aria-label", `${row.visible === false ? "Show" : "Hide"} ${row.label}`);
@@ -136,12 +148,13 @@ export function ObjectTreeVirtualList({ label, rows, className, disabled = false
             button.textContent = row.locked ? "Unlock" : "Lock";
             button.setAttribute("aria-label", `${row.locked ? "Unlock" : "Lock"} ${row.label}`);
             button.setAttribute("aria-pressed", String(Boolean(row.locked)));
-          } else if (action === "remove") button.setAttribute("aria-label", `Remove ${row.label}`);
+          } else if (action === "remove") button.setAttribute("aria-label", `Remove ${row.kind === "indicator" ? "indicator" : row.kind === "series" ? "series" : "drawing"} ${row.label}`);
         }
         const color = element.querySelector<HTMLInputElement>("input[data-object-virtual-action='set-color']");
-        if (color !== null && row.color !== undefined) {
-          color.value = row.color;
-          color.disabled = disabled || row.disabled === true;
+        if (color !== null) {
+          color.hidden = row.color === undefined;
+          color.disabled = rowDisabled || row.color === undefined;
+          if (row.color !== undefined) color.value = row.color;
           color.setAttribute("aria-label", `${row.label} color`);
         }
       },
@@ -156,7 +169,7 @@ export function ObjectTreeVirtualList({ label, rows, className, disabled = false
 
   useLayoutEffect(() => {
     listRef.current?.update(filteredRows, selectedKey);
-  }, [filteredRows, selectedKey]);
+  }, [disabled, filteredRows, selectedKey]);
 
   return (
     <section className={className} aria-label={`${label} object list`}>
@@ -172,4 +185,4 @@ export function ObjectTreeVirtualList({ label, rows, className, disabled = false
       {filteredRows.length === 0 ? <p role="status">No objects match this search.</p> : null}
     </section>
   );
-}
+});

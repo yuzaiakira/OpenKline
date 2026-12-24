@@ -1127,7 +1127,7 @@ function updateObjectsView() {
     children.push(drawing);
     drawingChildren.set(drawing.groupId ?? null, children);
   }
-  const drawingMatches = new Set(drawings.filter((drawing) => `${drawing.name ?? ""} ${drawing.type}`.toLocaleLowerCase().includes(query)).map((drawing) => drawing.id));
+  const drawingMatches = new Set(drawings.filter((drawing) => `${drawing.name ?? ""} ${drawing.type} ${drawing.id}`.toLocaleLowerCase().includes(query)).map((drawing) => drawing.id));
   const groupMatches = new Set(groups.filter((group) => group.name.toLocaleLowerCase().includes(query)).map((group) => group.id));
   const rows = [];
   const visitGroup = (group, depth, inheritedMatch = false) => {

@@ -90,6 +90,7 @@ import {
   type WatchlistDocument,
   type WatchlistQuote,
   type WorkspaceDocument,
+  type WatchlistIdFactory,
   type SeriesStyle,
   type MarketTrade,
   type OrderBookSnapshot,
@@ -118,7 +119,7 @@ import { PaperTradingPanel } from "./paper-trading-panel";
 import { ScreenerPanel } from "./screener-panel";
 import { PortfolioBacktestingPanel } from "./portfolio-backtesting-panel";
 import { CorporateActionsPanel } from "./corporate-actions-panel";
-import { ObjectTreeVirtualList } from "./object-tree-virtual-list";
+import { ObjectTreeVirtualList, type ObjectTreeVirtualAction, type ObjectTreeVirtualRow } from "./object-tree-virtual-list";
 
 type Timeframe = "5m" | "1h" | "4h" | "1D";
 type Presentation = "candles" | "ohlc" | "hollow" | "heikin-ashi" | "line" | "area" | "baseline";
@@ -925,6 +926,10 @@ function defaultWatchlists(): WatchlistDocument {
   return { version: 1, selectedWatchlistId: "watchlist-favorites", lists: [{ id: "watchlist-favorites", name: "Favorites", symbols: symbols.map((displaySymbol, index) => ({ id: displaySymbol, displaySymbol, name: displaySymbol === "BTC-USD" ? "Bitcoin" : displaySymbol === "ETH-USD" ? "Ether" : "Apple Inc.", exchange: displaySymbol === "AAPL" ? "NASDAQ" : "Demo", assetCategory: displaySymbol === "AAPL" ? "Equity" : "Crypto", quoteCurrency: "USD", favorite: index === 0 })) }] };
 }
 
+function createStudioWatchlistIdFactory(counter: { current: number }): WatchlistIdFactory {
+  return (prefix) => `${prefix}-studio-${counter.current++}`;
+}
+
 export default function MultiChartStudioClient() {
   const panelRefs = useRef(new Map<string, ChartPanelHandle>());
   const strategyResultsRef = useRef(new Map<string, BacktestResult>());
@@ -938,6 +943,9 @@ export default function MultiChartStudioClient() {
     syncControllerRef.current = new ChartSynchronizationController();
   }
   const serialRef = useRef(2);
+  const watchlistIdFactoryRef = useRef<WatchlistIdFactory | null>(null);
+  if (watchlistIdFactoryRef.current === null) watchlistIdFactoryRef.current = createStudioWatchlistIdFactory(serialRef);
+  const watchlistIdFactory = watchlistIdFactoryRef.current;
   const scriptGenerationRef = useRef(0);
   const snapshotsRef = useRef<Record<string, PanelSnapshot>>({});
   const activePanelIdRef = useRef("chart-1");
@@ -950,7 +958,7 @@ export default function MultiChartStudioClient() {
   const [activeSnapshotState, setActiveSnapshotState] = useState<PanelSnapshot>(() => emptySnapshot());
   const [panelReadyEpoch, setPanelReadyEpoch] = useState(0);
   const [sync, setSync] = useState({ crosshair: false, visibleRange: false, symbol: false, timeframe: false });
-  const [watchlistModel, setWatchlistModel] = useState(() => new WatchlistModel(defaultWatchlists(), (prefix) => `${prefix}-studio-${serialRef.current++}`));
+  const [watchlistModel, setWatchlistModel] = useState(() => new WatchlistModel(defaultWatchlists(), watchlistIdFactory));
   const [watchlists, setWatchlists] = useState<WatchlistDocument>(() => watchlistModel.getDocument());
   const [quotes, setQuotes] = useState<Record<string, WatchlistQuote>>({});
   const [watchlistSearch, setWatchlistSearch] = useState("");
@@ -1252,6 +1260,11 @@ export default function MultiChartStudioClient() {
   );
   const mobileActiveDescription = describeStudioMobileActivePanel(mobilePanelSummaries, activePanel.panelId);
   const activeSnapshot = activeSnapshotState;
+  const activeObjectTreeRows = useMemo(() => [
+    ...activeSnapshot.drawings.map((drawing) => ({ key: `drawing:${drawing.id}`, id: drawing.id, label: drawing.id, detail: `${drawing.type}${drawing.groupId ? ` · ${drawing.groupId}` : ""}`, kind: "drawing" as const, selected: drawing.id === activeSnapshot.selectedDrawingId, visible: drawing.style.visible !== false, locked: drawing.style.locked === true, color: toStudioDrawingColorInput(drawing.style.color) || "#fbbf24" })),
+    ...activeSnapshot.series.map((series) => ({ key: `series:${series.id}`, id: series.id, label: series.title ?? series.id, detail: series.paneId, kind: "series" as const, visible: series.style.visible !== false })),
+    ...activeSnapshot.indicators.map((indicator) => ({ key: `indicator:${indicator.id}`, id: indicator.id, label: indicator.indicatorId, detail: indicator.paneId, kind: "indicator" as const })),
+  ], [activeSnapshot.drawings, activeSnapshot.indicators, activeSnapshot.selectedDrawingId, activeSnapshot.series]);
   const replayActive = activeSnapshot.replayStatus.state !== "idle" && activeSnapshot.replayStatus.state !== "disposed";
   const chartReady = activeHandle !== null && activeHandle.getChart() !== null;
 
@@ -1466,7 +1479,7 @@ export default function MultiChartStudioClient() {
   useEffect(() => {
     const host = window as Window & {
       __OPENKLINE_ENABLE_STUDIO_DIAGNOSTICS__?: boolean;
-      __openklineStudioDiagnostics?: () => {
+      __openklineStudioDiagnostics?: (() => {
         readonly panelIds: readonly string[];
         readonly syncChartIds: readonly string[];
         readonly snapshotKeys: readonly string[];
@@ -1475,10 +1488,10 @@ export default function MultiChartStudioClient() {
         readonly appliedStrategyParameterCount: number;
         readonly pendingRestore: boolean;
         readonly canvasCount: number;
-      };
+      }) & { loadDrawings?: (count: number) => { readonly count: number; readonly elapsedMs: number; readonly workspaceBytes: number } };
     };
     if (host.__OPENKLINE_ENABLE_STUDIO_DIAGNOSTICS__ !== true) return undefined;
-    host.__openklineStudioDiagnostics = () => ({
+    const diagnostics = (() => ({
       panelIds: panels.map((panel) => panel.panelId),
       syncChartIds: syncControllerRef.current?.getChartIds() ?? [],
       snapshotKeys: Object.keys(snapshotsRef.current),
@@ -1487,7 +1500,27 @@ export default function MultiChartStudioClient() {
       appliedStrategyParameterCount: appliedStrategyParametersRef.current.size,
       pendingRestore: pendingRestoreRef.current !== null,
       canvasCount: document.querySelectorAll("canvas").length,
-    });
+    })) as NonNullable<typeof host.__openklineStudioDiagnostics>;
+    diagnostics.loadDrawings = (count) => {
+      if (!Number.isSafeInteger(count) || count < 0 || count > 5_000) throw new RangeError("Studio drawing stress count must be between 0 and 5,000");
+      const handle = panelRefs.current.get(activePanelIdRef.current);
+      if (handle === undefined) throw new Error("Active Studio chart is not mounted");
+      const chart = handle.getChart();
+      if (chart === null) throw new Error("Active Studio chart is not ready");
+      const drawings = Array.from({ length: count }, (_, index) => ({
+        id: `studio-tree-stress-${index}`,
+        type: "horizontal-line",
+        points: [{ time: Date.UTC(2026, 0, 1) + index * 60_000, price: 90 + index / 10 }],
+        style: { color: "#fbbf24", visible: false, locked: false },
+        zIndex: index,
+      }));
+      const started = performance.now();
+      chart.restoreDrawings({ version: 1, drawings });
+      handle.refresh();
+      const elapsedMs = performance.now() - started;
+      return { count, elapsedMs, workspaceBytes: JSON.stringify(chart.serializeWorkspace()).length };
+    };
+    host.__openklineStudioDiagnostics = diagnostics;
     return () => {
       delete host.__openklineStudioDiagnostics;
     };
@@ -1571,12 +1604,26 @@ export default function MultiChartStudioClient() {
     userDirtyRef.current = true;
     setPristineUnsaved(false);
   }, []);
+  const handleObjectTreeAction = useCallback((action: ObjectTreeVirtualAction, row: ObjectTreeVirtualRow): void => {
+    const chart = activeHandle?.getChart();
+    if (chart === null || chart === undefined) return;
+    if (row.kind === "drawing") {
+      if (action === "select") chart.selectDrawing(row.id);
+      else if (action === "toggle-visibility") chart.setDrawingVisibility(row.id, row.visible === false);
+      else if (action === "toggle-lock") chart.setDrawingLocked(row.id, row.locked !== true);
+      else if (action === "set-color" && row.color !== undefined && isStudioDrawingColorValue(row.color)) chart.setDrawingStyle(row.id, { color: row.color });
+      else if (action === "remove") chart.removeDrawing(row.id);
+    } else if (row.kind === "series" && action === "toggle-visibility") chart.setSeriesStyle(row.id, { visible: row.visible === false });
+    else if (row.kind === "indicator" && action === "remove") chart.removeIndicator(row.id);
+    activeHandle?.refresh();
+    markLiveDirty();
+  }, [activeHandle, markLiveDirty]);
 
   const applyDocument = (document: StudioWorkspaceDocument, options?: { readonly adoptBaseline?: boolean }): void => {
     const firstChart = document.charts[0]?.workspace;
     snapshotsRef.current = {};
     setActiveSnapshotState(emptySnapshot());
-    setWorkspaceId(document.id); setWorkspaceName(document.name); setWorkspaceEntries((current) => current.some((item) => item.id === document.id) ? current.map((item) => item.id === document.id ? { id: document.id, name: document.name } : item) : [...current, { id: document.id, name: document.name }]); setLayout(document.layout); setPanels(document.charts.map((chart) => ({ panelId: chart.panelId, symbol: chart.symbol, timeframe: chart.timeframe as Timeframe }))); setActivePanelId(document.charts[0]?.panelId ?? "chart-1"); setSync({ ...document.synchronization }); setComparisonSettings(document.comparison ?? { active: false, mode: "indexed", baselineTime: buildCandles(document.charts[0]?.symbol ?? "BTC-USD", (document.charts[0]?.timeframe as Timeframe | undefined) ?? "1h")[0]?.time ?? null, baselineMaxAgeMs: intervalFor((document.charts[0]?.timeframe as Timeframe | undefined) ?? "1h"), assetIds: [document.charts[0]?.symbol ?? "BTC-USD", "ETH-USD"] }); setPortfolioConfiguration(document.portfolioBacktest ?? null); setWatchlistModel(new WatchlistModel(document.watchlists, (prefix) => `${prefix}-studio-${serialRef.current++}`)); setWatchlists(document.watchlists); setPendingImportedScripts(document.pendingImportedScripts ?? []); setScriptInspectorNotice(null); setSelectedAppliedIndicatorId(null); if (firstChart !== undefined) { setTheme(firstChart.chart.theme.background === chartThemeForMode("light").background ? "light" : "dark"); setScaleMode(firstChart.chart.priceScale?.mode ?? "linear"); } pendingRestoreRef.current = document;
+    setWorkspaceId(document.id); setWorkspaceName(document.name); setWorkspaceEntries((current) => current.some((item) => item.id === document.id) ? current.map((item) => item.id === document.id ? { id: document.id, name: document.name } : item) : [...current, { id: document.id, name: document.name }]); setLayout(document.layout); setPanels(document.charts.map((chart) => ({ panelId: chart.panelId, symbol: chart.symbol, timeframe: chart.timeframe as Timeframe }))); setActivePanelId(document.charts[0]?.panelId ?? "chart-1"); setSync({ ...document.synchronization }); setComparisonSettings(document.comparison ?? { active: false, mode: "indexed", baselineTime: buildCandles(document.charts[0]?.symbol ?? "BTC-USD", (document.charts[0]?.timeframe as Timeframe | undefined) ?? "1h")[0]?.time ?? null, baselineMaxAgeMs: intervalFor((document.charts[0]?.timeframe as Timeframe | undefined) ?? "1h"), assetIds: [document.charts[0]?.symbol ?? "BTC-USD", "ETH-USD"] }); setPortfolioConfiguration(document.portfolioBacktest ?? null); setWatchlistModel(new WatchlistModel(document.watchlists, watchlistIdFactory)); setWatchlists(document.watchlists); setPendingImportedScripts(document.pendingImportedScripts ?? []); setScriptInspectorNotice(null); setSelectedAppliedIndicatorId(null); if (firstChart !== undefined) { setTheme(firstChart.chart.theme.background === chartThemeForMode("light").background ? "light" : "dark"); setScaleMode(firstChart.chart.priceScale?.mode ?? "linear"); } pendingRestoreRef.current = document;
     if (options?.adoptBaseline !== false) adoptPersistedBaseline(document);
   };
 
@@ -2682,7 +2729,7 @@ export default function MultiChartStudioClient() {
     setPortfolioConfiguration(null);
     setWorkspaceId(`${DEFAULT_WORKSPACE_ID}-${Date.now()}`);
     setWorkspaceName("New workspace");
-    setWatchlistModel(new WatchlistModel(defaultWatchlists(), (prefix) => `${prefix}-studio-${serialRef.current++}`));
+    setWatchlistModel(new WatchlistModel(defaultWatchlists(), watchlistIdFactory));
     clearPersistedBaseline();
     setPristineUnsaved(true);
     setLiveFingerprint(null);
@@ -3058,25 +3105,8 @@ export default function MultiChartStudioClient() {
         <div className={styles.objectTreeCounts} aria-label="Object counts"><span>Series ({activeSnapshot.series.length})</span><span>Drawings ({activeSnapshot.drawings.length})</span></div>
         <ObjectTreeVirtualList
           label="Active chart objects"
-          rows={[
-            ...activeSnapshot.drawings.map((drawing) => ({ key: `drawing:${drawing.id}`, id: drawing.id, label: drawing.id, detail: `${drawing.type}${drawing.groupId ? ` · ${drawing.groupId}` : ""}`, kind: "drawing" as const, selected: drawing.id === activeSnapshot.selectedDrawingId, visible: drawing.style.visible !== false, locked: drawing.style.locked === true, color: toStudioDrawingColorInput(drawing.style.color) || "#fbbf24" })),
-            ...activeSnapshot.series.map((series) => ({ key: `series:${series.id}`, id: series.id, label: series.title ?? series.id, detail: series.paneId, kind: "series" as const, visible: series.style.visible !== false })),
-            ...activeSnapshot.indicators.map((indicator) => ({ key: `indicator:${indicator.id}`, id: indicator.id, label: indicator.indicatorId, detail: indicator.paneId, kind: "indicator" as const })),
-          ]}
-          onAction={(action, row) => {
-            const chart = activeHandle?.getChart();
-            if (chart === null || chart === undefined) return;
-            if (row.kind === "drawing") {
-              if (action === "select") chart.selectDrawing(row.id);
-              else if (action === "toggle-visibility") chart.setDrawingVisibility(row.id, row.visible === false);
-              else if (action === "toggle-lock") chart.setDrawingLocked(row.id, row.locked !== true);
-              else if (action === "set-color" && row.color !== undefined && isStudioDrawingColorValue(row.color)) chart.setDrawingStyle(row.id, { color: row.color });
-              else if (action === "remove") chart.removeDrawing(row.id);
-            } else if (row.kind === "series" && action === "toggle-visibility") chart.setSeriesStyle(row.id, { visible: row.visible === false });
-            else if (row.kind === "indicator" && action === "remove") chart.removeIndicator(row.id);
-            activeHandle?.refresh();
-            markLiveDirty();
-          }}
+          rows={activeObjectTreeRows}
+          onAction={handleObjectTreeAction}
         />
         <section className={styles.drawingProperties} aria-label="Drawing properties" data-drawing-properties-ready={selectedDrawing === null ? "false" : "true"} data-selected-drawing-id={selectedDrawing?.id ?? ""} data-drawing-owner-panel={activePanel.panelId} data-drawing-type={selectedDrawing?.type ?? ""} data-drawing-supports-fill={selectedDrawingCapabilities?.fillColor === true ? "true" : "false"} data-drawing-supports-text-color={selectedDrawingCapabilities?.textColor === true ? "true" : "false"} data-drawing-z-index={selectedDrawing?.zIndex ?? ""}>
           <h3>Drawing properties</h3>

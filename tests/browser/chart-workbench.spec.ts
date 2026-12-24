@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { clickPrimaryChartPane } from "./chart-workbench-helpers.js";
+import { clickPrimaryChartPane, disposeWorkbenchChart } from "./chart-workbench-helpers.js";
 
 declare global {
   interface Window {
@@ -23,6 +23,8 @@ declare global {
 const route = "/examples/chart-workbench/index.html";
 
 test.describe("independently designed OpenKline example", () => {
+  test.afterEach(async ({ page }) => disposeWorkbenchChart(page));
+
   test("loads the real chart and switches symbol, timeframe, type, and indicator", async ({ page }) => {
     await page.goto(route, { waitUntil: "networkidle" });
     await expect(page.locator("#chart-host canvas")).toHaveCount(1);
@@ -142,6 +144,109 @@ test.describe("independently designed OpenKline example", () => {
     }
     console.log(`OBJECT_TREE_VIRTUAL_LIST_METRICS=${JSON.stringify(measurements)}`);
     await testInfo.attach("object-tree-virtual-list-measurements.json", { body: JSON.stringify(measurements, null, 2), contentType: "application/json" });
+  });
+
+  test("Workbench Object Tree scales using real drawings through 5,000 objects", async ({ page }, testInfo) => {
+    test.setTimeout(90_000);
+    await page.goto(route, { waitUntil: "networkidle" });
+    await page.waitForFunction(() => Boolean((window as Window & { __openklineChartWorkbenchChart?: unknown }).__openklineChartWorkbenchChart));
+    const measurements: Array<{ count: number; restoreMs: number; openOrRefreshMs: number; totalRows: number; renderedRows: number; domNodes: number }> = [];
+    for (const count of [100, 1_000, 5_000]) {
+      const measurement = await page.evaluate((drawingCount) => {
+        const chart = (window as Window & { __openklineChartWorkbenchChart: any }).__openklineChartWorkbenchChart;
+        const drawings = Array.from({ length: drawingCount }, (_, index) => ({
+          id: `workbench-stress-${index}`,
+          type: "horizontal-line",
+          points: [{ time: Date.UTC(2026, 0, 1) + index * 60_000, price: 90 + index / 10 }],
+          style: { color: "#4c9ffe", visible: drawingCount < 5_000 || index < 32, locked: false },
+          zIndex: index,
+        }));
+        let started = performance.now();
+        chart.restoreDrawings({ version: 1, drawings });
+        const restoreMs = performance.now() - started;
+        const trigger = document.querySelector<HTMLButtonElement>('[data-panel="objects"]');
+        if (trigger === null) throw new Error("Workbench Object Tree tab is missing");
+        started = performance.now();
+        trigger.click();
+        const openOrRefreshMs = performance.now() - started;
+        const list = document.querySelector<HTMLElement>("[data-object-list]");
+        if (list === null) throw new Error("Workbench Object Tree list failed to mount");
+        return {
+          count: drawingCount,
+          restoreMs,
+          openOrRefreshMs,
+          totalRows: Number(list.querySelector<HTMLElement>("[data-virtual-list-content]")?.dataset.virtualListTotal),
+          renderedRows: list.querySelectorAll(".object-item, .object-group-row").length,
+          domNodes: list.querySelectorAll("*").length,
+        };
+      }, count);
+      expect(measurement.totalRows).toBeGreaterThanOrEqual(count);
+      expect(measurement.renderedRows).toBeLessThanOrEqual(32);
+      expect(measurement.domNodes).toBeLessThan(600);
+      measurements.push(measurement);
+    }
+
+    const setup = await page.evaluate(() => {
+      const chart = (window as Window & { __openklineChartWorkbenchChart: any }).__openklineChartWorkbenchChart;
+      const root = chart.createDrawingGroup("Stress root");
+      const nested = chart.createDrawingGroup("Stress nested", root.id);
+      chart.assignDrawingGroup("workbench-stress-4999", nested.id);
+      chart.selectDrawing("workbench-stress-4999");
+      return { root: root.id, nested: nested.id, serializedBytes: JSON.stringify(chart.serializeWorkspace()).length };
+    });
+    const selectedRow = page.locator('[data-drawing-id="workbench-stress-4999"]');
+    await expect(selectedRow).toBeVisible();
+    await expect(page.locator(`[data-object-group-id="${setup.root}"]`)).toBeVisible();
+    await expect(page.locator(`[data-object-group-id="${setup.nested}"]`)).toBeVisible();
+    await page.screenshot({ path: testInfo.outputPath("workbench-object-tree-5000.png"), fullPage: false, animations: "disabled" });
+    const search = page.getByLabel("Search objects");
+    await search.fill("workbench-stress-4998");
+    await expect(page.locator("[data-object-list] [data-virtual-list-content]")).toHaveAttribute("data-virtual-list-total", "1");
+    const hiddenTarget = page.locator('[data-drawing-id="workbench-stress-4998"]');
+    await hiddenTarget.locator(`[data-toggle-drawing="workbench-stress-4998"]`).click();
+    await expect(hiddenTarget).not.toHaveClass(/is-hidden/);
+    await hiddenTarget.locator(`[data-toggle-drawing="workbench-stress-4998"]`).click();
+    await expect(hiddenTarget).toHaveClass(/is-hidden/);
+    await hiddenTarget.locator(`[data-lock-drawing="workbench-stress-4998"]`).click();
+    expect(await page.evaluate(() => (window as Window & { __openklineChartWorkbenchChart: any }).__openklineChartWorkbenchChart.getDrawings().find((item: any) => item.id === "workbench-stress-4998")?.style.locked)).toBe(true);
+    await search.fill("");
+    await expect(page.locator("[data-object-list] [data-virtual-list-content]")).toHaveAttribute("data-virtual-list-total", "5002");
+
+    const chart = page.locator("#chart-host canvas").first();
+    const canvasBounds = await chart.boundingBox();
+    if (canvasBounds === null) throw new Error("Workbench chart was not laid out");
+    await page.evaluate(() => {
+      (window as Window & { __openklineChartWorkbenchChart: any }).__openklineChartWorkbenchChart.selectDrawing(null);
+      return new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+    });
+    const list = page.locator("[data-object-list]");
+    await list.evaluate((element) => {
+      let mutations = 0;
+      const observer = new MutationObserver((records) => { mutations += records.length; });
+      observer.observe(element, { subtree: true, childList: true, attributes: true, characterData: true });
+      (window as Window & { __workbenchObjectTreeObserverStop?: () => void }).__workbenchObjectTreeObserverStop = () => {
+        observer.disconnect();
+        (window as Window & { __workbenchObjectTreeMutations?: number }).__workbenchObjectTreeMutations = mutations;
+      };
+    });
+    await page.mouse.move(canvasBounds.x + canvasBounds.width * 0.3, canvasBounds.y + canvasBounds.height * 0.3);
+    await page.mouse.move(canvasBounds.x + canvasBounds.width * 0.6, canvasBounds.y + canvasBounds.height * 0.6);
+    await page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+    const pointerMutations = await page.evaluate(() => {
+      (window as Window & { __workbenchObjectTreeObserverStop?: () => void }).__workbenchObjectTreeObserverStop?.();
+      return (window as Window & { __workbenchObjectTreeMutations?: number }).__workbenchObjectTreeMutations ?? -1;
+    });
+    expect(pointerMutations).toBe(0);
+
+    const serialized = await page.evaluate(() => {
+      const chart = (window as Window & { __openklineChartWorkbenchChart: any }).__openklineChartWorkbenchChart;
+      const document = chart.serializeWorkspace();
+      chart.restoreWorkspace(document);
+      return { count: chart.getDrawings().length, groups: chart.getDrawingGroups().length };
+    });
+    expect(serialized).toMatchObject({ count: 5_000, groups: 2 });
+    console.log(`WORKBENCH_OBJECT_TREE_METRICS=${JSON.stringify({ measurements, setup, pointerMutations, serialized })}`);
+    await testInfo.attach("workbench-object-tree-application-metrics.json", { body: JSON.stringify({ measurements, setup, pointerMutations, serialized }, null, 2), contentType: "application/json" });
   });
 
   test("persists theme and chart workspace state", async ({ page }) => {
@@ -446,21 +551,17 @@ test.describe("independently designed OpenKline example", () => {
 
   test("arbitrates crosshair, drawing anchors, keep-drawing, and magnet modes", async ({ page }) => {
     await page.goto(route, { waitUntil: "networkidle" });
-    const geometry = await page.evaluate(() => {
-      const canvas = document.querySelector<HTMLCanvasElement>("#chart-host canvas")!.getBoundingClientRect();
-      const pane = window.__openklineChartWorkbenchChart.getPrimaryDrawingPaneBounds();
-      return {
-        first: { x: canvas.left + pane.left + 80, y: canvas.top + pane.top + 80 },
-        second: { x: canvas.left + pane.left + 280, y: canvas.top + pane.top + 160 },
-      };
-    });
     await page.evaluate(() => {
       const chart = window.__openklineChartWorkbenchChart;
       chart.setDrawingCursorMode("crosshair");
       chart.startDrawing("trend-line");
     });
-    await page.mouse.click(geometry.first.x, geometry.first.y);
-    await page.mouse.click(geometry.second.x, geometry.second.y);
+    await clickPrimaryChartPane(page, 0.22, 0.3);
+    const firstAnchorState = await page.evaluate(() => ({ active: window.__openklineChartWorkbenchChart.getActiveDrawingTool(), count: window.__openklineChartWorkbenchChart.getDrawings().length }));
+    await clickPrimaryChartPane(page, 0.78, 0.7);
+    const completedState = await page.evaluate(() => ({ active: window.__openklineChartWorkbenchChart.getActiveDrawingTool(), count: window.__openklineChartWorkbenchChart.getDrawings().length, mode: window.__openklineChartWorkbenchChart.getDrawingCursorMode() }));
+    expect(firstAnchorState).toMatchObject({ active: "trend-line", count: 0 });
+    expect(completedState).toMatchObject({ active: null, count: 1, mode: "cursor" });
     await expect.poll(() => page.evaluate(() => window.__openklineChartWorkbenchChart.getDrawings().length)).toBe(1);
 
     await page.locator("#keep-drawing-button").click();
@@ -478,10 +579,23 @@ test.describe("independently designed OpenKline example", () => {
     test.setTimeout(120_000);
     const pageErrors: string[] = [];
     const consoleErrors: string[] = [];
+    const requestFailures: string[] = [];
     page.on("pageerror", (error) => pageErrors.push(error.message));
     page.on("console", (message) => { if (message.type() === "error") consoleErrors.push(message.text()); });
+    page.on("requestfailed", (request) => requestFailures.push(`${request.method()} ${request.url()}: ${request.failure()?.errorText ?? "unknown"}`));
     await page.goto(route, { waitUntil: "networkidle" });
-    await page.waitForFunction(() => Boolean((globalThis as { __openklineChartWorkbenchChart?: unknown }).__openklineChartWorkbenchChart));
+    try {
+      await page.waitForFunction(() => Boolean((globalThis as { __openklineChartWorkbenchChart?: unknown }).__openklineChartWorkbenchChart), undefined, { timeout: 15_000 });
+    } catch (error) {
+      const state = await page.evaluate(() => ({
+        readyState: document.readyState,
+        modules: Array.from(document.querySelectorAll<HTMLScriptElement>("script[type=module]"), (script) => ({ src: script.src, ready: script.dataset.ready ?? null })),
+        hostChildren: document.querySelector("#chart-host")?.childElementCount ?? -1,
+        canvasCount: document.querySelectorAll("#chart-host canvas").length,
+      }));
+      console.log(`WORKBENCH_DRAWING_CATALOG_MOUNT_FAILURE=${JSON.stringify({ state, pageErrors, consoleErrors, requestFailures })}`);
+      throw error;
+    }
     const tools: Array<{ type: string; category: string; minPoints: number; maxPoints: number; anchorCreation?: string }> = await page.evaluate(() => window.__openklineChartWorkbenchChart.getDrawingTools()
       .filter((tool: { aliasOf?: string }) => tool.aliasOf === undefined)
       .map((tool: { type: string; category?: string; minPoints: number; maxPoints: number; anchorCreation?: string }) => ({ type: tool.type, category: tool.category ?? "trend", minPoints: tool.minPoints, maxPoints: tool.maxPoints, anchorCreation: tool.anchorCreation })));

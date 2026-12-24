@@ -126,6 +126,76 @@ test("financial and pattern tools match deterministic geometry references", () =
   assert.equal(triangleGeometry?.kind === "polyline" ? triangleGeometry.closed : undefined, true);
 });
 
+test("specialist drawing formulas match financial, channel, Gann, measurement, and volume references", () => {
+  const engine = new DrawingEngine();
+  const retracement = engine.create("fibonacci-retracement", {
+    points: [{ time: 10, price: 20 }, { time: 90, price: 80 }],
+  });
+  const retracementLines = engine.getTool("fibonacci-retracement").getGeometry(retracement.getSnapshot(), converter, bounds)
+    .filter((item): item is Extract<DrawingGeometry, { kind: "line" }> => item.kind === "line");
+  assert.deepEqual(retracementLines.map((item) => item.label), ["0.0%", "23.6%", "38.2%", "50.0%", "61.8%", "78.6%", "100.0%"]);
+  assert.deepEqual(retracementLines.map((item) => Number((100 - item.from.y).toFixed(2))), [20, 34.16, 42.92, 50, 57.08, 67.16, 80]);
+
+  const gannFan = engine.create("gann-fan", { points: [{ time: 10, price: 20 }, { time: 50, price: 40 }] });
+  const fanLines = engine.getTool("gann-fan").getGeometry(gannFan.getSnapshot(), converter, bounds)
+    .filter((item): item is Extract<DrawingGeometry, { kind: "line" }> => item.kind === "line");
+  assert.equal(fanLines[0]?.label, "0.125×");
+  assert.deepEqual(fanLines[0]?.from, { x: 10, y: 80 });
+  assert.deepEqual(fanLines[0]?.to, { x: 100, y: 74.375 }, "Gann fan rays extend beyond the second anchor to the viewport edge");
+  assert.equal(fanLines[3]?.label, "1×");
+  assert.deepEqual(fanLines[3]?.to, { x: 100, y: 35 });
+  assert.deepEqual(fanLines.at(-1)?.to, { x: 30, y: 0 }, "the steep 8× ray is clipped at the top viewport edge");
+
+  const fixedSquare = engine.create("gann-square-fixed", { points: [{ time: 10, price: 20 }, { time: 40, price: 40 }] });
+  const squareGeometry = engine.getTool("gann-square-fixed").getGeometry(fixedSquare.getSnapshot(), converter, bounds);
+  assert.deepEqual(squareGeometry[0], { kind: "rectangle", left: 10, top: 60, width: 30, height: 30 });
+  assert.deepEqual(squareGeometry[1], { kind: "line", from: { x: 10, y: 60 }, to: { x: 40, y: 90 } });
+
+  const channel = engine.create("parallel-channel", { points: [{ time: 10, price: 20 }, { time: 40, price: 40 }, { time: 10, price: 30 }] });
+  const channelLines = engine.getTool("parallel-channel").getGeometry(channel.getSnapshot(), converter, bounds)
+    .filter((item): item is Extract<DrawingGeometry, { kind: "line" }> => item.kind === "line");
+  assert.deepEqual(channelLines[0]?.from, { x: 0, y: 86.66666666666667 });
+  assert.deepEqual(channelLines[0]?.to, { x: 100, y: 20 });
+  assert.ok(Math.abs((channelLines[1]?.to.x ?? 0) - (channelLines[1]?.from.x ?? 0) - (channelLines[0]?.to.x ?? 0) + (channelLines[0]?.from.x ?? 0)) < 1e-8, "the offset boundary spans the same viewport interval");
+  assert.ok(Math.abs((channelLines[1]?.from.y ?? 0) - (channelLines[0]?.from.y ?? 0) + 10) < 1e-8);
+  assert.ok(Math.abs((channelLines[1]?.to.y ?? 0) - (channelLines[0]?.to.y ?? 0) + 10) < 1e-8, "the offset boundary preserves the baseline slope");
+
+  const short = engine.create("short-position", { points: [{ time: 10, price: 100 }, { time: 20, price: 110 }, { time: 40, price: 80 }] });
+  const shortLines = engine.getTool("short-position").getGeometry(short.getSnapshot(), converter, bounds)
+    .filter((item): item is Extract<DrawingGeometry, { kind: "line" }> => item.kind === "line");
+  assert.deepEqual(shortLines.map((item) => item.label), ["Entry 100.00", "Stop 110.00", "Target 80.00 · R:R 2.00"]);
+  assert.throws(() => engine.create("short-position", { points: [{ time: 10, price: 100 }, { time: 20, price: 90 }, { time: 40, price: 80 }] }), DrawingValidationError);
+
+  const measurement = engine.create("price-range", { points: [{ time: 10, price: 100 }, { time: 70, price: 125 }] });
+  const measurementGeometry = engine.getTool("price-range").getGeometry(measurement.getSnapshot(), converter, bounds);
+  assert.equal(measurementGeometry[1]?.kind, "text");
+  assert.equal(measurementGeometry[1]?.kind === "text" ? measurementGeometry[1].text : "", "+25.00 (25.00%)");
+  const combinedMeasurement = engine.create("date-price-range", {
+    points: [{ time: 0, price: 100 }, { time: 120_000, price: 110 }],
+    inputs: { barCount: 6, volume: 12_345 },
+  });
+  const combinedText = engine.getTool("date-price-range").getGeometry(combinedMeasurement.getSnapshot(), converter, bounds)[1];
+  assert.equal(combinedText?.kind === "text" ? combinedText.text : "", "2m · 6 bars · +10.00 (10.00%) · vol 12,345");
+
+  const profile = engine.create("fixed-range-volume-profile", {
+    points: [{ time: 10, price: 20 }, { time: 40, price: 40 }],
+    inputs: { rows: [{ price: 20, volume: 100 }, { price: 30, volume: 50 }] },
+  });
+  const histogramRows = engine.getTool("fixed-range-volume-profile").getGeometry(profile.getSnapshot(), converter, bounds)
+    .filter((item): item is Extract<DrawingGeometry, { kind: "histogram" }> => item.kind === "histogram");
+  assert.deepEqual(histogramRows.map(({ x, y, width, label }) => ({ x, y: Number(y.toFixed(5)), width, label })), [
+    { x: 10, y: 66.11111, width: 30, label: "100" },
+    { x: 10, y: 56.11111, width: 15, label: "50" },
+  ]);
+
+  const offscreenRay = engine.create("ray", { points: [{ time: 120, price: 20 }, { time: 80, price: 60 }] });
+  const rayGeometry = engine.getTool("ray").getGeometry(offscreenRay.getSnapshot(), converter, bounds);
+  assert.equal(rayGeometry.length, 1);
+  assert.equal(rayGeometry[0]?.kind, "line");
+  assert.equal(rayGeometry[0]?.kind === "line" ? Math.max(rayGeometry[0].from.x, rayGeometry[0].to.x) : 0, 100);
+  assert.ok(engine.getTool("ray").hitTest(offscreenRay.getSnapshot(), 90, 50, converter, bounds, 2) >= 0, "an offscreen first anchor must not make a visible ray unselectable");
+});
+
 test("expanded drawing registry exposes functional geometry for each built-in catalog entry", () => {
   const engine = new DrawingEngine();
   const textTypes = new Set(["text", "anchored-text", "note", "callout"]);

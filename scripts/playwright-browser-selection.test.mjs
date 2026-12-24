@@ -21,14 +21,54 @@ test("uses an explicit executable override when it exists", () => {
   }
 });
 
-test("falls back to the Playwright-managed browser when the system path is absent", () => {
-  const selection = resolveChromiumExecutable({ systemPath: "/tmp/openkline-system-chromium-does-not-exist", managedPath: "/ms-playwright/chromium/chrome" });
-  assert.deepEqual(selection, {
-    source: "playwright-managed",
-    executablePath: "/ms-playwright/chromium/chrome",
-    available: false,
-  });
-  assert.equal(chromiumLaunchOptions({ systemPath: "/tmp/openkline-system-chromium-does-not-exist" }).executablePath, undefined);
+test("a supplied Playwright-managed executable takes precedence over a system Chromium", () => {
+  const directory = mkdtempSync(join(tmpdir(), "openkline-managed-browser-selection-"));
+  const system = join(directory, "system-chromium");
+  const managed = join(directory, "managed-chromium");
+  try {
+    writeFileSync(system, "system binary placeholder");
+    writeFileSync(managed, "managed binary placeholder");
+    const selection = resolveChromiumExecutable({ systemPath: system, managedPath: managed });
+    assert.deepEqual(selection, { source: "playwright-managed", executablePath: managed, available: true });
+    assert.equal(chromiumLaunchOptions({ systemPath: system, managedPath: managed }).executablePath, managed);
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+test("strict managed selection does not fall back to an unrelated system Chromium", () => {
+  const directory = mkdtempSync(join(tmpdir(), "openkline-managed-browser-selection-"));
+  const system = join(directory, "system-chromium");
+  const managed = join(directory, "missing-managed-chromium");
+  try {
+    writeFileSync(system, "system binary placeholder");
+    assert.deepEqual(resolveChromiumExecutable({ systemPath: system, managedPath: managed }), {
+      source: "playwright-managed",
+      executablePath: managed,
+      available: false,
+    });
+    assert.throws(() => chromiumLaunchOptions({ systemPath: system, managedPath: managed }), /Playwright-managed Chromium is missing/);
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+test("uses the system browser only when no managed path is supplied", () => {
+  const directory = mkdtempSync(join(tmpdir(), "openkline-system-browser-selection-"));
+  const system = join(directory, "system-chromium");
+  try {
+    writeFileSync(system, "system binary placeholder");
+    assert.deepEqual(resolveChromiumExecutable({ systemPath: system }), { source: "system-installed", executablePath: system, available: true });
+    assert.equal(chromiumLaunchOptions({ systemPath: system }).executablePath, system);
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+test("leaves Playwright browserName resolution unchanged when neither path is supplied", () => {
+  const selection = resolveChromiumExecutable({ systemPath: "/tmp/openkline-system-chromium-does-not-exist" });
+  assert.deepEqual(selection, { source: "playwright-managed", executablePath: null, available: null });
+  assert.deepEqual(chromiumLaunchOptions({ systemPath: "/tmp/openkline-system-chromium-does-not-exist" }), { args: ["--no-sandbox", "--disable-dev-shm-usage", "--disable-gpu"] });
 });
 
 test("fails clearly when an explicit executable override is missing", () => {

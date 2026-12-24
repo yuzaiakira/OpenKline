@@ -743,7 +743,7 @@ class InternalWidgetController implements InternalWidget {
       plugins: this.initialPlugins,
       onEvent: (chartId, name, payload) => {
         this.emit({ type: "chart", name, payload, chartId });
-        if (chartId === this.activeChartId) this.refreshOpenPanels();
+        if (chartId === this.activeChartId) this.refreshOpenPanels(name);
       },
       onStateChange: () => {
         if (this.destroyed) return;
@@ -954,8 +954,10 @@ class InternalWidgetController implements InternalWidget {
     }
   }
 
-  private refreshOpenPanels(): void {
+  private refreshOpenPanels(eventName?: string): void {
     for (const [key, entry] of this.panels) {
+      if (key === "object-tree" && eventName !== undefined
+        && eventName !== "drawingSelection" && eventName !== "indicatorChange") continue;
       if (!entry.panel.hidden) this.refreshPanel(key);
     }
   }

@@ -181,11 +181,21 @@ test("professional widget panels remain isolated across instances and datafeed t
 test("professional widget toolbar is touch-usable and responsive in mobile Chrome", async ({ page }, testInfo) => {
   test.skip(testInfo.project.name !== "mobile-chrome", "Touch emulation is verified in the mobile Chrome project");
   await createWidget(page);
+  await page.evaluate(() => {
+    const host = (globalThis as WidgetGlobals).__openklineHost;
+    if (host !== undefined) host.style.width = "320px";
+  });
   for (const key of ["indicator-explorer", "drawing-toolbar", "object-tree", "drawing-properties", "chart-settings"]) {
     const trigger = page.locator(`[data-openkline-panel-trigger="${key}"]`);
+    if (key === "chart-settings") {
+      await page.screenshot({ path: testInfo.outputPath("widget-toolbar-320-before-settings.png"), fullPage: false, animations: "disabled" });
+    }
     await trigger.tap();
     const panel = page.locator(`[data-openkline-panel="${key}"]`);
     await expect(panel).toBeVisible();
+    if (key === "chart-settings") {
+      await page.screenshot({ path: testInfo.outputPath("widget-toolbar-320-settings-open.png"), fullPage: false, animations: "disabled" });
+    }
     if (key === "indicator-explorer") expect(await panel.locator('[data-openkline-indicator-action="select"]').count()).toBeGreaterThan(0);
     if (key === "drawing-toolbar") expect(await panel.locator('[data-openkline-drawing-tool]').count()).toBeGreaterThan(0);
     if (key === "object-tree") {
@@ -204,5 +214,113 @@ test("professional widget toolbar is touch-usable and responsive in mobile Chrom
     return { width: root?.width ?? 0, viewport: window.innerWidth };
   });
   expect(layout.width).toBeLessThanOrEqual(layout.viewport + 1);
+  await page.evaluate(() => (globalThis as WidgetGlobals).__openklineWidget!.destroy());
+});
+
+test("widget Object Tree scales with real drawings and skips pointer-only rebuilds", async ({ page }, testInfo) => {
+  test.skip(testInfo.project.name !== "chromium", "Application-scale timing and mutation evidence is collected in desktop Chromium");
+  await createWidget(page);
+  const loadMetrics = await page.evaluate(() => {
+    const widget = (globalThis as WidgetGlobals).__openklineWidget!;
+    widget.setLayout("two-horizontal");
+    widget.setActiveChartId("chart-1");
+    const chart = widget.getChart();
+    const result: Array<{ count: number; restoreMs: number; openMs: number; totalRows: number; renderedRows: number; domNodes: number }> = [];
+    for (const count of [100, 1_000]) {
+      const drawings = Array.from({ length: count }, (_, index) => ({
+        id: `widget-tree-${count}-${index}`,
+        type: "horizontal-line",
+        points: [{ time: Date.UTC(2026, 0, 1) + index * 60_000, price: 90 + index / 10 }],
+        style: { color: "#4c9ffe", visible: true, locked: false },
+        zIndex: index,
+      }));
+      let start = performance.now();
+      chart.restoreDrawings({ version: 1, drawings });
+      chart.selectDrawing(`widget-tree-${count}-${count - 1}`);
+      const restoreMs = performance.now() - start;
+      const trigger = document.querySelector<HTMLButtonElement>('[data-openkline-panel-trigger="object-tree"]');
+      if (trigger === null) throw new Error("Widget Object Tree trigger is missing");
+      start = performance.now();
+      if (trigger.getAttribute("aria-expanded") !== "true") trigger.click();
+      const openMs = performance.now() - start;
+      const panel = document.querySelector<HTMLElement>('[data-openkline-panel="object-tree"]');
+      const tree = panel?.querySelector<HTMLElement>("[data-openkline-object-tree-list]");
+      const content = tree?.querySelector<HTMLElement>("[data-virtual-list-content]");
+      if (tree === undefined || tree === null || content === null || content === undefined) throw new Error("Widget Object Tree failed to mount");
+      result.push({
+        count,
+        restoreMs,
+        openMs,
+        totalRows: Number(content.dataset.virtualListTotal),
+        renderedRows: tree.querySelectorAll("[data-openkline-object-row]").length,
+        domNodes: tree.querySelectorAll("*").length,
+      });
+    }
+    return result;
+  });
+
+  for (const item of loadMetrics) {
+    expect(item.totalRows).toBeGreaterThanOrEqual(item.count);
+    expect(item.renderedRows).toBeLessThanOrEqual(32);
+    expect(item.domNodes).toBeLessThan(180);
+  }
+  console.log(`WIDGET_OBJECT_TREE_METRICS=${JSON.stringify(loadMetrics)}`);
+  await testInfo.attach("widget-object-tree-metrics.json", { body: JSON.stringify(loadMetrics, null, 2), contentType: "application/json" });
+  await page.screenshot({ path: testInfo.outputPath("widget-object-tree-1000.png"), fullPage: false, animations: "disabled" });
+
+  const search = page.getByLabel("Search chart objects");
+  await search.fill("widget-tree-1000-999");
+  await expect(page.locator('[data-openkline-object-row][data-openkline-object-id="widget-tree-1000-999"]')).toBeVisible();
+  await expect(page.locator('[data-openkline-object-row]')).toHaveCount(1);
+  await search.fill("");
+  await page.evaluate(() => (globalThis as WidgetGlobals).__openklineWidget!.getChart().selectDrawing("widget-tree-1000-999"));
+  const selectedRow = page.locator('[data-openkline-object-row][data-openkline-object-id="widget-tree-1000-999"]');
+  await expect(selectedRow).toHaveAttribute("data-openkline-object-selected", "true");
+  const selectedViewport = await page.locator('[data-openkline-object-tree-list]').evaluate((tree) => ({
+    top: tree.scrollTop,
+    height: tree.clientHeight,
+    scrollHeight: tree.scrollHeight,
+    rowCount: tree.querySelectorAll("[data-openkline-object-row]").length,
+    selectedVisible: Array.from(tree.querySelectorAll<HTMLElement>("[data-openkline-object-row]"))
+      .some((row) => row.dataset.openklineObjectId === "widget-tree-1000-999"
+        && row.offsetTop + row.offsetHeight >= tree.scrollTop
+        && row.offsetTop <= tree.scrollTop + tree.clientHeight),
+  }));
+  expect(selectedViewport.top + selectedViewport.height).toBeGreaterThan(0);
+  expect(selectedViewport.rowCount).toBeLessThanOrEqual(32);
+  expect(selectedViewport.selectedVisible).toBe(true);
+
+  const tree = page.locator('[data-openkline-object-tree-list]');
+  await tree.evaluate((element) => {
+    let changes = 0;
+    const observer = new MutationObserver((records) => { changes += records.length; });
+    observer.observe(element, { subtree: true, childList: true, attributes: true, characterData: true });
+    (window as Window & { __objectTreeMutationCount?: number }).__objectTreeMutationCount = 0;
+    (window as Window & { __objectTreeStopObserver?: () => void }).__objectTreeStopObserver = () => {
+      observer.disconnect();
+      (window as Window & { __objectTreeMutationCount?: number }).__objectTreeMutationCount = changes;
+    };
+  });
+  const chartBounds = await page.locator('[data-openkline-chart] canvas').first().boundingBox();
+  if (chartBounds === null) throw new Error("Widget chart canvas was not laid out");
+  await page.mouse.move(chartBounds.x + chartBounds.width * 0.3, chartBounds.y + chartBounds.height * 0.3);
+  await page.mouse.move(chartBounds.x + chartBounds.width * 0.6, chartBounds.y + chartBounds.height * 0.55);
+  await page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+  const pointerMutations = await page.evaluate(() => {
+    (window as Window & { __objectTreeStopObserver?: () => void }).__objectTreeStopObserver?.();
+    return (window as Window & { __objectTreeMutationCount?: number }).__objectTreeMutationCount ?? -1;
+  });
+  expect(pointerMutations).toBe(0);
+
+  const ownership = await page.evaluate(() => {
+    const widget = (globalThis as WidgetGlobals).__openklineWidget!;
+    const charts = widget.getCharts();
+    const first = charts.get("chart-1");
+    const second = charts.get("chart-2");
+    if (first === undefined || second === undefined) throw new Error("Two-chart widget layout is incomplete");
+    second.addDrawing("horizontal-line", { points: [{ time: Date.UTC(2026, 0, 1), price: 101 }] });
+    return { chartCount: charts.size, firstCount: first.getDrawings().length, secondCount: second.getDrawings().length };
+  });
+  expect(ownership).toMatchObject({ chartCount: 2, firstCount: 1_000, secondCount: 1 });
   await page.evaluate(() => (globalThis as WidgetGlobals).__openklineWidget!.destroy());
 });

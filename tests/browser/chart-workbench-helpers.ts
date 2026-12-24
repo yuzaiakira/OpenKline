@@ -45,3 +45,23 @@ export async function clickChartPriceAxis(page: Page, yFraction = 0.5): Promise<
   const point = await resolvePrimaryPanePoint(page, 0.9, yFraction, true);
   await page.mouse.click(point.x, point.y, { button: "right" });
 }
+
+/** Release the real demo chart before the browser context is discarded. */
+export async function disposeWorkbenchChart(page: Page): Promise<void> {
+  if (page.isClosed()) return;
+  try {
+    await page.evaluate(() => {
+      const host = globalThis as typeof globalThis & { __openklineChartWorkbenchChart?: { destroy?: () => void }; __openklineDemo?: unknown };
+      host.__openklineChartWorkbenchChart?.destroy?.();
+      delete host.__openklineChartWorkbenchChart;
+      delete host.__openklineDemo;
+    });
+  } catch (error) {
+    // A failed navigation can destroy the page execution context before the
+    // suite's cleanup hook runs. Preserve the original navigation failure and
+    // only suppress that specific cleanup race.
+    const message = error instanceof Error ? error.message : String(error);
+    if (page.isClosed() || message.includes("Execution context was destroyed, most likely because of a navigation")) return;
+    throw error;
+  }
+}

@@ -184,3 +184,69 @@ Task 09.2 did not start Task 10 and does not mark the broad backlog closed.
 - **Release authorization — OWNER-BLOCKED, unchanged.** No new license or
   redistribution clearance was asserted, no package was published and no
   release was created.
+
+## Task 09.3 status update
+
+The focused stabilization work and development gate are recorded in
+[`12-task-09-3-final-stabilization.md`](12-task-09-3-final-stabilization.md).
+The current classification is:
+
+- **Object Tree — RESOLVED for documented application workloads.** Stable
+  React row actions and disabled state are covered; actual drawing collections
+  are measured at 100/1,000/5,000 objects in Workbench and 100/1,000 in Widget
+  and Studio. Workbench keeps 13 rows/443 Tree DOM nodes at 5,000 objects;
+  pointer-only events do not rebuild the Tree.
+- **OK-011/OK-019 — PARTIAL.** Workbench toast no longer collides with chart,
+  time axis, sidebar or bottom toolbar. The Widget now uses container width for
+  a 320px embedded layout, stacks both charts and provides a horizontally
+  keyboard-scrollable toolbar. Narrow panel buttons no longer shrink into
+  overlapping hit regions; the 320px touch workflow opens Chart settings after
+  the preceding drawing panels. Studio mobile panel access remains covered by
+  the Task 09.2 improvements. Other overlay/backend/RTL combinations remain
+  representative, not exhaustive.
+- **Studio memory — PARTIALLY RESOLVED.** Heap snapshots identified the
+  `WatchlistModel.idFactory` closure retaining a broad React scope. After
+  narrowing the closure, same-state forced-GC slope fell from 0.8727 to 0.0499
+  MB/cycle and replacement-empty from 1.0251 to 0.0779 MB/cycle. A small
+  residual slope is not declared zero leakage.
+- **OK-015 — PARTIAL.** All 96 canonical lifecycle contracts remain covered;
+  specialist independent cases now cover Fibonacci/Gann, channel, position,
+  measurement, volume-profile and offscreen-ray geometry. No financial formula
+  defect was found in the references. Hit-test reference equivalence remains
+  intact; no spatial index is justified by current microbenchmarks.
+- **OK-005 — PARTIAL.** 100k Heikin-Ashi fit/navigation synchronous work remains
+  about 0.1–1.6ms, while input-to-next-rAF is 18.3–19.7ms and second-rAF is
+  around 33.4ms. This is near the scheduling/presentation boundary; immutable
+  source snapshots remain exact.
+- **OK-006 — PARTIAL.** Five 100k corrections measured 316.7/332.1ms
+  Canvas2D p50/p95 and 208.0/248.4ms software-WebGL2. Chart append measured
+  33.4/37.6ms and 12.9/15.8ms p50/p95 respectively. Both append targets and
+  the Canvas2D correction target remain unmet under synchronous API semantics.
+- **OK-022 — TARGET MET for the recorded workload; broader item partial.** All
+  17 built-ins over 100k/four panes measured 893ms Canvas2D and 818.7ms
+  software-WebGL2. First-indicator next-rAF remained below 50ms; completed
+  presentation/GPU timing is not claimed.
+- **OK-020 — PARTIAL.** 10k/100k/1m high-scale observations include 8 padding
+  timestamps beyond requested bars and separate JS heap proxy from RSS. The
+  1m observation measured 118.5ms preparation, 260.8ms loading, 428ms longest
+  task and 378ms blocking time. It does not establish a matched memory
+  reduction or GPU release.
+- **OK-008/OK-018 — PARTIAL / ENVIRONMENT-BLOCKED.** Managed Chromium,
+  Firefox and Mobile Chrome are available, but full runs still show shell-only
+  chart mounts and local navigation failures. After adding an explicit chart
+  readiness wait, the latest full managed Chromium run passed 107 tests, had 4
+  expected skips, and failed one navigation with `ERR_NETWORK_CHANGED`; the
+  corrected OHLC test passed. The latest full React Chromium run passed 87 of
+  88, with the remaining alert test opening a “This page couldn’t load” shell.
+  The Worker test passed in that full run. The corrected OHLC, Widget
+  contrast, and Worker cases have focused passes; the alert-plus-paper
+  rerender case was not rerun alone. Two consecutive clean full
+  available-browser sequences have not
+  been established. WebKit/Mobile Safari cannot start
+  without host `libicu74` and `libflite1`; physical-device and screen-reader
+  reviews remain external.
+- **Development gate — NO-GO.** Do not start Task 10 until full browser
+  verification is reliable across two consecutive available-browser runs and
+  the owner accepts the unmet synchronous append/correction and drawing-pan
+  objectives. Existing commercial release gates remain owner-controlled and
+  unchanged.
