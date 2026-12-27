@@ -81,3 +81,15 @@ optional calendar resolver are recorded in
 [`docs/reviews/public-api-owner-review-phase-15-5-2.md`](../reviews/public-api-owner-review-phase-15-5-2.md).
 They require an explicit owner decision before the protected baseline is
 updated or the surface is described as release-stable.
+
+## Task 10 compatibility boundary
+
+Task 10 adds twelve built-in definitions through the existing registry and
+metadata contracts. It does not add root exports, change public indicator
+result shapes, widen `SeriesType`, or change a workspace document version.
+Internal renderer gap metadata and Workbench previews remain private. The
+proposed additive `"step-line"` and `"high-low-range"` series identifiers are
+documented in `chart-types.md`; implementing those identifiers publicly would
+require owner review of data shapes, renderer capabilities, serialized
+workspace behavior, and the protected API baseline before that baseline could
+be changed.

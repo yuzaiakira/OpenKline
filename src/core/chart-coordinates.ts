@@ -56,16 +56,52 @@ export function getPaneBounds(
   const available = Math.max(1, bottom - top - gap * (layout.length - 1));
   const main = layout.find((pane) => pane.id === "main") ?? layout[0]!;
   const nonMain = layout.filter((pane) => pane.id !== main.id);
-  const minimumMain = main.minHeight ?? 80;
-  const requestedNonMain = nonMain.reduce((sum, pane) => sum + Math.max(pane.preferredHeight ?? 140, pane.minHeight ?? 60), 0);
-  const requestedTotal = minimumMain + requestedNonMain;
-  const scale = requestedTotal > available ? available / Math.max(1, requestedTotal) : 1;
-  const mainHeight = scale === 1
-    ? Math.max(minimumMain, available - requestedNonMain)
-    : minimumMain * scale;
-  const heights = new Map<string, number>([[main.id, mainHeight]]);
-  for (const pane of nonMain) {
-    heights.set(pane.id, Math.max(pane.preferredHeight ?? 140, pane.minHeight ?? 60) * scale);
+  // Keep the main plot visible in crowded layouts. Its configured minimum is
+  // capped on short viewports so it stays in the upper canvas slice; on larger
+  // viewports, reserve a little more room for the primary price chart before
+  // distributing compressed preferred heights among secondary panes.
+  const configuredMainMinimum = main.minHeight ?? 80;
+  const compactMainLimit = Math.max(80, available * 0.32);
+  const mainTargetHeight = Math.max(
+    Math.min(configuredMainMinimum, compactMainLimit),
+    Math.min(160, available * 0.32),
+  );
+  const paneHeights = nonMain.map((pane) => {
+    const minHeight = pane.minHeight ?? 60;
+    return {
+      id: pane.id,
+      minHeight,
+      preferredHeight: Math.max(pane.preferredHeight ?? 140, minHeight),
+    };
+  });
+  const minimumNonMain = paneHeights.reduce((sum, pane) => sum + pane.minHeight, 0);
+  const preferredNonMain = paneHeights.reduce((sum, pane) => sum + pane.preferredHeight, 0);
+  const minimumTotal = mainTargetHeight + minimumNonMain;
+  const heights = new Map<string, number>();
+
+  if (minimumTotal > available) {
+    // When even the configured minima do not fit, scale all minima together
+    // to keep every pane inside the viewport. In the normal crowded case,
+    // preserve every minimum and scale only preferred-height extras below.
+    const minimumScale = available / minimumTotal;
+    heights.set(main.id, mainTargetHeight * minimumScale);
+    for (const pane of paneHeights) heights.set(pane.id, pane.minHeight * minimumScale);
+  } else if (mainTargetHeight + preferredNonMain <= available) {
+    // Secondary panes keep their preferred heights; the main pane owns the
+    // remaining space.
+    for (const pane of paneHeights) heights.set(pane.id, pane.preferredHeight);
+    heights.set(main.id, available - preferredNonMain);
+  } else {
+    // Keep the main and all secondary minimums, then share remaining space
+    // across each secondary pane's requested height above its minimum.
+    const extraDemand = preferredNonMain - minimumNonMain;
+    const extraBudget = available - minimumTotal;
+    for (const pane of paneHeights) {
+      const requestedExtra = pane.preferredHeight - pane.minHeight;
+      const extra = extraDemand === 0 ? 0 : (requestedExtra / extraDemand) * extraBudget;
+      heights.set(pane.id, pane.minHeight + extra);
+    }
+    heights.set(main.id, mainTargetHeight);
   }
 
   const bounds: PaneBounds[] = [];

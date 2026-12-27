@@ -42,7 +42,7 @@ export default defineConfig({
     timeout: 180_000,
     env: {
       ...process.env,
-      OPENKLINE_NEXT_DIST: ".next-playwright",
+      OPENKLINE_NEXT_DIST: process.env.OPENKLINE_NEXT_DIST ?? ".next-playwright",
     },
   },
 });

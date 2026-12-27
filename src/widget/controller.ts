@@ -138,6 +138,8 @@ class InternalWidgetController implements InternalWidget {
   private openModal: ModalFocusSession | null = null;
   private selectedIndicatorId: string | null = null;
   private selectedIndicatorInstanceId: string | null = null;
+  private indicatorPane: "main" | "new" = "main";
+  private indicatorOutputColor = "#4c9ffe";
   private comparisonBaselineMaxAgeMs = 0;
   private archivedSlots = new Map<string, { workspace: WorkspaceDocument; symbol: string | null; timeframe: string | null; chartType: WidgetChartType }>();
 
@@ -995,6 +997,16 @@ class InternalWidgetController implements InternalWidget {
     search.dataset.openklinePanelSearch = "";
     search.placeholder = "Search indicators";
     search.setAttribute("aria-label", "Search indicators");
+    const category = document.createElement("select");
+    category.dataset.openklineIndicatorCategory = "";
+    category.setAttribute("aria-label", "Indicator category");
+    const categories = ["all", ...new Set(this.availableIndicators.map((item) => item.category ?? "custom"))];
+    for (const value of categories) {
+      const option = document.createElement("option");
+      option.value = value;
+      option.textContent = value === "all" ? "All categories" : value;
+      category.append(option);
+    }
     const list = document.createElement("div");
     list.dataset.openklinePanelList = "";
     const form = document.createElement("div");
@@ -1004,8 +1016,9 @@ class InternalWidgetController implements InternalWidget {
     activeTitle.textContent = "Active indicators";
     const active = document.createElement("div");
     active.dataset.openklineIndicatorActive = "";
-    body.append(search, list, form, activeTitle, active);
+    body.append(search, category, list, form, activeTitle, active);
     this.onDom(search, "input", () => this.renderIndicatorExplorer(body.parentElement as HTMLElement));
+    this.onDom(category, "change", () => this.renderIndicatorExplorer(body.parentElement as HTMLElement));
   }
 
   private buildDrawingPanel(body: HTMLElement): void {
@@ -1158,12 +1171,14 @@ class InternalWidgetController implements InternalWidget {
 
   private renderIndicatorExplorer(panel: HTMLElement): void {
     const search = panel.querySelector<HTMLInputElement>("[data-openkline-panel-search]");
+    const category = panel.querySelector<HTMLSelectElement>("[data-openkline-indicator-category]");
     const list = panel.querySelector<HTMLElement>("[data-openkline-panel-list]");
     const form = panel.querySelector<HTMLElement>("[data-openkline-panel-form]");
     const active = panel.querySelector<HTMLElement>("[data-openkline-indicator-active]");
     if (search === null || list === null || form === null || active === null) return;
     const query = search.value.trim().toLowerCase();
     const filtered = this.availableIndicators.filter((metadata) => {
+      if (category?.value !== undefined && category.value !== "all" && (metadata.category ?? "custom") !== category.value) return false;
       if (query.length === 0) return true;
       return `${metadata.id} ${metadata.name} ${metadata.description} ${metadata.category ?? ""}`.toLowerCase().includes(query);
     });
@@ -1185,36 +1200,58 @@ class InternalWidgetController implements InternalWidget {
     form.replaceChildren();
     const metadata = this.availableIndicators.find((item) => item.id === this.selectedIndicatorId);
     if (metadata !== undefined) {
+      const selectedApi = this.selectedIndicatorInstanceId === null ? undefined : this.activeSlot().indicatorApis.get(this.selectedIndicatorInstanceId);
+      const currentParameters = selectedApi?.getResult().parameters;
       const description = panel.ownerDocument.createElement("span");
       description.dataset.openklinePanelDescription = "";
       description.textContent = metadata.description;
       form.append(description);
       for (const parameter of metadata.parameters) {
-        form.append(this.createIndicatorParameterField(panel.ownerDocument, parameter));
+        form.append(this.createIndicatorParameterField(panel.ownerDocument, parameter, currentParameters?.[parameter.name]));
       }
+      const placement = select(panel.ownerDocument, "Indicator placement", ["main", "new"]);
+      placement.dataset.openklineIndicatorPlacement = "";
+      placement.setAttribute("aria-label", "Indicator placement");
+      placement.value = this.indicatorPane;
+      placement.addEventListener("change", () => { this.indicatorPane = placement.value === "new" ? "new" : "main"; });
+      const color = panel.ownerDocument.createElement("input");
+      color.type = "color";
+      color.value = this.indicatorOutputColor;
+      color.dataset.openklineIndicatorColor = "";
+      color.setAttribute("aria-label", "Indicator output color");
+      color.addEventListener("input", () => { this.indicatorOutputColor = color.value; });
+      form.append(field(panel.ownerDocument, "Placement", placement), field(panel.ownerDocument, "Output color", color));
       const add = button(panel.ownerDocument, this.labels.add, this.labels.add);
       add.dataset.openklineIndicatorAction = "add";
       const update = button(panel.ownerDocument, this.labels.update, this.labels.update);
       update.dataset.openklineIndicatorAction = "update";
+      update.disabled = selectedApi === undefined;
+      if (selectedApi === undefined) update.title = "Select an indicator instance created in this Widget session to edit its parameters.";
       form.append(add, update);
     }
     active.replaceChildren();
-    for (const [id, kind] of this.activeSlot().indicatorKinds) {
+    const activeSeries = new Map(this.activeSlot().chart.getSeriesInfo().map((series) => [series.id, series]));
+    for (const item of this.activeSlot().chart.serializeWorkspace().indicators) {
+      const metadata = this.availableIndicators.find((candidate) => candidate.id === item.indicatorId);
+      const visible = (metadata?.outputs ?? []).some((output) => activeSeries.get(`${item.id}:${output.id}`)?.style.visible !== false);
       const row = panel.ownerDocument.createElement("div");
       row.dataset.openklineObjectRow = "";
       const label = panel.ownerDocument.createElement("span");
-      label.textContent = `${kind} (${id})`;
+      label.textContent = `${item.indicatorId} (${item.id}) · ${item.paneId}`;
       const edit = button(panel.ownerDocument, this.labels.update, this.labels.update);
       edit.dataset.openklineIndicatorAction = "edit";
-      edit.dataset.openklineIndicatorInstance = id;
-      edit.dataset.openklineIndicatorId = kind;
+      edit.dataset.openklineIndicatorInstance = item.id;
+      edit.dataset.openklineIndicatorId = item.indicatorId;
+      const visibility = button(panel.ownerDocument, visible ? "Hide indicator" : "Show indicator", visible ? "Hide" : "Show");
+      visibility.dataset.openklineIndicatorAction = "visibility";
+      visibility.dataset.openklineIndicatorInstance = item.id;
       const remove = button(panel.ownerDocument, this.labels.remove, this.labels.remove);
       remove.dataset.openklineIndicatorAction = "remove";
-      remove.dataset.openklineIndicatorInstance = id;
-      row.append(label, edit, remove);
+      remove.dataset.openklineIndicatorInstance = item.id;
+      row.append(label, edit, visibility, remove);
       active.append(row);
     }
-    if (this.activeSlot().indicatorKinds.size === 0) {
+    if (this.activeSlot().chart.serializeWorkspace().indicators.length === 0) {
       const empty = panel.ownerDocument.createElement("div");
       empty.dataset.openklinePanelEmpty = "";
       empty.textContent = "No active indicators";
@@ -1261,12 +1298,30 @@ class InternalWidgetController implements InternalWidget {
     if (action === "select") {
       this.selectedIndicatorId = target.dataset.openklineIndicatorId ?? null;
       this.selectedIndicatorInstanceId = null;
+      const metadata = this.availableIndicators.find((item) => item.id === this.selectedIndicatorId);
+      this.indicatorPane = metadata === undefined || metadata.overlay !== false ? "main" : "new";
       this.renderIndicatorExplorer(panel);
       return;
     }
     if (action === "edit") {
       this.selectedIndicatorId = target.dataset.openklineIndicatorId ?? null;
       this.selectedIndicatorInstanceId = target.dataset.openklineIndicatorInstance ?? null;
+      const instance = this.activeSlot().chart.serializeWorkspace().indicators.find((item) => item.id === this.selectedIndicatorInstanceId);
+      if (instance !== undefined) this.indicatorPane = instance.paneId === "main" ? "main" : "new";
+      this.renderIndicatorExplorer(panel);
+      return;
+    }
+    if (action === "visibility") {
+      const instanceId = target.dataset.openklineIndicatorInstance;
+      const instance = this.activeSlot().chart.serializeWorkspace().indicators.find((item) => item.id === instanceId);
+      if (instance === undefined) return;
+      const metadata = this.availableIndicators.find((item) => item.id === instance.indicatorId);
+      const series = new Map(this.activeSlot().chart.getSeriesInfo().map((item) => [item.id, item]));
+      const visible = (metadata?.outputs ?? []).some((output) => series.get(`${instance.id}:${output.id}`)?.style.visible !== false);
+      for (const output of metadata?.outputs ?? []) {
+        const info = series.get(`${instance.id}:${output.id}`);
+        if (info !== undefined) this.activeSlot().chart.setSeriesStyle(info.id, { ...info.style, visible: !visible });
+      }
       this.renderIndicatorExplorer(panel);
       return;
     }
@@ -1287,9 +1342,11 @@ class InternalWidgetController implements InternalWidget {
         if (action === "update" && this.selectedIndicatorInstanceId !== null) {
           const api = this.activeSlot().indicatorApis.get(this.selectedIndicatorInstanceId);
           api?.setParameters(parameters);
+          for (const output of metadata.outputs) api?.setOutputStyle(output.id, { color: this.indicatorOutputColor, ...(output.kind === "band" ? { fillColor: this.indicatorOutputColor, fillOpacity: 0.14 } : {}) });
         } else {
-          const pane = metadata.category === "oscillator" || ["RSI", "MACD"].includes(metadata.id) ? "new" : "main";
-          this.addIndicator(metadata.id, { pane, ...parameters });
+          const instanceId = this.addIndicator(metadata.id, { pane: this.indicatorPane, ...parameters });
+          const api = this.activeSlot().indicatorApis.get(instanceId);
+          for (const output of metadata.outputs) api?.setOutputStyle(output.id, { color: this.indicatorOutputColor, ...(output.kind === "band" ? { fillColor: this.indicatorOutputColor, fillOpacity: 0.14 } : {}) });
         }
         this.error = null;
         this.setStatus(this.activeSlot().hasData ? "ready" : "empty");
@@ -1376,14 +1433,16 @@ class InternalWidgetController implements InternalWidget {
         locked: false,
       });
     }
-    for (const [id, kind] of this.activeSlot().indicatorKinds) {
+    for (const item of chart.serializeWorkspace().indicators) {
+      const metadata = this.availableIndicators.find((candidate) => candidate.id === item.indicatorId);
+      const visible = (metadata?.outputs ?? []).some((output) => chart.getSeriesInfo().find((series) => series.id === `${item.id}:${output.id}`)?.style.visible !== false);
       entries.push({
-        key: `indicator:${id}`,
-        id,
+        key: `indicator:${item.id}`,
+        id: item.id,
         kind: "indicator",
-        label: `${kind} (${id})`,
+        label: `${item.indicatorId} (${item.id}) · ${item.paneId}`,
         selected: false,
-        visible: true,
+        visible,
         locked: false,
       });
     }
@@ -1430,9 +1489,11 @@ class InternalWidgetController implements InternalWidget {
         row.append(item);
       }
     } else if (entry.kind === "indicator") {
+      const visibility = button(document, entry.visible ? "Hide indicator" : "Show indicator", entry.visible ? "Hide" : "Show");
+      visibility.dataset.openklineObjectAction = "indicator-hide";
       const remove = button(document, this.labels.remove, this.labels.remove);
       remove.dataset.openklineObjectAction = "indicator-remove";
-      row.append(remove);
+      row.append(visibility, remove);
     }
     return row;
   }
@@ -1453,6 +1514,7 @@ class InternalWidgetController implements InternalWidget {
       const actionId = action.dataset.openklineObjectAction;
       if (actionId === "drawing-lock") action.textContent = entry.locked ? "Unlock" : "Lock";
       if (actionId === "drawing-hide") action.textContent = entry.visible ? "Hide" : "Show";
+      if (actionId === "indicator-hide") action.textContent = entry.visible ? "Hide" : "Show";
       action.setAttribute("aria-pressed", String(
         actionId === "drawing-lock" ? entry.locked
           : actionId === "drawing-hide" ? !entry.visible
@@ -1484,6 +1546,15 @@ class InternalWidgetController implements InternalWidget {
       chart.removeIndicator(id);
       this.activeSlot().indicatorApis.delete(id);
       this.activeSlot().indicatorKinds.delete(id);
+    }
+    if (action === "indicator-hide") {
+      const item = chart.serializeWorkspace().indicators.find((candidate) => candidate.id === id);
+      const metadata = item === undefined ? undefined : this.availableIndicators.find((candidate) => candidate.id === item.indicatorId);
+      const visible = (metadata?.outputs ?? []).some((output) => chart.getSeriesInfo().find((series) => series.id === `${id}:${output.id}`)?.style.visible !== false);
+      for (const output of metadata?.outputs ?? []) {
+        const info = chart.getSeriesInfo().find((series) => series.id === `${id}:${output.id}`);
+        if (info !== undefined) chart.setSeriesStyle(info.id, { ...info.style, visible: !visible });
+      }
     }
     this.refreshOpenPanels();
   }

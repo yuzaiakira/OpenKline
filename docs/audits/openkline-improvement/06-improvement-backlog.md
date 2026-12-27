@@ -250,3 +250,31 @@ The current classification is:
   the owner accepts the unmet synchronous append/correction and drawing-pan
   objectives. Existing commercial release gates remain owner-controlled and
   unchanged.
+
+## Task 10 status update
+
+The Task 09.3 development gate passed before Task 10 feature work. Two
+consecutive isolated sequences passed the available supported Chromium,
+Firefox and Mobile Chrome suites, including the exact React alert plus
+paper-trading rerender scenario and production React coverage. The historical
+intermittent failures did not reproduce in those gate runs, so their exact
+past root cause is not claimed. A later host Chromium rerun did reproduce one
+`ERR_NETWORK_CHANGED` at initial loopback navigation. The same full suite
+passed in the pinned isolated Playwright container (109 passed, 4 expected
+skips). The host run also left its HTTP server waiting on keep-alive sockets;
+the test server now closes those connections on shutdown. The standalone
+React alert and paper-trading rerender case and two consecutive full gate
+sequences remain clean. WebKit/Mobile Safari, physical-device and
+screen-reader coverage remain separately unavailable. The Task 09.3
+synchronous correction/append, drawing-heavy frame, dense-data and residual
+Studio heap objectives stay open with their original measured targets and
+evidence; the owner authorized tracking those items without blocking Task 10.
+
+The implementation and verification matrix is in
+[`14-task-10-implementation-and-verification.md`](14-task-10-implementation-and-verification.md).
+Task 10 retains an explicit distinction between passing regression gates and
+the still-open numerical performance objectives. The new indicator catalog,
+rendering-gap correction, pane-height allocation, and experimental style
+previews do not close the broader accessibility, visual-surface, or lifecycle
+backlog without the corresponding evidence. The compatibility matrix still
+has environment/browser-specific failures documented in the Task 10 report.

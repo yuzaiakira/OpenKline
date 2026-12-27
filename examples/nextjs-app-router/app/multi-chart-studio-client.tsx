@@ -137,6 +137,7 @@ interface PanelSnapshot {
     indicatorId: string;
     paneId: string;
     parameters?: Readonly<Record<string, unknown>>;
+    outputStyles?: Readonly<Record<string, SeriesStyle>>;
     script?: { readonly programId: string; readonly source: string };
   }>;
   readonly drawings: readonly DrawingSnapshot[];
@@ -227,21 +228,11 @@ const layoutChoices: ReadonlyArray<readonly [StudioLayout, string]> = [
   ["two-vertical", "Two vertical"],
   ["four-grid", "Four chart grid"],
 ];
-const indicatorSupportedIds = [
-  "SMA", "EMA", "RSI", "MACD", "BOLLINGER_BANDS", "ATR", "STOCHASTIC", "VWAP",
-  "ROC", "CCI", "WILLIAMS_R", "OBV", "MFI", "ADX", "DONCHIAN_CHANNELS", "KELTNER_CHANNELS",
-] as const;
-const indicatorChoices = [
-  ["SMA", "SMA · 20"], ["EMA", "EMA · 20"], ["RSI", "RSI · 14"],
-  ["MACD", "MACD · 12/26/9"], ["BOLLINGER_BANDS", "Bollinger Bands · 20"],
-  ["ATR", "ATR · 14"], ["STOCHASTIC", "Stochastic · 14/3"], ["VWAP", "VWAP · UTC day"],
-  ["ROC", "ROC · 14"], ["CCI", "CCI · 20"], ["WILLIAMS_R", "Williams %R · 14"],
-  ["OBV", "OBV"], ["MFI", "MFI · 14"], ["ADX", "ADX · 14 (+DI/-DI)"],
-  ["DONCHIAN_CHANNELS", "Donchian Channels · 20"], ["KELTNER_CHANNELS", "Keltner Channels · 20/2"],
-] as const;
 const indicatorRegistry = createDefaultIndicatorRegistry();
+const indicatorSupportedIds = indicatorRegistry.listMetadata().map((metadata) => metadata.id);
 const indicatorCatalog = buildStudioIndicatorCatalog(indicatorRegistry, indicatorSupportedIds);
 const indicatorCategories = listStudioIndicatorCategories(indicatorCatalog);
+const indicatorChoices = indicatorCatalog.map((entry) => [entry.id, entry.name] as const);
 const drawingToolbarCatalog = buildStudioDrawingToolbarCatalog(builtInDrawingTools);
 const drawingToolGroups = listStudioDrawingToolGroups(drawingToolbarCatalog);
 const presentationChoices: ReadonlyArray<readonly [Presentation, string]> = [
@@ -449,23 +440,38 @@ function createStudioDatafeedSource(symbol: string, timeframe: Timeframe, source
 
 function pricePoints(candles: readonly Candle[]) { return candles.map((candle) => ({ time: candle.time, value: candle.close })); }
 function volumePoints(candles: readonly Candle[]) { return candles.map((candle) => ({ time: candle.time, value: candle.volume ?? 0, color: candle.close >= candle.open ? "#34d39999" : "#fb718599" })); }
-function indicatorParameters(id: string, overrides: { readonly period?: number; readonly constant?: number; readonly multiplier?: number } = {}): Record<string, unknown> {
-  const defaults: Record<string, unknown> = (() => {
-    switch (id) {
-    case "MACD": return { fastPeriod: 12, slowPeriod: 26, signalPeriod: 9 };
-    case "BOLLINGER_BANDS": return { period: 20, standardDeviations: 2 };
-    case "STOCHASTIC": return { kPeriod: 14, dPeriod: 3 };
-    case "VWAP": return { session: "utc-day" };
-    case "CCI": return { period: 20, constant: 0.015 };
-    case "KELTNER_CHANNELS": return { period: 20, multiplier: 2 };
-    case "OBV": return {};
-    default: return { period: 14 };
+function indicatorDefaultValue(id: string, parameter: { readonly name: string; readonly defaultValue?: unknown; readonly min?: number; readonly values?: readonly string[] }): unknown {
+  if (parameter.defaultValue !== undefined) return parameter.defaultValue;
+  if (parameter.name === "period") return ["SMA", "EMA", "BOLLINGER_BANDS", "DONCHIAN_CHANNELS", "KELTNER_CHANNELS"].includes(id) ? 20 : 14;
+  if (parameter.name === "standardDeviations") return 2;
+  if (parameter.name === "multiplier") return id === "SUPERTREND" ? 3 : 2;
+  if (parameter.name === "constant") return 0.015;
+  if (parameter.name === "fastPeriod") return 12;
+  if (parameter.name === "slowPeriod") return 26;
+  if (parameter.name === "signalPeriod") return 9;
+  if (parameter.name === "kPeriod" || parameter.name === "rsiPeriod" || parameter.name === "stochPeriod") return 14;
+  if (parameter.name === "dPeriod" || parameter.name === "kSmoothing") return 3;
+  if (parameter.name === "session") return "none";
+  return parameter.values?.[0] ?? parameter.min ?? 0;
+}
+function indicatorParameters(id: string, overrides: Readonly<Record<string, unknown>> = {}): Record<string, unknown> {
+  const metadata = indicatorRegistry.getMetadata(id);
+  return Object.fromEntries(metadata.parameters.map((parameter) => [parameter.name, overrides[parameter.name] ?? indicatorDefaultValue(id, parameter)]));
+}
+function parseIndicatorDraft(id: string, draft: Readonly<Record<string, string>>): Record<string, unknown> {
+  const metadata = indicatorRegistry.getMetadata(id);
+  return Object.fromEntries(metadata.parameters.map((parameter) => {
+    const raw = draft[parameter.name];
+    if (parameter.type === "boolean") return [parameter.name, raw === "true"];
+    if (raw === undefined || raw.trim() === "") return [parameter.name, indicatorDefaultValue(id, parameter)];
+    if (parameter.type === "integer" || parameter.type === "number") {
+      const value = Number(raw);
+      if (!Number.isFinite(value) || (parameter.type === "integer" && !Number.isInteger(value)) || (parameter.min !== undefined && value < parameter.min) || (parameter.max !== undefined && value > parameter.max)) throw new Error(`${parameter.name} is outside its allowed range.`);
+      return [parameter.name, value];
     }
-  })();
-  if (overrides.period !== undefined && "period" in defaults) defaults.period = overrides.period;
-  if (overrides.constant !== undefined && id === "CCI") defaults.constant = overrides.constant;
-  if (overrides.multiplier !== undefined && id === "KELTNER_CHANNELS") defaults.multiplier = overrides.multiplier;
-  return defaults;
+    if (parameter.type === "enum" && !(parameter.values ?? []).includes(raw)) throw new Error(`${parameter.name} is not an available choice.`);
+    return [parameter.name, raw];
+  }));
 }
 function chartCount(layout: StudioLayout): number { return layout === "single" ? 1 : layout === "four-grid" ? 4 : 2; }
 function textForCrosshair(event: CrosshairMoveEvent | null): string { return event?.time === null || event?.time === undefined || event?.price === null ? "Move across a chart for timestamp and price" : `${new Date(event.time).toLocaleString()} · ${event.formattedPrice ?? event.price.toLocaleString()}`; }
@@ -585,6 +591,7 @@ const ChartPanel = forwardRef<ChartPanelHandle, ChartPanelProps>(function ChartP
         indicatorId: indicator.indicatorId,
         paneId: indicator.paneId,
         parameters: { ...indicator.parameters },
+        outputStyles: Object.fromEntries(Object.entries(indicator.outputStyles).map(([id, style]) => [id, { ...style }])),
         ...(indicator.script === undefined ? {} : { script: { programId: indicator.script.programId, source: indicator.script.source } }),
       })),
       drawings: target.getDrawings(), selectedDrawingId: target.getSelectedDrawingId(), activeDrawingTool: activeDrawingToolRef.current, drawingSnapMode: target.getDrawingWorkspaceState().snapMode, alerts: target.getAlerts(), alertHistory: target.getAlertHistory(), replayStatus, replaySourceLength, replayStartIndex, replayVisibleLatest,
@@ -991,9 +998,9 @@ export default function MultiChartStudioClient() {
   const [indicatorCategory, setIndicatorCategory] = useState("all");
   const [favoritesOnly, setFavoritesOnly] = useState(false);
   const [favoriteIndicatorIds, setFavoriteIndicatorIds] = useState<string[]>(["SMA", "EMA", "RSI"]);
-  const [indicatorPeriodOverride, setIndicatorPeriodOverride] = useState("");
-  const [indicatorConstant, setIndicatorConstant] = useState("0.015");
-  const [indicatorMultiplier, setIndicatorMultiplier] = useState("2");
+  const [indicatorParameterDraft, setIndicatorParameterDraft] = useState<Record<string, string>>({});
+  const [indicatorPane, setIndicatorPane] = useState<"main" | "new">("main");
+  const [indicatorOutputColor, setIndicatorOutputColor] = useState("#4c9ffe");
   const [multiTimeframeIndicator, setMultiTimeframeIndicator] = useState<"SMA" | "EMA" | "RSI">("SMA");
   const [multiTimeframeTarget, setMultiTimeframeTarget] = useState<Timeframe>("4h");
   const [multiTimeframePeriod, setMultiTimeframePeriod] = useState("20");
@@ -1406,6 +1413,18 @@ export default function MultiChartStudioClient() {
   const selectedScriptInspector = selectedAppliedIndicator?.script === undefined
     ? null
     : buildStudioAppliedScriptInspector({ panelId: activePanel.panelId, indicator: selectedAppliedIndicator });
+  useEffect(() => {
+    const active = selectedAppliedIndicator?.indicatorId === indicatorToAdd && selectedAppliedIndicator.script === undefined
+      ? selectedAppliedIndicator.parameters ?? {}
+      : {};
+    const parameters = indicatorParameters(indicatorToAdd, active);
+    setIndicatorParameterDraft(Object.fromEntries(Object.entries(parameters).map(([name, value]) => [name, String(value)])));
+  }, [activePanel.panelId, indicatorToAdd, selectedAppliedIndicatorId]);
+  useEffect(() => {
+    const entry = indicatorCatalog.find((item) => item.id === indicatorToAdd);
+    setIndicatorPane(entry === undefined ? "main" : studioIndicatorDefaultPane(entry));
+    setIndicatorOutputColor("#4c9ffe");
+  }, [indicatorToAdd]);
   useEffect(() => {
     if (selectedAppliedIndicator === null || selectedAppliedIndicator.script === undefined) {
       setScriptParameterDraft({});
@@ -1964,14 +1983,14 @@ export default function MultiChartStudioClient() {
       return;
     }
     try {
-      const period = indicatorPeriodOverride.trim() === "" ? undefined : Number(indicatorPeriodOverride);
-      const constant = indicatorConstant.trim() === "" ? undefined : Number(indicatorConstant);
-      const multiplier = indicatorMultiplier.trim() === "" ? undefined : Number(indicatorMultiplier);
-      target.addIndicator(definitionId, {
+      const api = target.addIndicator(definitionId, {
         id: `studio-${definitionId.toLowerCase()}-${serialRef.current++}`,
-        pane: studioIndicatorDefaultPane(entry),
-        parameters: indicatorParameters(definitionId, { period, constant, multiplier }),
+        pane: indicatorPane,
+        parameters: parseIndicatorDraft(definitionId, indicatorParameterDraft),
       });
+      for (const output of indicatorRegistry.getMetadata(definitionId).outputs) {
+        api.setOutputStyle(output.id, { color: indicatorOutputColor, ...(output.kind === "band" ? { fillColor: indicatorOutputColor, fillOpacity: 0.14 } : {}) });
+      }
       handle?.refresh();
       setIndicatorToAdd(definitionId);
       markLiveDirty();
@@ -2004,6 +2023,21 @@ export default function MultiChartStudioClient() {
       setNotice(`Could not remove indicator: ${error instanceof Error ? error.message : String(error)}`);
     }
   };
+  const setAppliedIndicatorVisibility = (instanceId: string, visible: boolean, sourcePanelId = activePanelId): void => {
+    const indicator = activeSnapshot.indicators.find((item) => item.id === instanceId);
+    if (indicator === undefined || indicator.script !== undefined) return;
+    const handle = panelRefs.current.get(sourcePanelId);
+    const target = handle?.getChart();
+    if (target === null || target === undefined) return;
+    const seriesById = new Map(target.getSeriesInfo().map((series) => [series.id, series]));
+    for (const output of indicatorRegistry.getMetadata(indicator.indicatorId).outputs) {
+      const series = seriesById.get(`${indicator.id}:${output.id}`);
+      if (series !== undefined) target.setSeriesStyle(series.id, { ...series.style, visible });
+    }
+    handle?.refresh();
+    markLiveDirty();
+    setNotice(`${visible ? "Showed" : "Hid"} ${indicator.indicatorId} on ${sourcePanelId}.`);
+  };
   const applyExplorerParametersToSelected = (instanceId: string, sourcePanelId = activePanelId): void => {
     if (sourcePanelId !== activePanelIdRef.current) {
       setNotice(`Skipped stale indicator edit for ${sourcePanelId}; ${activePanelIdRef.current} is active.`);
@@ -2029,20 +2063,18 @@ export default function MultiChartStudioClient() {
       setNotice(`Indicator ${instanceId} is no longer on ${sourcePanelId}.`);
       return;
     }
-    const period = indicatorPeriodOverride.trim() === "" ? undefined : Number(indicatorPeriodOverride);
-    const constant = indicatorConstant.trim() === "" ? undefined : Number(indicatorConstant);
-    const multiplier = indicatorMultiplier.trim() === "" ? undefined : Number(indicatorMultiplier);
     const nextParameters = {
       ...existing.parameters,
-      ...indicatorParameters(existing.indicatorId, { period, constant, multiplier }),
+      ...parseIndicatorDraft(existing.indicatorId, indicatorParameterDraft),
     };
     try {
       target.removeIndicator(instanceId);
-      target.addIndicator(existing.indicatorId, {
+      const updated = target.addIndicator(existing.indicatorId, {
         id: instanceId,
         pane: existing.paneId,
         parameters: nextParameters,
       });
+      for (const [outputId, style] of Object.entries(existing.outputStyles ?? {})) updated.setOutputStyle(outputId, style);
       handle.refresh();
       markLiveDirty();
       setNotice(`Updated ${existing.indicatorId} parameters on ${sourcePanelId}.`);
@@ -3017,9 +3049,16 @@ export default function MultiChartStudioClient() {
           <p>{selectedIndicatorEntry.description}</p>
           <small>{selectedIndicatorEntry.id} · {selectedIndicatorEntry.category} · {selectedIndicatorEntry.overlay ? "main pane overlay" : "separate pane"}</small>
         </div>
-        {selectedIndicatorMetadata.parameters.some((parameter) => parameter.name === "period") ? <label>Period<input aria-label="Period override" type="number" min="1" value={indicatorPeriodOverride} placeholder="definition default" disabled={replayActive} onChange={(event) => setIndicatorPeriodOverride(event.target.value)} /></label> : null}
-        {selectedIndicatorMetadata.parameters.some((parameter) => parameter.name === "constant") ? <label>CCI constant<input aria-label="CCI constant" type="number" min="0" step="0.001" value={indicatorConstant} disabled={replayActive} onChange={(event) => setIndicatorConstant(event.target.value)} /></label> : null}
-        {selectedIndicatorMetadata.parameters.some((parameter) => parameter.name === "multiplier") ? <label>Channel multiplier<input aria-label="Channel multiplier" type="number" min="0" step="0.1" value={indicatorMultiplier} disabled={replayActive} onChange={(event) => setIndicatorMultiplier(event.target.value)} /></label> : null}
+        {selectedIndicatorMetadata.parameters.map((parameter) => {
+          const label = parameter.name === "period" ? "Period" : parameter.name === "constant" ? "CCI constant" : parameter.name === "multiplier" ? "Channel multiplier" : parameter.name.replace(/([A-Z])/g, " $1").replace(/^./, (letter) => letter.toUpperCase());
+          const value = indicatorParameterDraft[parameter.name] ?? String(indicatorDefaultValue(selectedIndicatorEntry.id, parameter));
+          const update = (next: string): void => setIndicatorParameterDraft((current) => ({ ...current, [parameter.name]: next }));
+          if (parameter.type === "enum") return <label key={parameter.name}>{label}<select aria-label={parameter.name === "period" ? "Period override" : label} value={value} disabled={replayActive} onChange={(event) => update(event.target.value)}>{(parameter.values ?? []).map((choice) => <option key={choice} value={choice}>{choice}</option>)}</select></label>;
+          if (parameter.type === "boolean") return <label key={parameter.name} className={styles.check}><input aria-label={label} type="checkbox" checked={value === "true"} disabled={replayActive} onChange={(event) => update(String(event.target.checked))} />{label}</label>;
+          return <label key={parameter.name}>{label}<input aria-label={parameter.name === "period" ? "Period override" : label} type={parameter.type === "string" ? "text" : "number"} min={parameter.min} max={parameter.max} step={parameter.type === "integer" ? 1 : parameter.name === "constant" || parameter.name === "multiplier" ? "any" : "any"} value={value} disabled={replayActive} onChange={(event) => update(event.target.value)} /></label>;
+        })}
+        <label>Placement<select aria-label="Indicator placement" value={indicatorPane} disabled={replayActive} onChange={(event) => setIndicatorPane(event.target.value as "main" | "new")}><option value="main">Main chart</option><option value="new">Separate pane</option></select></label>
+        <label>Output color<input aria-label="Indicator output color" type="color" value={indicatorOutputColor} disabled={replayActive} onChange={(event) => setIndicatorOutputColor(event.target.value)} /></label>
         <button type="button" aria-label={`Add ${selectedIndicatorEntry.name} to ${activePanel.panelId}`} data-indicator-add="" disabled={replayActive} onClick={() => addIndicator(selectedIndicatorEntry.id, activePanel.panelId)}>Add to {activePanel.panelId}</button>
         <button type="button" aria-label={`${favoriteIndicatorIds.includes(indicatorToAdd) ? "Remove" : "Add"} ${indicatorToAdd} favorite`} onClick={() => setFavoriteIndicatorIds((current) => current.includes(indicatorToAdd) ? current.filter((id) => id !== indicatorToAdd) : [...current, indicatorToAdd])}>{favoriteIndicatorIds.includes(indicatorToAdd) ? "Unfavorite" : "Favorite"}</button>
       </div>
@@ -3046,6 +3085,12 @@ export default function MultiChartStudioClient() {
         {appliedIndicators.length === 0 ? <p role="status">No indicators on this panel yet.</p> : <ul>{appliedIndicators.map((indicator) => (
           <li key={indicator.id} data-applied-indicator-id={indicator.id} data-applied-indicator-type={indicator.indicatorId} data-applied-indicator-pane={indicator.paneId} data-applied-indicator-kind={indicator.script === undefined ? "built-in" : "klinescript"}>
             <button type="button" className={styles.objectName} aria-pressed={selectedAppliedIndicatorId === indicator.id} aria-label={`Select applied ${indicator.indicatorId} ${indicator.id}`} onClick={() => { setSelectedAppliedIndicatorId(indicator.id); if (indicator.script === undefined) setIndicatorToAdd(indicator.indicatorId); else { setScriptSource(indicator.script.source); setScriptOpen(true); } }}>{indicator.indicatorId}<small>{indicator.id} · {indicator.paneId}{indicator.script === undefined ? "" : " · KlineScript"}</small></button>
+            {indicator.script === undefined ? <small className={styles.indicatorLiveValues} aria-label={`Live values for ${indicator.id}`}>{(indicatorRegistry.getMetadata(indicator.indicatorId).outputs.map((output) => {
+              const series = crosshair?.series.find((item) => item.id === `${indicator.id}:${output.id}`);
+              const value = series === undefined ? null : comparisonPointValue(series.value);
+              return `${output.title} ${value === null ? "—" : value.toLocaleString(undefined, { maximumFractionDigits: 4 })}`;
+            })).join(" · ")}</small> : null}
+            {indicator.script === undefined ? <button type="button" aria-label={`${indicator.outputStyles !== undefined && indicatorRegistry.getMetadata(indicator.indicatorId).outputs.every((output) => indicator.outputStyles?.[output.id]?.visible === false) ? "Show" : "Hide"} ${indicator.id}`} disabled={replayActive} onClick={() => setAppliedIndicatorVisibility(indicator.id, indicatorRegistry.getMetadata(indicator.indicatorId).outputs.every((output) => indicator.outputStyles?.[output.id]?.visible === false), activePanel.panelId)}>{indicatorRegistry.getMetadata(indicator.indicatorId).outputs.every((output) => indicator.outputStyles?.[output.id]?.visible === false) ? "Show" : "Hide"}</button> : null}
             <button type="button" aria-label={`Apply explorer parameters to ${indicator.id}`} disabled={replayActive || selectedAppliedIndicatorId !== indicator.id || indicator.script !== undefined} onClick={() => applyExplorerParametersToSelected(indicator.id, activePanel.panelId)}>Apply params</button>
             <button type="button" aria-label={`Remove ${indicator.id}`} disabled={replayActive} onClick={() => removeAppliedIndicator(indicator.id, activePanel.panelId)}>×</button>
           </li>

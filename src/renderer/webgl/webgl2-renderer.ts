@@ -204,7 +204,7 @@ export class WebGl2Renderer implements ChartRenderer {
         const paneData = scene.data.panes.find((candidate) => candidate.id === pane.id);
         const scale = scene.coordinates.priceScale(pane.id);
         if (paneData === undefined || scale === undefined) continue;
-        const vertices = this.getPaneGeometry(paneData.series, timeScale, scale, pane, this.theme ?? scene.theme);
+        const vertices = this.getPaneGeometry(paneData.series, timeScale, scale, pane, this.theme ?? scene.theme, scene.seriesBreaks);
         if (vertices.length === 0) continue;
         const x = Math.max(0, Math.floor(pane.left * ratioX));
         const y = Math.max(0, Math.floor(canvas.height - pane.bottom * ratioY));
@@ -337,6 +337,7 @@ export class WebGl2Renderer implements ChartRenderer {
     scale: PriceScale,
     pane: PaneBounds,
     theme: ChartTheme,
+    seriesBreaks: ReadonlyMap<string, readonly number[]>,
   ): Float32Array {
     const timeKey = [timeScale.timeForX(pane.left), timeScale.timeForX(pane.right)].join(":");
     const rawRange = scale.getRawRange();
@@ -350,7 +351,7 @@ export class WebGl2Renderer implements ChartRenderer {
         identityId = this.nextSourceIdentityId++;
         this.sourceIdentityIds.set(identity, identityId);
       }
-      return [item.id, item.type, identityId, source?.revision ?? 0, source?.startIndex ?? 0, item.data.length, JSON.stringify(item.style), JSON.stringify(item.band), item.scaleReferencePrice ?? ""].join(":");
+      return [item.id, item.type, identityId, source?.revision ?? 0, source?.startIndex ?? 0, item.data.length, JSON.stringify(item.style), JSON.stringify(item.band), item.scaleReferencePrice ?? "", JSON.stringify(seriesBreaks.get(item.id) ?? [])].join(":");
     }).join("|");
     const key = [pane.left, pane.right, pane.top, pane.bottom, timeKey, scaleKey, JSON.stringify(theme), seriesKey].join(";");
     const cached = this.paneGeometryCache.get(pane.id);
@@ -360,7 +361,7 @@ export class WebGl2Renderer implements ChartRenderer {
     }
     const writer = cached?.writer ?? new WebGlGeometryWriter();
     writer.reset();
-    appendPaneSeriesGeometry(writer, series, timeScale, scale, pane, theme);
+    appendPaneSeriesGeometry(writer, series, timeScale, scale, pane, theme, seriesBreaks);
     const vertices = writer.view;
     this.paneGeometryCache.set(pane.id, { key, writer, vertices });
     this.geometryBuildCount += 1;

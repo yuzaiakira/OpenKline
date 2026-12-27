@@ -93,12 +93,19 @@ test("Worker-backed KlineScript shares chart, alert, replay, and cleanup lifecyc
       getData(): Candle[];
       addAlert(definition: unknown): { remove(): void };
       subscribe(name: string, listener: (event: unknown) => void): () => void;
+      serializeWorkspace(): { indicators: Array<{ id: string; script?: { programId: string; source: string } }> };
       createReplay(options: { source: Candle[]; startAt: number }): { start(): void; exit(): void; dispose(): void };
       destroy(): void;
     };
     const chart = (globalThis as unknown as { __openklineScriptPlayground: { chart: Chart } }).__openklineScriptPlayground.chart;
     const source = 'indicator("Worker close")\nplot(close, title="Close")';
+    const scriptAtAddEvent: Array<{ programId: string; source: string } | undefined> = [];
+    const unsubscribeIndicator = chart.subscribe("indicatorChange", (event) => {
+      const id = (event as { action?: string; id?: string }).action === "add" ? (event as { id?: string }).id : undefined;
+      if (id !== undefined) scriptAtAddEvent.push(chart.serializeWorkspace().indicators.find((item) => item.id === id)?.script);
+    });
     const indicator = await chart.addScriptIndicatorAsync(source, { id: "worker-script", timeoutMs: 2_000 });
+    unsubscribeIndicator();
     const initial = indicator.getResult().outputs[0]?.points.at(-1)?.value;
     const cancellationController = new AbortController();
     cancellationController.abort();
@@ -131,7 +138,7 @@ test("Worker-backed KlineScript shares chart, alert, replay, and cleanup lifecyc
     unsubscribe();
     indicator.remove();
     chart.destroy();
-    return { initial, updated, workerSeries, events: events.length, replayLength, cancellationCode };
+    return { initial, updated, workerSeries, events: events.length, replayLength, cancellationCode, scriptAtAddEvent };
   });
   expect(result.initial).not.toBeNull();
   expect(result.updated).toBe(200);
@@ -139,6 +146,7 @@ test("Worker-backed KlineScript shares chart, alert, replay, and cleanup lifecyc
   expect(result.events).toBeGreaterThan(0);
   expect(result.replayLength).toBe(31);
   expect(result.cancellationCode).toBe("CANCELLED");
+  expect(result.scriptAtAddEvent).toEqual([{ programId: expect.stringMatching(/^KLINESCRIPT-/), source: 'indicator("Worker close")\nplot(close, title="Close")' }]);
   await expect.poll(() => page.locator("canvas").count()).toBe(0);
   expect(pageErrors).toEqual([]);
 });

@@ -49,14 +49,20 @@ test("professional widget exposes behavioral indicator, drawing, object, propert
   await expect(indicatorTrigger).toBeFocused();
   await expect(indicatorPanel).toBeHidden();
   await indicatorTrigger.click();
-  await indicatorPanel.locator('[data-openkline-panel-search]').fill("Bollinger");
+  await indicatorPanel.locator('[data-openkline-panel-search]').fill("BOLLINGER_BANDS");
   await expect(indicatorPanel.locator('[data-openkline-indicator-action="select"]')).toHaveCount(1);
   await indicatorPanel.locator('[data-openkline-indicator-action="select"]').click();
   await indicatorPanel.locator('[data-openkline-indicator-action="add"]').click();
   await expect(indicatorPanel.locator('[data-openkline-indicator-active]')).toContainText("BOLLINGER_BANDS");
+  await indicatorPanel.locator('[data-openkline-indicator-action="visibility"]').first().click();
+  await expect(indicatorPanel.locator('[data-openkline-indicator-action="visibility"]').first()).toHaveText("Show");
+  await indicatorPanel.locator('[data-openkline-indicator-action="visibility"]').first().click();
+  await expect(indicatorPanel.locator('[data-openkline-indicator-action="visibility"]').first()).toHaveText("Hide");
 
   await indicatorPanel.locator('[data-openkline-panel-search]').fill("SMA");
-  await indicatorPanel.locator('[data-openkline-indicator-action="select"]').click();
+  await indicatorPanel.locator('[data-openkline-indicator-action="select"][data-openkline-indicator-id="SMA"]').click();
+  await indicatorPanel.locator('[data-openkline-indicator-placement]').selectOption("new");
+  await indicatorPanel.locator('[data-openkline-indicator-color]').fill("#f97316");
   const period = indicatorPanel.locator('[data-openkline-indicator-parameter="period"]');
   await period.fill("0");
   await indicatorPanel.locator('[data-openkline-indicator-action="add"]').click();

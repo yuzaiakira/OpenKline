@@ -47,7 +47,7 @@ test("buildStudioIndicatorCatalog discovers grounded registry metadata in suppor
   assert.ok(sma);
   assert.equal(sma.name, "Simple Moving Average");
   assert.match(sma.description, /arithmetic mean/i);
-  assert.equal(sma.category, "custom");
+  assert.equal(sma.category, "trend");
   assert.equal(sma.overlay, true);
   assert.match(sma.searchableText, /sma/);
   const roc = catalog.find((entry) => entry.id === "ROC");
@@ -78,7 +78,7 @@ test("listStudioIndicatorCategories prefixes all and preserves grounded categori
   const catalog = buildStudioIndicatorCatalog(createDefaultIndicatorRegistry(), SUPPORTED);
   const categories = listStudioIndicatorCategories(catalog);
   assert.equal(categories[0], "all");
-  assert.ok(categories.includes("custom"));
+  assert.ok(categories.includes("trend"));
   assert.ok(categories.includes("momentum"));
   assert.ok(categories.includes("volume"));
 });

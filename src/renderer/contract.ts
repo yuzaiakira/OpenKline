@@ -43,6 +43,8 @@ export interface RendererScene {
   readonly coordinates: ChartCoordinateSystem;
   /** Pane clip rectangles share the coordinate system's layout snapshot. */
   readonly clipPanes: ChartCoordinateSystem["panes"];
+  /** @internal Timestamp of the first point after each explicit indicator null run. */
+  readonly seriesBreaks: ReadonlyMap<string, readonly number[]>;
   readonly currentPriceMarker: CurrentPriceMarker | null;
   readonly theme: ChartTheme;
   readonly options: RenderOptions;

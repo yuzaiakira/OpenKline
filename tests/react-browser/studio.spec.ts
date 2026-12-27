@@ -149,10 +149,20 @@ test("Studio remains operable at a touch-sized viewport", async ({ page }) => {
   await expect(page.getByText("Replay: idle", { exact: true })).toBeVisible();
 });
 
-test("Studio accepts drawing anchors from touch events without pointer compatibility events", async ({ page }) => {
+test("Studio accepts drawing anchors from touch events without pointer compatibility events", async ({ page }, testInfo) => {
+  const startupDiagnostics: string[] = [];
+  page.on("pageerror", (error) => startupDiagnostics.push(`pageerror: ${error.message}`));
+  page.on("console", (message) => { if (message.type() === "error") startupDiagnostics.push(`console: ${message.text()}`); });
+  page.on("requestfailed", (request) => startupDiagnostics.push(`requestfailed: ${request.method()} ${request.url()} ${request.failure()?.errorText ?? "unknown"}`));
+  page.on("response", (response) => { if (response.status() >= 400) startupDiagnostics.push(`response ${response.status()}: ${response.url()}`); });
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/");
-  await expect(studioChartCanvas(page)).toHaveCount(1);
+  try {
+    await expect(studioChartCanvas(page)).toHaveCount(1);
+  } catch (error) {
+    await testInfo.attach("studio-chart-startup-diagnostics.json", { body: JSON.stringify(startupDiagnostics, null, 2), contentType: "application/json" });
+    throw new Error(`Studio chart did not mount: ${JSON.stringify(startupDiagnostics)}`, { cause: error });
+  }
   await expect.poll(() => page.evaluate((selector) => document.querySelector<HTMLCanvasElement>(selector)?.height ?? 0, STUDIO_CHART_CANVAS_SELECTOR)).toBeGreaterThan(200);
   await tapStudioControl(page, page.getByRole("button", { name: "Trend", exact: true }));
   await expect(page.getByText(/Trend is active on chart-1/)).toBeVisible();

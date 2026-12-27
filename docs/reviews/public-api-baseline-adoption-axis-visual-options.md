@@ -30,7 +30,7 @@ the engine. It follows the existing additive baseline policy in
 - `formatTimeTick` now honors the explicit year-display option; this is a
   behavior extension for the existing runtime helper, not a signature or
   export removal.
-- The example consumes `axisTickCount: 24` only for its main price pane and
+- The example consumes `axisTickCount: 8` only for its main price pane and
   `axisLabelFormat: "compact"` only for its volume series; the generic Core
   defaults and other series remain unchanged.
 

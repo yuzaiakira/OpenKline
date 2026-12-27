@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 
-test("renderer lab compares equivalent Canvas2D and WebGL2 states and reports context-limit fallback", async ({ page }) => {
+test("renderer lab compares equivalent Canvas2D and WebGL2 states and reports context-limit fallback", async ({ page }, testInfo) => {
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
   await page.goto("/examples/renderer-lab/index.html");
@@ -17,6 +17,7 @@ test("renderer lab compares equivalent Canvas2D and WebGL2 states and reports co
   await expect(page.locator("#details")).toContainText("Canvas2D baseline");
   await expect(page.locator("#details")).toContainText("WebGL2 hybrid");
   await expect(page.locator("#details")).toContainText("webgl2-hybrid");
+  await page.screenshot({ path: testInfo.outputPath("task10-canvas2d-webgl2-comparison.png"), fullPage: false, animations: "disabled" });
 
   await page.getByRole("button", { name: "Lose and restore GPU context" }).click();
   await expect.poll(async () => page.locator("#details").textContent()).toContain('"resourceSetCount": 2');

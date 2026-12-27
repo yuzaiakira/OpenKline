@@ -442,12 +442,14 @@ export function preparePointBandRenderPairs<T extends { readonly time: number; r
   pane: CandleRenderPane,
   upperSource?: PointLodSource,
   lowerSource?: PointLodSource,
+  preserveTimes: ReadonlySet<number> = new Set(),
 ): readonly PointRenderPair<T>[] {
   const upperRender = preparePointRenderPoints(upper, timeScale, pane, undefined, upperSource);
   const lowerRender = preparePointRenderPoints(lower, timeScale, pane, undefined, lowerSource);
   const times = new Set<number>();
   for (const point of upperRender) times.add(point.point.time);
   for (const point of lowerRender) times.add(point.point.time);
+  for (const time of preserveTimes) times.add(time);
   const sortedTimes = [...times].sort((left, right) => left - right);
   const pairs: PointRenderPair<T>[] = [];
   for (const time of sortedTimes) {

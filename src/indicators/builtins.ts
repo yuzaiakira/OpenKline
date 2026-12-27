@@ -1,5 +1,6 @@
 import type { Candle } from "../types.js";
 import { advancedIndicatorDefinitions } from "./advanced.js";
+import { extendedIndicatorDefinitions } from "./extended.js";
 import { anchoredVwapDefinition } from "./anchored-vwap.js";
 import {
   closeValues,
@@ -52,8 +53,10 @@ export const smaDefinition: IndicatorDefinition<PeriodParameters> = {
     id: "SMA",
     name: "Simple Moving Average",
     version: 1,
+    category: "trend",
+    overlay: true,
     description: "Arithmetic mean of closing prices over a fixed period.",
-    parameters: [periodParameter()],
+    parameters: [{ ...periodParameter(), defaultValue: 20 }],
     outputs: [{ id: "value", title: "SMA", kind: "line" }],
   },
   validateParameters: (parameters) => ({ period: readInteger(parameters, "period") }),
@@ -70,8 +73,10 @@ export const emaDefinition: IndicatorDefinition<PeriodParameters> = {
     id: "EMA",
     name: "Exponential Moving Average",
     version: 1,
+    category: "trend",
+    overlay: true,
     description: "Exponentially weighted closing-price average.",
-    parameters: [periodParameter()],
+    parameters: [{ ...periodParameter(), defaultValue: 20 }],
     outputs: [{ id: "value", title: "EMA", kind: "line" }],
   },
   validateParameters: (parameters) => ({ period: readInteger(parameters, "period") }),
@@ -88,8 +93,10 @@ export const rsiDefinition: IndicatorDefinition<PeriodParameters> = {
     id: "RSI",
     name: "Relative Strength Index",
     version: 1,
+    category: "oscillator",
+    overlay: false,
     description: "Wilder relative strength index of closing-price changes.",
-    parameters: [periodParameter()],
+    parameters: [{ ...periodParameter(), defaultValue: 14 }],
     outputs: [{ id: "value", title: "RSI", kind: "line" }],
   },
   validateParameters: (parameters) => ({ period: readInteger(parameters, "period") }),
@@ -104,8 +111,14 @@ export const macdDefinition: IndicatorDefinition<MacdParameters> = {
     id: "MACD",
     name: "Moving Average Convergence Divergence",
     version: 1,
+    category: "oscillator",
+    overlay: false,
     description: "Fast EMA minus slow EMA with signal and histogram outputs.",
-    parameters: [periodParameter("fastPeriod"), periodParameter("slowPeriod"), periodParameter("signalPeriod")],
+    parameters: [
+      { ...periodParameter("fastPeriod"), defaultValue: 12 },
+      { ...periodParameter("slowPeriod"), defaultValue: 26 },
+      { ...periodParameter("signalPeriod"), defaultValue: 9 },
+    ],
     outputs: [
       { id: "macd", title: "MACD", kind: "line" },
       { id: "signal", title: "Signal", kind: "line" },
@@ -130,8 +143,10 @@ export const bollingerBandsDefinition: IndicatorDefinition<BollingerParameters> 
     id: "BOLLINGER_BANDS",
     name: "Bollinger Bands",
     version: 1,
+    category: "volatility",
+    overlay: true,
     description: "Moving average with standard-deviation upper and lower bands.",
-    parameters: [periodParameter(), { name: "standardDeviations", type: "number", required: true, min: 0 }],
+    parameters: [{ ...periodParameter(), defaultValue: 20 }, { name: "standardDeviations", type: "number", required: true, min: 0, defaultValue: 2 }],
     outputs: [
       { id: "middle", title: "Middle", kind: "line" },
       { id: "upper", title: "Upper", kind: "band", bandRole: "upper" },
@@ -152,8 +167,10 @@ export const atrDefinition: IndicatorDefinition<PeriodParameters> = {
     id: "ATR",
     name: "Average True Range",
     version: 1,
+    category: "volatility",
+    overlay: false,
     description: "Wilder average true range including the first bar range.",
-    parameters: [periodParameter()],
+    parameters: [{ ...periodParameter(), defaultValue: 14 }],
     outputs: [{ id: "value", title: "ATR", kind: "line" }],
   },
   validateParameters: (parameters) => ({ period: readInteger(parameters, "period") }),
@@ -168,8 +185,10 @@ export const stochasticDefinition: IndicatorDefinition<StochasticParameters> = {
     id: "STOCHASTIC",
     name: "Stochastic Oscillator",
     version: 1,
+    category: "oscillator",
+    overlay: false,
     description: "Rolling high/low stochastic %K with a simple %D signal.",
-    parameters: [periodParameter("kPeriod"), periodParameter("dPeriod")],
+    parameters: [{ ...periodParameter("kPeriod"), defaultValue: 14 }, { ...periodParameter("dPeriod"), defaultValue: 3 }],
     outputs: [
       { id: "k", title: "%K", kind: "line" },
       { id: "d", title: "%D", kind: "line" },
@@ -186,8 +205,10 @@ export const vwapDefinition: IndicatorDefinition<VwapParameters> = {
     id: "VWAP",
     name: "Volume Weighted Average Price",
     version: 1,
+    category: "volume",
+    overlay: true,
     description: "Typical-price volume weighted average with explicit session reset semantics.",
-    parameters: [{ name: "session", type: "enum", required: true, values: ["none", "utc-day"] }],
+    parameters: [{ name: "session", type: "enum", required: true, defaultValue: "none", values: ["none", "utc-day"] }],
     outputs: [{ id: "value", title: "VWAP", kind: "line" }],
   },
   validateParameters: (parameters) => {
@@ -213,6 +234,7 @@ export const builtInIndicatorDefinitions: readonly IndicatorDefinition[] = [
   vwapDefinition,
   anchoredVwapDefinition,
   ...advancedIndicatorDefinitions,
+  ...extendedIndicatorDefinitions,
 ];
 
 for (const definition of builtInIndicatorDefinitions) registerTrustedBuiltInCalculator(definition);

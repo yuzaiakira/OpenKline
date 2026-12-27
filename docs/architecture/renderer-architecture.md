@@ -67,6 +67,23 @@ The contract is internal and is not re-exported from the package root. The brows
 
 Scene preparation does not clone complete OHLCV or indicator arrays. It creates small per-frame collections for visible drawings, selected IDs, and overlay commands where required by existing APIs. Analytical prices, indicator values, timestamps, drawing anchors, and raw candles remain unchanged by coordinate and paint operations.
 
+For indicator outputs, `Chart` projects non-null values into ordinary series
+data and carries a private map of the first timestamp after each null run in
+`RendererScene.seriesBreaks`. Canvas2D and WebGL2 split line and band geometry
+at those times; this keeps warm-up gaps and missing-volume gaps from being
+visually bridged. Point LOD preserves the break timestamp. The map is internal
+scene metadata and does not change public point or workspace contracts. Pane
+clipping, time/price transforms, scale inputs, and crosshair lookup continue to
+use the same source timestamps and values in both renderers.
+
+Pane layout reserves the main price pane before reducing secondary preferred
+heights. It preserves configured secondary minimums while they fit, distributes
+remaining height across their preferred-height extras, and gives a crowded main
+pane up to 160 logical pixels when available. On compact viewports, the main
+pane target stays within the upper 32 percent; when even pane minimums exceed
+the available height, all minimums scale together to keep bounds within the
+canvas. Canvas2D and WebGL2 consume these same pane bounds and clips.
+
 The coordinate system is expressed in logical CSS pixels. It retains `TimeScale` and `PriceScale` instances for conversion in both directions. It uses the existing linear, logarithmic, percentage, indexed, inverted, manual-range, left/right axis, RTL, and multi-pane rules. DPR is applied by the backend to the canvas backing store; it does not change the logical values used by pointer events, drawing geometry, or plugin commands.
 
 Chart caches the coordinate system for the current model snapshot, dimensions, DPR, direction, and resolved price-scale configuration. Rendering, drawing projection/hit testing, crosshair events, viewport interactions, and plugin render contexts read that same cached transform set.

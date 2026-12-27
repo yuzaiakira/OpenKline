@@ -1398,12 +1398,36 @@ test("Studio Indicator Explorer adds, scopes, dirty-tracks, and restores panel-l
     await explorer.getByLabel("Search technical studies").focus();
     await expect(explorer.getByLabel("Search technical studies")).toBeFocused();
     await explorer.getByLabel("Search technical studies").fill("ema");
-    await explorer.getByRole("option", { name: /Exponential Moving Average/i }).focus();
+    await explorer.locator('[role="option"][data-indicator-id="EMA"]').focus();
     await page.keyboard.press("Enter");
     await expect(explorer.locator("[data-indicator-selected]")).toHaveAttribute("data-indicator-selected", "EMA");
   });
 
   expect(errors).toEqual([]);
+});
+
+test("Studio extended indicator settings choose a pane, style outputs, and toggle visibility", async ({ page }) => {
+  await page.goto("/");
+  await page.evaluate(() => window.localStorage.clear());
+  await page.reload({ waitUntil: "load" });
+  const explorer = page.getByRole("region", { name: "Technical analysis explorer" });
+  await explorer.getByLabel("Search technical studies").fill("Weighted Moving Average");
+  await explorer.getByRole("option", { name: /Weighted Moving Average/i }).click();
+  await explorer.getByLabel("Indicator placement").selectOption("new");
+  await explorer.getByLabel("Indicator output color").fill("#f97316");
+  await explorer.getByLabel("Period override").fill("9");
+  await explorer.locator("[data-indicator-add]").click();
+  const applied = explorer.locator('[data-applied-indicator-type="WMA"]');
+  await expect(applied).toHaveCount(1);
+  await expect(applied).toHaveAttribute("data-applied-indicator-pane", /^pane-/);
+  const hide = applied.getByRole("button", { name: /^Hide studio-wma/ });
+  await expect(hide).toBeVisible();
+  await hide.click();
+  await expect(applied.getByRole("button", { name: /^Show studio-wma/ })).toBeVisible();
+  await applied.getByRole("button", { name: /^Show studio-wma/ }).click();
+  await expect(applied.getByRole("button", { name: /^Hide studio-wma/ })).toBeVisible();
+  await applied.getByRole("button", { name: /^Remove / }).click();
+  await expect(applied).toHaveCount(0);
 });
 
 test("Studio Professional Drawing Toolbar creates, cancels, dirty-tracks, and restores panel-local drawings", async ({ page }) => {

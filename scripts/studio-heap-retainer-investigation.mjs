@@ -28,6 +28,7 @@ const snapshotCycles = new Set((process.env.OPENKLINE_HEAP_SNAPSHOT_CYCLES ?? "1
   .split(",").map((value) => Number(value.trim())).filter(Number.isInteger));
 const captureSnapshots = process.env.OPENKLINE_HEAP_SNAPSHOTS === "1";
 const npmBinary = "npm";
+const nextCliPath = join(projectDirectory, "node_modules/next/dist/bin/next");
 
 mkdirSync(artifactDirectory, { recursive: true });
 
@@ -39,7 +40,7 @@ const build = spawn(npmBinary, ["run", "build"], {
 const buildStatus = await waitForChild(build, 180_000, "Next production build");
 if (buildStatus !== 0) throw new Error(`Next production build failed with status ${buildStatus}`);
 
-const server = spawn(npmBinary, ["run", "start", "--", "--port", String(port)], {
+const server = spawn(process.execPath, [nextCliPath, "start", "--port", String(port)], {
   cwd: projectDirectory,
   stdio: ["ignore", "pipe", "pipe"],
   env: { ...process.env, OPENKLINE_NEXT_DIST: ".next-heap-bench" },
@@ -246,7 +247,22 @@ try {
   console.log(JSON.stringify({ ...report, artifactPath: reportPath, latestPath }, null, 2));
 } finally {
   await browser?.close();
-  server.kill("SIGTERM");
+  await terminateChild(server);
+}
+
+async function terminateChild(child) {
+  if (child.exitCode !== null || child.signalCode !== null) return;
+  await new Promise((resolve) => {
+    const timer = setTimeout(() => {
+      child.kill("SIGKILL");
+      resolve();
+    }, 5_000);
+    child.once("exit", () => {
+      clearTimeout(timer);
+      resolve();
+    });
+    child.kill("SIGTERM");
+  });
 }
 
 function interpret({ restore, idle, replacement, panelLifecycle }) {

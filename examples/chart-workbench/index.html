@@ -95,6 +95,7 @@
               <button class="header-action" id="reset-view-button" title="Reset time range, candle spacing, and price scale" type="button">Reset</button>
             </div>
           </div>
+          <div class="chart-indicator-legend" id="chart-indicator-legend" aria-label="Indicator values" aria-live="polite" hidden></div>
           <div class="chart-quote-badges" id="chart-quote-badges" role="group" aria-label="Local fixture bid and ask quotes">
             <span class="chart-quote-badge chart-quote-sell"><strong id="chart-sell-price">—</strong><small>SELL</small></span>
             <span class="chart-quote-badge chart-quote-buy"><strong id="chart-buy-price">—</strong><small>BUY</small></span>
@@ -206,6 +207,7 @@
         <div class="modal-header"><div><span class="eyebrow">OPENKLINE LIBRARY</span><h2 id="indicator-dialog-title">Indicators &amp; strategies</h2></div><button class="modal-close" value="cancel" aria-label="Close indicator dialog" type="submit"><span data-icon="close"></span></button></div>
         <label class="modal-search"><span data-icon="search"></span><input id="indicator-search" autocomplete="off" placeholder="Search indicators" aria-label="Search indicators" /></label>
         <div class="indicator-layout"><div class="indicator-categories" id="indicator-categories"></div><div class="indicator-results" id="indicator-results"></div></div>
+        <div id="indicator-settings" class="indicator-settings" aria-label="Selected indicator settings"></div>
       </form>
     </dialog>
 
@@ -224,6 +226,10 @@
               <div class="settings-panel-heading"><div><strong id="settings-symbol-label">AAPL</strong><span id="settings-symbol-meta">Sample Equity A · SAMPLE</span></div><span class="settings-panel-badge">LOCAL</span></div>
               <div class="settings-grid">
                 <label>Chart type<select id="settings-chart-type"><option value="candles">Candles</option><option value="ohlc">Bars</option><option value="hollow">Hollow candles</option><option value="heikin">Heikin Ashi</option><option value="line">Line</option><option value="area">Area</option><option value="baseline">Baseline</option></select></label>
+                <section class="experimental-style-previews" aria-label="Experimental chart style previews">
+                  <div class="experimental-style-heading"><strong>Experimental previews</strong><small>Time-aligned concepts; not selectable chart types</small></div>
+                  <div id="experimental-chart-previews" class="experimental-style-grid"></div>
+                </section>
                 <label>Volume<input type="checkbox" id="settings-volume-visible" /></label>
                 <label>Up candle color<input type="color" id="up-color" value="#26a69a" /></label>
                 <label>Down candle color<input type="color" id="down-color" value="#ef5350" /></label>

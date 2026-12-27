@@ -10,6 +10,7 @@ import { createBrowserFrameClock, RenderScheduler } from "./renderer/render-sche
 import { chartThemeForMode } from "./design-system/tokens.js";
 import { createDefaultIndicatorRegistry } from "./indicators/index.js";
 import { shareIndicatorInputView } from "./indicators/engine.js";
+import type { IndicatorPoint } from "./indicators/types.js";
 import { isTrustedBuiltInInstance } from "./indicators/ownership.js";
 import { DrawingEngine } from "./drawings/engine.js";
 import { resolveDrawingSnap } from "./drawings/snapping.js";
@@ -389,6 +390,7 @@ export class Chart {
   private coordinateCache: { data: VisibleChartData; key: string; coordinates: ChartCoordinateSystem } | null = null;
   private readonly indicatorRegistry = createDefaultIndicatorRegistry();
   private readonly indicators = new Map<string, ManagedChartIndicator>();
+  private readonly indicatorSeriesBreaks = new Map<string, readonly number[]>();
   private readonly anchoredVwaps = new Map<string, AnchoredVwapApi>();
   private nextIndicatorId = 1;
   private readonly volumeProfiles = new Map<string, ManagedVolumeProfile>();
@@ -1436,6 +1438,14 @@ export class Chart {
   }
 
   public addIndicator(indicatorId: string, options: IndicatorAddOptions = {}): ChartIndicatorApi {
+    return this.addIndicatorInternal(indicatorId, options);
+  }
+
+  private addIndicatorInternal(
+    indicatorId: string,
+    options: IndicatorAddOptions = {},
+    script?: { readonly programId: string; readonly source: string },
+  ): ChartIndicatorApi {
     this.assertAlive();
     this.assertReplayStructureMutationAllowed();
     const { id: requestedId, pane, parameters, ...directParameters } = options;
@@ -1454,6 +1464,7 @@ export class Chart {
       outputSeriesIds: [],
       parameters: { ...instance.getResult().parameters },
       outputStyles: {},
+      ...(script === undefined ? {} : { script: { ...script } }),
     };
     instance.setInput(shareIndicatorInputView(getChartModelCandleView(this.model)));
     const result = instance.getResultReference?.() ?? instance.getResult();
@@ -1823,9 +1834,7 @@ export class Chart {
     const nextOptions: IndicatorAddOptions = options.pane === undefined && !program.metadata.overlay
       ? { ...options, pane: "new" }
       : options;
-    const api = this.addIndicator(program.id, nextOptions);
-    const state = this.indicators.get(api.id);
-    if (state !== undefined) state.script = { programId: program.id, source: program.source };
+    const api = this.addIndicatorInternal(program.id, nextOptions, { programId: program.id, source: program.source });
     for (const output of program.metadata.outputs) {
       const style = {
         ...(output.color === undefined ? {} : { color: output.color }),
@@ -1914,6 +1923,7 @@ export class Chart {
   private disposeManagedIndicator(state: ManagedChartIndicator): void {
     this.disposeWorkerIndicator(state);
     for (const seriesId of state.outputSeriesIds) {
+      this.indicatorSeriesBreaks.delete(seriesId);
       if (this.model.getSeriesIds().includes(seriesId)) this.model.removeSeries(seriesId);
     }
     state.instance.dispose();
@@ -2477,7 +2487,15 @@ export class Chart {
   /** Update a live series appearance without recreating data, panes, or viewport. */
   public setSeriesStyle(id: string, style: SeriesOptions["style"]): void {
     this.assertAlive();
-    this.model.setSeriesStyle(id, style ?? {});
+    const nextStyle = style ?? {};
+    for (const indicator of this.indicators.values()) {
+      const outputIndex = indicator.outputSeriesIds.indexOf(id);
+      if (outputIndex < 0) continue;
+      const output = indicator.instance.metadata.outputs[outputIndex];
+      if (output !== undefined) indicator.outputStyles[output.id] = { ...nextStyle };
+      break;
+    }
+    this.model.setSeriesStyle(id, nextStyle);
     this.render();
   }
 
@@ -4091,6 +4109,7 @@ export class Chart {
       data: visibleData,
       coordinates,
       clipPanes: coordinates.panes,
+      seriesBreaks: this.indicatorSeriesBreaks,
       currentPriceMarker: this.getCurrentPriceMarker(visibleData),
       theme: this.theme,
       options: {
@@ -5622,10 +5641,14 @@ export class Chart {
       if (appendOnly && output !== undefined) {
         const lastPoint = output.points[output.points.length - 1];
         if (lastPoint?.value !== null && lastPoint !== undefined) {
+          if (output.points[output.points.length - 2]?.value === null) {
+            this.indicatorSeriesBreaks.set(seriesId, [...(this.indicatorSeriesBreaks.get(seriesId) ?? []), lastPoint.time]);
+          }
           this.model.updateSeries(seriesId, { time: lastPoint.time, value: lastPoint.value });
         }
         return;
       }
+      this.setIndicatorSeriesBreaks(seriesId, output?.points ?? []);
       if (changedFromTime !== undefined && output !== undefined && isTrustedBuiltInInstance(state.instance)) {
         const tail: Array<{ time: number; value: number }> = [];
         for (let pointIndex = lowerBoundIndicatorTime(output.points, changedFromTime); pointIndex < output.points.length; pointIndex += 1) {
@@ -5645,6 +5668,20 @@ export class Chart {
         setChartModelOwnedSeriesData(this.model, seriesId, data, preservePrimaryTimeAxis && isTrustedBuiltInInstance(state.instance));
       }
     });
+  }
+
+  private setIndicatorSeriesBreaks(seriesId: string, points: readonly IndicatorPoint[]): void {
+    const breaks: number[] = [];
+    let missing = false;
+    for (const point of points) {
+      if (point.value === null) missing = true;
+      else {
+        if (missing) breaks.push(point.time);
+        missing = false;
+      }
+    }
+    if (breaks.length === 0) this.indicatorSeriesBreaks.delete(seriesId);
+    else this.indicatorSeriesBreaks.set(seriesId, breaks);
   }
 
   private alertOutputsAt(time: number): AlertOutputSnapshot[] {

@@ -48,7 +48,8 @@ named output series with a rendering kind (`line`, `histogram`, or `band`). Band
 outputs can declare `bandRole: "upper" | "lower"`; Chart maps matching
 boundaries to a clipped filled region while preserving the normal line outputs.
 
-Built-ins currently use closing prices unless their formula requires OHLCV:
+The registry now contains 29 built-ins. Built-ins use closing prices unless
+their formula requires OHLCV:
 
 - `SMA(period)` and `EMA(period)`;
 - `RSI(period)` using Wilder smoothing;
@@ -62,6 +63,54 @@ Built-ins currently use closing prices unless their formula requires OHLCV:
   outputs;
 - `DONCHIAN_CHANNELS(period)` and `KELTNER_CHANNELS(period, multiplier)` as
   overlay band definitions.
+- `WMA(period)`, `RMA(period)`, `DEMA(period)`, `TEMA(period)`, and
+  `HMA(period)` as close-based overlay averages;
+- `SUPERTREND(period, multiplier)` as an ATR-based overlay, and
+  `AROON(period)` with Up and Down outputs;
+- `STOCH_RSI(rsiPeriod, stochPeriod, kSmoothing, dPeriod)`, `CMO(period)`,
+  and `TRIX(period)` as separate-pane momentum outputs;
+- `CMF(period)` as a separate-pane volume ratio and
+  `BOLLINGER_BAND_WIDTH(period, standardDeviations)` as a separate-pane
+  volatility percentage.
+
+## Extended formula and missing-data conventions
+
+The extended definitions have these explicit defaults and variants:
+
+| ID | Defaults | Formula and seed | First valid point |
+| --- | --- | --- | --- |
+| `WMA` | period 20 | Close weighted 1 through period, newest weight = period | period − 1 |
+| `RMA` | period 14 | SMA seed over the first period closes, then Wilder recurrence `(prior × (period − 1) + close) / period` | period − 1 |
+| `DEMA` | period 20 | `2 × EMA1 − EMA2`; each EMA is SMA-seeded from the first period valid values of its input | `2 × period − 2` |
+| `TEMA` | period 20 | `3 × EMA1 − 3 × EMA2 + EMA3`; each EMA is SMA-seeded | `3 × period − 3` |
+| `HMA` | period 20 | WMA of `2 × WMA(close, floor(period/2)) − WMA(close, period)`, final length `floor(sqrt(period))` | `period + floor(sqrt(period)) − 2` |
+| `SUPERTREND` | period 10, multiplier 3 | True range includes first-bar high−low; ATR uses an arithmetic-mean seed and Wilder smoothing. Initial direction is close versus the first ATR-ready midpoint; final bands use the current basic band and prior final band/close. | period − 1 |
+| `AROON` | period 25 | Current candle plus the prior period candles; `100 × (period − age) / period`; equal extrema choose the newest candle | period |
+| `STOCH_RSI` | RSI 14, stochastic 14, K 3, D 3 | Wilder RSI, then `(RSI − rolling min) / (rolling max − rolling min) × 100`, followed by simple moving average K and D | K: `rsiPeriod + stochPeriod + kSmoothing − 2`; D adds `dPeriod − 1` |
+| `CMO` | period 14 | `100 × (sum gains − sum losses) / (sum gains + sum losses)` over period close changes | period |
+| `TRIX` | period 15 | One-period percentage change of the triple EMA; each EMA uses an SMA seed | `3 × period − 2` |
+| `CMF` | period 20 | Period sum of money-flow volume divided by period volume; multiplier is `((close−low)−(high−close))/(high−low)` | period − 1 |
+| `BOLLINGER_BAND_WIDTH` | period 20, standard deviations 2 | `100 × (2 × standardDeviations × populationStdDev) / abs(SMA)` | period − 1 |
+
+All outputs stay aligned to candle timestamps. Empty input returns empty output
+arrays; insufficient history is represented by `null`. Stochastic RSI maps a
+flat RSI window to 50, CMO maps a zero gain-plus-loss denominator to 0, and a
+flat CMF candle contributes zero flow. CMF returns `null` if any volume in its
+window is missing or the window's total volume is zero. Band width returns
+`null` when the middle band is zero. Other missing volume does not affect the
+close-only calculations. Non-finite intermediate results are converted to
+`null`; candle validation continues to reject non-finite source prices.
+
+Parameter bounds are part of metadata and validation: integer periods are
+1–100,000, and non-negative multipliers/standard-deviation inputs are finite
+and at most 1,000,000. Updating parameters recalculates and re-seeds the
+instance. Append and latest replacement use instance-local state; historical
+corrections recalculate the exact affected suffix, including recursive
+propagation. Equal timestamps replace the existing observation and out-of-
+order timestamps follow the engine's ordered insertion/correction path. No
+published result snapshot is mutated. Period-based reference definitions may
+do work proportional to the configured period per appended candle; the
+reported benchmarks use documented defaults rather than the maximum bounds.
 
 VWAP requires an explicit `session` value: `none` for a continuous cumulative
 calculation or `utc-day` for UTC calendar-day resets. The engine never infers a

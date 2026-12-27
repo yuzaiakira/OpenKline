@@ -149,4 +149,13 @@ server.listen(port, host, () => {
   console.log(`[OpenKline] Core build: ${build.buildIdentifier} (built ${build.builtAt})`);
   console.log(`[OpenKline] Diagnostics: http://${host}:${port}/__openkline/diagnostics`);
 });
-process.once("SIGTERM", () => server.close(() => process.exit(0)));
+function shutdown() {
+  server.close(() => process.exit(0));
+  // Playwright and browser clients keep HTTP connections alive between page
+  // navigations. Close them explicitly so the test server cannot outlive the
+  // runner while waiting for idle keep-alive sockets to expire.
+  server.closeAllConnections();
+}
+
+process.once("SIGTERM", shutdown);
+process.once("SIGINT", shutdown);

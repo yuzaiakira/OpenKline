@@ -13,3 +13,5 @@ artifacts/
 .cache/
 .next-playwright/
 .next-playwright-compat/
+.next-task10-isolated/
+.next-task10-compat/

@@ -20,7 +20,7 @@ export interface KeltnerParameters extends Record<string, unknown> { period: num
 const periodParameter = (name = "period"): { name: string; type: "integer"; required: true; min: number } => ({ name, type: "integer", required: true, min: 1 });
 
 export const rateOfChangeDefinition: IndicatorDefinition<RateOfChangeParameters> = {
-  metadata: { id: "ROC", name: "Rate of Change", version: 1, category: "momentum", description: "Percentage change between the current close and the close a fixed period ago.", parameters: [periodParameter()], outputs: [{ id: "value", title: "ROC", kind: "line" }] },
+  metadata: { id: "ROC", name: "Rate of Change", version: 1, category: "momentum", overlay: false, description: "Percentage change between the current close and the close a fixed period ago.", parameters: [{ ...periodParameter(), defaultValue: 14 }], outputs: [{ id: "value", title: "ROC", kind: "line" }] },
   validateParameters: (parameters) => ({ period: readInteger(parameters, "period") }),
   calculate: (input, parameters) => output("ROC", parameterRecord(parameters), "value", "ROC", "line", withTimes(input, input.map((candle, index) => {
     if (index < parameters.period) return null;
@@ -32,7 +32,7 @@ export const rateOfChangeDefinition: IndicatorDefinition<RateOfChangeParameters>
 };
 
 export const cciDefinition: IndicatorDefinition<CciParameters> = {
-  metadata: { id: "CCI", name: "Commodity Channel Index", version: 1, category: "momentum", description: "Typical-price deviation from its simple moving average using the conventional constant.", parameters: [periodParameter(), { name: "constant", type: "number", required: true, min: 0 }], outputs: [{ id: "value", title: "CCI", kind: "line" }] },
+  metadata: { id: "CCI", name: "Commodity Channel Index", version: 1, category: "momentum", overlay: false, description: "Typical-price deviation from its simple moving average using the conventional constant.", parameters: [{ ...periodParameter(), defaultValue: 20 }, { name: "constant", type: "number", required: true, min: 0, defaultValue: 0.015 }], outputs: [{ id: "value", title: "CCI", kind: "line" }] },
   validateParameters: (parameters) => ({ period: readInteger(parameters, "period"), constant: readNonNegative(parameters, "constant") }),
   calculate: (input, parameters) => output("CCI", parameterRecord(parameters), "value", "CCI", "line", withTimes(input, calculateCci(input, parameters))),
   calculateIncremental: appendCci,
@@ -40,7 +40,7 @@ export const cciDefinition: IndicatorDefinition<CciParameters> = {
 };
 
 export const williamsRDefinition: IndicatorDefinition<RateOfChangeParameters> = {
-  metadata: { id: "WILLIAMS_R", name: "Williams %R", version: 1, category: "oscillator", description: "Momentum oscillator measuring the close within the rolling high-low range.", parameters: [periodParameter()], outputs: [{ id: "value", title: "Williams %R", kind: "line" }] },
+  metadata: { id: "WILLIAMS_R", name: "Williams %R", version: 1, category: "oscillator", overlay: false, description: "Momentum oscillator measuring the close within the rolling high-low range.", parameters: [{ ...periodParameter(), defaultValue: 14 }], outputs: [{ id: "value", title: "Williams %R", kind: "line" }] },
   validateParameters: (parameters) => ({ period: readInteger(parameters, "period") }),
   calculate: (input, parameters) => {
     const { highs, lows } = rollingCandleExtrema(input, parameters.period);
@@ -57,7 +57,7 @@ export const williamsRDefinition: IndicatorDefinition<RateOfChangeParameters> = 
 };
 
 export const obvDefinition: IndicatorDefinition<Record<string, never>> = {
-  metadata: { id: "OBV", name: "On-Balance Volume", version: 1, category: "volume", description: "Cumulative volume signed by close-to-close direction; missing volume contributes zero.", parameters: [], outputs: [{ id: "value", title: "OBV", kind: "line" }] },
+  metadata: { id: "OBV", name: "On-Balance Volume", version: 1, category: "volume", overlay: false, description: "Cumulative volume signed by close-to-close direction; missing volume contributes zero.", parameters: [], outputs: [{ id: "value", title: "OBV", kind: "line" }] },
   validateParameters: (parameters) => {
     if (!isRecord(parameters) || Object.keys(parameters).length !== 0) throw new IndicatorValidationError("OBV does not accept parameters");
     return {};
@@ -68,7 +68,7 @@ export const obvDefinition: IndicatorDefinition<Record<string, never>> = {
 };
 
 export const mfiDefinition: IndicatorDefinition<RateOfChangeParameters> = {
-  metadata: { id: "MFI", name: "Money Flow Index", version: 1, category: "volume", description: "Volume-weighted typical-price momentum with a 0–100 bounded money-flow ratio.", parameters: [periodParameter()], outputs: [{ id: "value", title: "MFI", kind: "line" }] },
+  metadata: { id: "MFI", name: "Money Flow Index", version: 1, category: "volume", overlay: false, description: "Volume-weighted typical-price momentum with a 0–100 bounded money-flow ratio.", parameters: [{ ...periodParameter(), defaultValue: 14 }], outputs: [{ id: "value", title: "MFI", kind: "line" }] },
   validateParameters: (parameters) => ({ period: readInteger(parameters, "period") }),
   calculate: (input, parameters) => output("MFI", parameterRecord(parameters), "value", "MFI", "line", withTimes(input, calculateMfi(input, parameters.period))),
   calculateIncremental: appendMfi,
@@ -76,7 +76,7 @@ export const mfiDefinition: IndicatorDefinition<RateOfChangeParameters> = {
 };
 
 export const adxDefinition: IndicatorDefinition<AdxParameters> = {
-  metadata: { id: "ADX", name: "Average Directional Index", version: 1, category: "trend", description: "Wilder-smoothed trend strength with aligned +DI and -DI outputs.", parameters: [periodParameter()], outputs: [{ id: "adx", title: "ADX", kind: "line" }, { id: "plusDi", title: "+DI", kind: "line" }, { id: "minusDi", title: "-DI", kind: "line" }] },
+  metadata: { id: "ADX", name: "Average Directional Index", version: 1, category: "trend", overlay: false, description: "Wilder-smoothed trend strength with aligned +DI and -DI outputs.", parameters: [{ ...periodParameter(), defaultValue: 14 }], outputs: [{ id: "adx", title: "ADX", kind: "line" }, { id: "plusDi", title: "+DI", kind: "line" }, { id: "minusDi", title: "-DI", kind: "line" }] },
   validateParameters: (parameters) => ({ period: readInteger(parameters, "period") }),
   calculate: (input, parameters) => calculateAdx(input, parameters),
   calculateIncremental: appendAdx,
@@ -85,7 +85,7 @@ export const adxDefinition: IndicatorDefinition<AdxParameters> = {
 };
 
 export const donchianChannelsDefinition: IndicatorDefinition<RateOfChangeParameters> = {
-  metadata: { id: "DONCHIAN_CHANNELS", name: "Donchian Channels", version: 1, category: "trend", overlay: true, description: "Rolling highest high, lowest low, and midpoint channel boundaries.", parameters: [periodParameter()], outputs: [{ id: "upper", title: "Upper", kind: "band", bandRole: "upper" }, { id: "middle", title: "Middle", kind: "line" }, { id: "lower", title: "Lower", kind: "band", bandRole: "lower" }] },
+  metadata: { id: "DONCHIAN_CHANNELS", name: "Donchian Channels", version: 1, category: "trend", overlay: true, description: "Rolling highest high, lowest low, and midpoint channel boundaries.", parameters: [{ ...periodParameter(), defaultValue: 20 }], outputs: [{ id: "upper", title: "Upper", kind: "band", bandRole: "upper" }, { id: "middle", title: "Middle", kind: "line" }, { id: "lower", title: "Lower", kind: "band", bandRole: "lower" }] },
   validateParameters: (parameters) => ({ period: readInteger(parameters, "period") }),
   calculate: (input, parameters) => calculateDonchian(input, parameters),
   calculateIncremental: appendDonchian,
@@ -93,7 +93,7 @@ export const donchianChannelsDefinition: IndicatorDefinition<RateOfChangeParamet
 };
 
 export const keltnerChannelsDefinition: IndicatorDefinition<KeltnerParameters> = {
-  metadata: { id: "KELTNER_CHANNELS", name: "Keltner Channels", version: 1, category: "volatility", overlay: true, description: "EMA close channel expanded by a Wilder ATR using the configured multiplier.", parameters: [periodParameter(), { name: "multiplier", type: "number", required: true, min: 0 }], outputs: [{ id: "upper", title: "Upper", kind: "band", bandRole: "upper" }, { id: "middle", title: "Middle", kind: "line" }, { id: "lower", title: "Lower", kind: "band", bandRole: "lower" }] },
+  metadata: { id: "KELTNER_CHANNELS", name: "Keltner Channels", version: 1, category: "volatility", overlay: true, description: "EMA close channel expanded by a Wilder ATR using the configured multiplier.", parameters: [{ ...periodParameter(), defaultValue: 20 }, { name: "multiplier", type: "number", required: true, min: 0, defaultValue: 2 }], outputs: [{ id: "upper", title: "Upper", kind: "band", bandRole: "upper" }, { id: "middle", title: "Middle", kind: "line" }, { id: "lower", title: "Lower", kind: "band", bandRole: "lower" }] },
   validateParameters: (parameters) => ({ period: readInteger(parameters, "period"), multiplier: readNonNegative(parameters, "multiplier") }),
   calculate: (input, parameters) => calculateKeltner(input, parameters),
   calculateIncremental: appendKeltner,

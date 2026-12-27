@@ -504,3 +504,24 @@ test("pane minimum heights are carried into renderer layout", () => {
   assert.ok(oscillator.bottom - oscillator.top >= 96);
 });
 
+test("crowded indicator panes preserve configured minimums while fitting preferred extras", () => {
+  const panes = [
+    { id: "main", preferredHeight: null, minHeight: 80, series: [] },
+    { id: "volume", preferredHeight: 65, minHeight: 55, series: [] },
+    { id: "hma", preferredHeight: 180, minHeight: 60, series: [] },
+    { id: "macd", preferredHeight: 180, minHeight: 60, series: [] },
+    { id: "stoch-rsi", preferredHeight: 180, minHeight: 60, series: [] },
+    { id: "cmf", preferredHeight: 180, minHeight: 60, series: [] },
+  ];
+  const bounds = getPaneBounds(1_280, 720, panes, "right");
+  for (const pane of panes) {
+    const paneBounds = bounds.find((candidate) => candidate.id === pane.id);
+    assert.ok(paneBounds !== undefined, `${pane.id} bounds should exist`);
+    assert.ok(paneBounds.bottom - paneBounds.top >= pane.minHeight, `${pane.id} minimum height should be preserved`);
+  }
+  const main = bounds.find((pane) => pane.id === "main");
+  const last = bounds.at(-1);
+  assert.ok(main !== undefined && main.bottom - main.top >= 80);
+  assert.ok(last !== undefined && last.bottom <= 690.01, "all panes should remain inside the chart viewport");
+});
+

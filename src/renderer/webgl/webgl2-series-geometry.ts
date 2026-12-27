@@ -91,14 +91,15 @@ export function appendPaneSeriesGeometry(
   scale: PriceScale,
   pane: PaneBounds,
   theme: ChartTheme,
+  seriesBreaks: ReadonlyMap<string, readonly number[]> = new Map(),
 ): void {
-  appendBandGeometry(writer, series, timeScale, scale, pane, theme);
+  appendBandGeometry(writer, series, timeScale, scale, pane, theme, seriesBreaks);
   for (const item of series) {
     if (item.style.visible === false) continue;
     if (item.type === "candlestick" || item.type === "heikin-ashi" || item.type === "ohlc" || item.type === "hollow-candlestick") {
       appendCandles(writer, item, timeScale, scale, pane, theme);
     } else if (item.type === "line" || item.type === "area") {
-      appendLineSeries(writer, item, timeScale, scale, pane, theme);
+      appendLineSeries(writer, item, timeScale, scale, pane, theme, seriesBreaks.get(item.id));
     } else if (item.type === "baseline") {
       appendBaseline(writer, item, timeScale, scale, pane, theme);
     } else {
@@ -146,24 +147,39 @@ function appendCandles(writer: WebGlGeometryWriter, item: SeriesSnapshot, timeSc
   }
 }
 
-function appendLineSeries(writer: WebGlGeometryWriter, item: SeriesSnapshot, timeScale: TimeScale, scale: PriceScale, pane: PaneBounds, theme: ChartTheme): void {
-  const points = preparePointRenderPoints(item.data as readonly Exclude<SeriesPoint, Candle>[], timeScale, pane, undefined, getSeriesSnapshotSource(item) as unknown as PointLodSource | undefined);
+function appendLineSeries(writer: WebGlGeometryWriter, item: SeriesSnapshot, timeScale: TimeScale, scale: PriceScale, pane: PaneBounds, theme: ChartTheme, breakTimes: readonly number[] = []): void {
+  const rawPoints = item.data as readonly Exclude<SeriesPoint, Candle>[];
+  const segments = splitAtTimes(rawPoints, new Set(breakTimes));
   const color = item.style.color ?? theme.upCandle;
   const lineWidth = boundedWidth(item.style.lineWidth ?? 2);
-  if (item.type === "area") {
-    const baseline = clamp(yForSeriesValue(scale, 0, item.scaleReferencePrice), pane);
-    const fill = item.style.fillColor ?? color;
-    for (let index = 0; index + 1 < points.length; index += 1) {
-      const first = points[index]!;
-      const second = points[index + 1]!;
-      const x1 = first.x;
-      const x2 = second.x;
-      const y1 = yForSeriesValue(scale, first.point.value, item.scaleReferencePrice);
-      const y2 = yForSeriesValue(scale, second.point.value, item.scaleReferencePrice);
-      writer.addQuad(x1, y1, x2, y2, x2, baseline, x1, baseline, fill, 0.2);
+  for (const segment of segments) {
+    const points = breakTimes.length === 0
+      ? preparePointRenderPoints(segment, timeScale, pane, undefined, getSeriesSnapshotSource(item) as unknown as PointLodSource | undefined)
+      : preparePointRenderPoints(segment, timeScale, pane);
+    if (item.type === "area") {
+      const baseline = clamp(yForSeriesValue(scale, 0, item.scaleReferencePrice), pane);
+      const fill = item.style.fillColor ?? color;
+      for (let index = 0; index + 1 < points.length; index += 1) {
+        const first = points[index]!;
+        const second = points[index + 1]!;
+        writer.addQuad(first.x, yForSeriesValue(scale, first.point.value, item.scaleReferencePrice), second.x, yForSeriesValue(scale, second.point.value, item.scaleReferencePrice), second.x, baseline, first.x, baseline, fill, 0.2);
+      }
     }
+    appendLine(writer, points, scale, item.scaleReferencePrice, color, lineWidth);
   }
-  appendLine(writer, points, scale, item.scaleReferencePrice, color, lineWidth);
+}
+
+function splitAtTimes<T extends { readonly time: number }>(points: readonly T[], breakTimes: ReadonlySet<number>): T[][] {
+  if (points.length === 0) return [];
+  if (breakTimes.size === 0) return [[...points]];
+  const segments: T[][] = [];
+  let segment: T[] = [];
+  for (const point of points) {
+    if (breakTimes.has(point.time) && segment.length > 0) { segments.push(segment); segment = []; }
+    segment.push(point);
+  }
+  if (segment.length > 0) segments.push(segment);
+  return segments;
 }
 
 function appendBaseline(writer: WebGlGeometryWriter, item: SeriesSnapshot, timeScale: TimeScale, scale: PriceScale, pane: PaneBounds, theme: ChartTheme): void {
@@ -223,7 +239,7 @@ function appendHistogram(writer: WebGlGeometryWriter, item: SeriesSnapshot, time
   }
 }
 
-function appendBandGeometry(writer: WebGlGeometryWriter, series: readonly SeriesSnapshot[], timeScale: TimeScale, scale: PriceScale, pane: PaneBounds, theme: ChartTheme): void {
+function appendBandGeometry(writer: WebGlGeometryWriter, series: readonly SeriesSnapshot[], timeScale: TimeScale, scale: PriceScale, pane: PaneBounds, theme: ChartTheme, seriesBreaks: ReadonlyMap<string, readonly number[]>): void {
   const groups = new Map<string, { upper?: SeriesSnapshot; lower?: SeriesSnapshot }>();
   for (const item of series) {
     if (item.band === undefined) continue;
@@ -235,6 +251,7 @@ function appendBandGeometry(writer: WebGlGeometryWriter, series: readonly Series
     const upper = group.upper;
     const lower = group.lower;
     if (upper === undefined || lower === undefined || upper.style.visible === false || lower.style.visible === false) continue;
+    const breakTimes = new Set([...(seriesBreaks.get(upper.id) ?? []), ...(seriesBreaks.get(lower.id) ?? [])]);
     const pairs = preparePointBandRenderPairs(
       upper.data as readonly Exclude<SeriesPoint, Candle>[],
       lower.data as readonly Exclude<SeriesPoint, Candle>[],
@@ -242,12 +259,14 @@ function appendBandGeometry(writer: WebGlGeometryWriter, series: readonly Series
       pane,
       getSeriesSnapshotSource(upper) as unknown as PointLodSource | undefined,
       getSeriesSnapshotSource(lower) as unknown as PointLodSource | undefined,
+      breakTimes,
     );
     const fill = upper.style.fillColor ?? lower.style.fillColor ?? theme.bandFill ?? upper.style.color ?? theme.upCandle;
     const opacity = upper.style.fillOpacity ?? lower.style.fillOpacity ?? theme.bandFillOpacity ?? 0.16;
     for (let index = 0; index + 1 < pairs.length; index += 1) {
       const first = pairs[index]!;
       const second = pairs[index + 1]!;
+      if (breakTimes.has(second.upper.time)) continue;
       writer.addQuad(
         first.x, yForSeriesValue(scale, first.upper.value, upper.scaleReferencePrice),
         second.x, yForSeriesValue(scale, second.upper.value, upper.scaleReferencePrice),
@@ -258,14 +277,14 @@ function appendBandGeometry(writer: WebGlGeometryWriter, series: readonly Series
   }
 }
 
-function appendLine(writer: WebGlGeometryWriter, points: readonly PointRenderPoint<Exclude<SeriesPoint, Candle>>[], scale: PriceScale, reference: number | undefined, color: string, width: number): void {
+function appendLine(writer: WebGlGeometryWriter, points: readonly PointRenderPoint<Exclude<SeriesPoint, Candle>>[], scale: PriceScale, reference: number | undefined, color: string, width: number, breakTimes: ReadonlySet<number> = new Set()): void {
   let previous: PointRenderPoint<Exclude<SeriesPoint, Candle>> | undefined;
   for (const item of points) {
     const point = item.point;
     const x = item.x;
     const y = yForSeriesValue(scale, point.value, reference);
     if (!Number.isFinite(x) || !Number.isFinite(y)) { previous = undefined; continue; }
-    if (previous !== undefined) writer.addSegment(previous.x, yForSeriesValue(scale, previous.point.value, reference), x, y, width, color);
+    if (previous !== undefined && !breakTimes.has(point.time)) writer.addSegment(previous.x, yForSeriesValue(scale, previous.point.value, reference), x, y, width, color);
     previous = item;
   }
 }

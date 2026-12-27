@@ -7,13 +7,17 @@ declare global {
       readonly chart: {
         addDrawing(type: string, options: { points: readonly { time: number; price: number }[] }): { getSnapshot(): { points: readonly { time: number; price: number }[] } };
         getDrawings(): readonly { points: readonly { time: number; price: number }[] }[];
+        getSeriesInfo(): readonly { id: string; paneId: string; style: { visible?: boolean } }[];
         getPrimaryDrawingPaneBounds(): { left: number; right: number; top: number; bottom: number; chartHeight: number };
         getPriceScaleOptions(): { autoScale?: boolean; axisTickCount?: number; range?: { min: number; max: number } };
         getPriceScaleState(): { activeMode: string };
         getVisibleRange(): { from: number; to: number };
         resetPriceScale(): void;
+        setOptions(options: { direction?: "ltr" | "rtl" }): void;
+        serializeWorkspace(): { indicators: Array<{ id: string; indicatorId: string; paneId: string; parameters: Record<string, unknown>; outputStyles: Record<string, { color?: string; visible?: boolean }> }> };
+        restoreWorkspace(document: unknown): unknown;
       };
-      readonly state: { readonly gridOpacity: number };
+      readonly state: { readonly gridOpacity: number; readonly chartType: string };
       readonly candles: readonly { time: number; close: number }[];
     };
     readonly __openklineChartWorkbenchChart: any;
@@ -28,7 +32,7 @@ test.describe("independently designed OpenKline example", () => {
   test("loads the real chart and switches symbol, timeframe, type, and indicator", async ({ page }) => {
     await page.goto(route, { waitUntil: "networkidle" });
     await expect(page.locator("#chart-host canvas")).toHaveCount(1);
-    await expect.poll(() => page.evaluate(() => window.__openklineDemo.chart.getPriceScaleOptions().axisTickCount)).toBe(24);
+    await expect.poll(() => page.evaluate(() => window.__openklineDemo.chart.getPriceScaleOptions().axisTickCount)).toBe(8);
 
     await page.locator("#symbol-button").click();
     await page.locator("#symbol-search").fill("ETH");
@@ -45,7 +49,84 @@ test.describe("independently designed OpenKline example", () => {
     await page.locator('[data-add-indicator="SMA"]').click();
     await expect(page.locator("#indicator-dialog")).toBeVisible();
     await page.locator("#indicator-dialog .modal-close").click();
-    await expect(page.locator("#status-message")).toContainText("Line");
+    await expect.poll(() => page.evaluate(() => ({
+      chartType: window.__openklineDemo.state.chartType,
+      lineVisible: window.__openklineDemo.chart.getSeriesInfo().find((series) => series.id === "workbench-line")?.style.visible,
+      candlesVisible: window.__openklineDemo.chart.getSeriesInfo().find((series) => series.id === "workbench-price")?.style.visible,
+    }))).toEqual({ chartType: "line", lineVisible: true, candlesVisible: false });
+  });
+
+  test("configures an independent indicator and manages its visibility from Object Tree", async ({ page }) => {
+    await page.goto(route, { waitUntil: "networkidle" });
+    expect(await page.evaluate(() => window.__openklineDemo.chart.getSeriesInfo().find((series) => series.id === "workbench-volume")?.paneId)).toBe("volume");
+    await page.locator("#indicators-button").click();
+    await page.locator("#indicator-search").fill("Hull Moving Average");
+    await page.locator('[data-configure-indicator="HMA"]').click();
+    await page.getByLabel("Hull Moving Average Period").fill("9");
+    await page.getByLabel("Hull Moving Average placement").selectOption("new");
+    await page.getByLabel("Hull Moving Average output color").fill("#f97316");
+    await page.screenshot({ path: test.info().outputPath(`task10-indicator-settings-${test.info().project.name}.png`), fullPage: false, animations: "disabled" });
+    await page.getByRole("button", { name: "Add configured" }).click();
+    await expect.poll(() => page.evaluate(() => window.__openklineDemo.chart.serializeWorkspace().indicators.filter((item: any) => item.indicatorId === "HMA").length)).toBe(1);
+    const config = await page.evaluate(() => window.__openklineDemo.chart.serializeWorkspace().indicators.find((item: any) => item.indicatorId === "HMA"));
+    expect(config).toBeDefined();
+    if (config === undefined) throw new Error("HMA workspace entry was not serialized");
+    expect(config.parameters.period).toBe(9);
+    expect(config.paneId).not.toBe("main");
+    expect(config.outputStyles.value?.color).toBe("#f97316");
+    await expect(page.locator("#chart-indicator-legend")).toContainText("Hull Moving Average");
+
+    await page.locator("#indicator-dialog .modal-close").click();
+    await page.locator("#indicators-button").click();
+    for (const [id, name] of [
+      ["WMA", "Weighted Moving Average"],
+      ["EMA", "Exponential Moving Average"],
+      ["SUPERTREND", "Supertrend"],
+      ["MACD", "Moving Average Convergence Divergence"],
+      ["BOLLINGER_BANDS", "Bollinger Bands"],
+      ["STOCH_RSI", "Stochastic RSI"],
+      ["CMF", "Chaikin Money Flow"],
+    ] as const) {
+      await page.locator("#indicator-search").fill(name);
+      await page.locator(`[data-add-indicator="${id}"]`).click();
+    }
+    await page.locator("#indicator-dialog .modal-close").click();
+    await expect(page.locator("#chart-indicator-legend")).toContainText("Supertrend");
+    await expect(page.locator("#chart-indicator-legend")).toContainText("Histogram");
+    await expect(page.locator("#toast-region .toast")).toHaveCount(0, { timeout: 5_000 });
+    if (test.info().project.name.startsWith("mobile-")) {
+      await page.locator("#sidebar-toggle-button").click();
+    }
+    await page.locator('[data-panel="objects"]').click();
+    const object = page.locator("[data-indicator-object-id]").filter({ hasText: "HMA" });
+    await expect(object).toHaveCount(1);
+    await page.screenshot({ path: test.info().outputPath(`task10-indicators-object-tree-dark-${test.info().project.name}.png`), fullPage: false, animations: "disabled" });
+    await page.locator("#theme-button").click();
+    await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
+    await page.screenshot({ path: test.info().outputPath(`task10-indicators-object-tree-light-${test.info().project.name}.png`), fullPage: false, animations: "disabled" });
+    await page.evaluate(() => { document.documentElement.dir = "rtl"; window.__openklineDemo.chart.setOptions({ direction: "rtl" }); });
+    await page.screenshot({ path: test.info().outputPath(`task10-indicators-rtl-${test.info().project.name}.png`), fullPage: false, animations: "disabled" });
+    await object.getByRole("button", { name: "Hide" }).click();
+    await expect.poll(() => page.evaluate(() => window.__openklineDemo.chart.serializeWorkspace().indicators.find((item: any) => item.indicatorId === "HMA")?.outputStyles.value?.visible)).toBe(false);
+    await object.getByRole("button", { name: "Show" }).click();
+    await expect.poll(() => page.evaluate(() => window.__openklineDemo.chart.serializeWorkspace().indicators.find((item: any) => item.indicatorId === "HMA")?.outputStyles.value?.visible)).toBe(true);
+    const restored = await page.evaluate(() => {
+      const chart = window.__openklineDemo.chart;
+      const workspace = chart.serializeWorkspace();
+      chart.restoreWorkspace(workspace);
+      return chart.serializeWorkspace().indicators.find((item: any) => item.indicatorId === "HMA");
+    });
+    expect(restored).toBeDefined();
+    if (restored === undefined) throw new Error("HMA workspace entry was not restored");
+    expect(restored.parameters.period).toBe(9);
+    expect(restored.paneId).not.toBe("main");
+    expect(restored.outputStyles.value?.color).toBe("#f97316");
+    await expect(object).toHaveCount(1);
+    await object.getByRole("button", { name: /Remove/ }).click();
+    await expect.poll(() => page.evaluate(() => window.__openklineDemo.chart.serializeWorkspace().indicators.some((item: any) => item.indicatorId === "HMA"))).toBe(false);
+    await page.locator("#settings-button").click();
+    await expect(page.locator("#experimental-chart-previews")).toBeVisible();
+    await page.screenshot({ path: test.info().outputPath(`task10-experimental-chart-previews-${test.info().project.name}.png`), fullPage: false, animations: "disabled" });
   });
 
   test("floating menus stay inside the viewport on narrow mobile layouts", async ({ page }) => {
@@ -148,8 +229,18 @@ test.describe("independently designed OpenKline example", () => {
 
   test("Workbench Object Tree scales using real drawings through 5,000 objects", async ({ page }, testInfo) => {
     test.setTimeout(90_000);
+    const startupDiagnostics: string[] = [];
+    page.on("pageerror", (error) => startupDiagnostics.push(`pageerror: ${error.message}`));
+    page.on("console", (message) => { if (message.type() === "error") startupDiagnostics.push(`console: ${message.text()}`); });
+    page.on("requestfailed", (request) => startupDiagnostics.push(`requestfailed: ${request.method()} ${request.url()} ${request.failure()?.errorText ?? "unknown"}`));
+    page.on("response", (response) => { if (response.status() >= 400) startupDiagnostics.push(`response ${response.status()}: ${response.url()}`); });
     await page.goto(route, { waitUntil: "networkidle" });
-    await page.waitForFunction(() => Boolean((window as Window & { __openklineChartWorkbenchChart?: unknown }).__openklineChartWorkbenchChart));
+    try {
+      await page.waitForFunction(() => Boolean((window as Window & { __openklineChartWorkbenchChart?: unknown }).__openklineChartWorkbenchChart), undefined, { timeout: 15_000 });
+    } catch (error) {
+      await testInfo.attach("workbench-chart-startup-diagnostics.json", { body: JSON.stringify(startupDiagnostics, null, 2), contentType: "application/json" });
+      throw new Error(`Workbench chart readiness failed: ${JSON.stringify(startupDiagnostics)}`, { cause: error });
+    }
     const measurements: Array<{ count: number; restoreMs: number; openOrRefreshMs: number; totalRows: number; renderedRows: number; domNodes: number }> = [];
     for (const count of [100, 1_000, 5_000]) {
       const measurement = await page.evaluate((drawingCount) => {

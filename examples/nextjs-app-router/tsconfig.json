@@ -38,7 +38,11 @@
     ".next-playwright/types/**/*.ts",
     ".next-playwright/dev/types/**/*.ts",
     ".next-playwright-compat/types/**/*.ts",
-    ".next-playwright-compat/dev/types/**/*.ts"
+    ".next-playwright-compat/dev/types/**/*.ts",
+    ".next-task10-isolated/types/**/*.ts",
+    ".next-task10-isolated/dev/types/**/*.ts",
+    ".next-task10-compat/types/**/*.ts",
+    ".next-task10-compat/dev/types/**/*.ts"
   ],
   "exclude": [
     "node_modules"

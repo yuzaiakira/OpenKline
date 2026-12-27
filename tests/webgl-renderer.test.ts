@@ -59,3 +59,22 @@ test("GPU geometry writer rejects non-finite projections and grows reusable type
   assert.equal(writer.view[2], 0);
   assert.equal(writer.view[3], 1);
 });
+
+test("GPU line and band geometry preserve indicator gaps instead of connecting across missing values", () => {
+  const times = [1_700_000_000_000, 1_700_000_060_000, 1_700_000_120_000, 1_700_000_180_000];
+  const upper: SeriesPoint[] = times.map((time, index) => ({ time, value: 110 + index }));
+  const lower: SeriesPoint[] = times.map((time, index) => ({ time, value: 90 + index }));
+  const pane = { id: "main", left: 40, right: 440, top: 20, bottom: 220 };
+  const timeScale = new TimeScale(times, { start: pane.left, end: pane.right });
+  const priceScale = new PriceScale(80, 120, { start: pane.top, end: pane.bottom });
+  const line: SeriesSnapshot = { id: "line", type: "line", paneId: "main", style: {}, data: upper };
+  const lineWriter = new WebGlGeometryWriter();
+  appendPaneSeriesGeometry(lineWriter, [line], timeScale, priceScale, pane, theme, new Map([["line", [times[2]!]]]));
+  assert.equal(lineWriter.vertexCount, 12, "the two visible line segments each emit one quad; no quad spans the break");
+
+  const upperBand: SeriesSnapshot = { id: "upper", type: "line", paneId: "main", style: {}, data: upper, band: { group: "band", role: "upper" } };
+  const lowerBand: SeriesSnapshot = { id: "lower", type: "line", paneId: "main", style: {}, data: lower, band: { group: "band", role: "lower" } };
+  const bandWriter = new WebGlGeometryWriter();
+  appendPaneSeriesGeometry(bandWriter, [upperBand, lowerBand], timeScale, priceScale, pane, theme, new Map([["upper", [times[2]!]], ["lower", [times[2]!]]]));
+  assert.equal(bandWriter.vertexCount, 36, "two band quads and four boundary segments stop and resume at the same timestamp boundary");
+});

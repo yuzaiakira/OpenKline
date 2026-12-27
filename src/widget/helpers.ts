@@ -40,11 +40,15 @@ export function formatWidgetName(value: string): string {
 }
 
 export function defaultIndicatorParameter(parameter: IndicatorParameterDefinition, candles: readonly Candle[]): unknown {
+  if (parameter.defaultValue !== undefined) return parameter.defaultValue;
   switch (parameter.name) {
     case "fastPeriod": return 12;
     case "slowPeriod": return 26;
     case "signalPeriod": return 9;
     case "kPeriod": return 14;
+    case "rsiPeriod": return 14;
+    case "stochPeriod": return 14;
+    case "kSmoothing": return 3;
     case "dPeriod": return 3;
     case "standardDeviations": return 2;
     case "multiplier": return 2;
@@ -54,7 +58,6 @@ export function defaultIndicatorParameter(parameter: IndicatorParameterDefinitio
     case "session": return "none";
     case "period": return 14;
     default:
-      if (parameter.defaultValue !== undefined) return parameter.defaultValue;
       if (parameter.type === "boolean") return false;
       if (parameter.type === "enum") return parameter.values?.[0] ?? "";
       if (parameter.type === "integer" || parameter.type === "number") return parameter.min ?? 0;

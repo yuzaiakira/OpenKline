@@ -1,4 +1,4 @@
-import { createChart } from "../../dist/src/index.js";
+import { builtInIndicatorDefinitions, createChart } from "../../dist/src/index.js";
 import { chartThemeForMode, designSystemTokenCss, installDesignTheme } from "../../dist/src/design-system/tokens.js";
 import { designSystemComponentCss } from "../../dist/src/design-system/components.js";
 import { VirtualList } from "../../dist/src/design-system/virtual-list.js";
@@ -34,15 +34,15 @@ const SERIES = {
   volume: "workbench-volume",
 };
 
-const INDICATORS = [
-  { id: "SMA", name: "Moving Average", description: "Simple moving average", category: "Trend", pane: "main", parameters: { period: 20 }, color: "#d2a84e" },
-  { id: "EMA", name: "Exponential Moving Average", description: "Weighted trend average", category: "Trend", pane: "main", parameters: { period: 50 }, color: "#70b3ca" },
-  { id: "Bollinger Bands", name: "Bollinger Bands", description: "Volatility envelope", category: "Trend", pane: "main", parameters: { period: 20, standardDeviations: 2 }, color: "#a889c8" },
-  { id: "RSI", name: "Relative Strength Index", description: "Momentum oscillator", category: "Momentum", pane: "new", parameters: { period: 14 }, color: "#c98562" },
-  { id: "MACD", name: "MACD", description: "Trend and momentum oscillator", category: "Momentum", pane: "new", parameters: { fastPeriod: 12, slowPeriod: 26, signalPeriod: 9 }, color: "#4e9a89" },
-  { id: "ATR", name: "Average True Range", description: "Volatility measurement", category: "Volatility", pane: "new", parameters: { period: 14 }, color: "#aa7e9f" },
-  { id: "VWAP", name: "Volume Weighted Average Price", description: "Session-weighted average", category: "Volume", pane: "main", parameters: {}, color: "#68c8a9" },
-];
+const INDICATOR_COLORS = ["#d2a84e", "#70b3ca", "#a889c8", "#c98562", "#4e9a89", "#68c8a9", "#f59e0b", "#38bdf8", "#22c55e", "#fb7185", "#a3e635", "#c084fc"];
+const INDICATORS = builtInIndicatorDefinitions.map((definition, index) => {
+  const metadata = definition.metadata;
+  const parameters = Object.fromEntries(metadata.parameters.map((parameter) => {
+    const defaults = { period: ["SMA", "EMA", "BOLLINGER_BANDS", "DONCHIAN_CHANNELS", "KELTNER_CHANNELS"].includes(metadata.id) ? 20 : 14, fastPeriod: 12, slowPeriod: 26, signalPeriod: 9, kPeriod: 14, dPeriod: 3, rsiPeriod: 14, stochPeriod: 14, kSmoothing: 3, standardDeviations: 2, multiplier: metadata.id === "SUPERTREND" ? 3 : 2, constant: 0.015, session: "utc-day", priceSource: "typical" };
+    return [parameter.name, parameter.defaultValue ?? defaults[parameter.name] ?? parameter.values?.[0] ?? parameter.min ?? 0];
+  }));
+  return { id: metadata.id, name: metadata.name, description: metadata.description, category: metadata.category ?? "custom", pane: metadata.overlay === true ? "main" : "new", parameters, parameterDefinitions: metadata.parameters, outputs: metadata.outputs, color: INDICATOR_COLORS[index % INDICATOR_COLORS.length] };
+});
 
 const DEFAULT_STATE = {
   version: 1,
@@ -89,6 +89,10 @@ const runtime = {
   drawingSettingsTab: "inputs",
   chartSettingsTab: "symbol",
   indicatorCategory: "All",
+  indicatorSelectedId: "SMA",
+  indicatorDraft: {},
+  indicatorDraftPanes: {},
+  indicatorDraftColors: {},
   openMenu: null,
   streamTimer: null,
   saveTimer: null,
@@ -412,7 +416,7 @@ function makeSeries(chart) {
     area: chart.addAreaSeries({ id: SERIES.area, title: "Close area", style: { color: "#7cb8ff", fillColor: "#4c9ffe", fillOpacity: 0.16, visible: false } }),
     baseline: chart.addBaselineSeries({ id: SERIES.baseline, title: "Baseline", style: { aboveColor: colors.up, belowColor: colors.down, visible: false } }),
     comparison: chart.addLineSeries({ id: "workbench-comparison", title: "Comparison", style: { color: "#d2a84e", lineWidth: 2, visible: false } }),
-    volume: chart.addVolumeSeries({ id: SERIES.volume, title: "Volume", style: { axisLabelFormat: "compact", visible: state.volumeVisible } }),
+    volume: chart.addVolumeSeries({ id: SERIES.volume, title: "Volume", pane: "volume", style: { axisLabelFormat: "compact", visible: state.volumeVisible } }),
   };
 }
 
@@ -545,6 +549,7 @@ function updateSummary() {
   change.className = `chart-change ${delta >= 0 ? "positive" : "negative"}`;
   $("#status-bars").textContent = `${runtime.candles.length} bars · ${state.timeframe}`;
   $("#timezone-select").value = state.timezone;
+  renderIndicatorLegend();
 }
 
 function syncReplayButton() {
@@ -594,6 +599,7 @@ function updateVolumeOverlay(candle) {
 
 function updateCrosshair(event) {
   runtime.crosshair = event;
+  renderIndicatorLegend();
   const readout = $("#crosshair-readout");
   if (event.time === null) {
     readout.textContent = "";
@@ -609,13 +615,41 @@ function updateCrosshair(event) {
   if (state.bottomPanelOpen) renderBottomPanel();
 }
 
+function renderIndicatorLegend() {
+  const host = $("#chart-indicator-legend");
+  const chart = runtime.chart;
+  if (host === null || chart === null) return;
+  const indicators = chart.serializeWorkspace().indicators;
+  const items = [];
+  for (const indicator of indicators) {
+    const definition = INDICATORS.find((item) => item.id === indicator.indicatorId);
+    if (definition === undefined) continue;
+    let result;
+    try { result = runtime.indicatorApis.get(indicator.id)?.getResult(); }
+    catch { runtime.indicatorApis.delete(indicator.id); }
+    for (const output of definition.outputs) {
+      if (indicator.outputStyles[output.id]?.visible === false) continue;
+      const crosshairPoint = runtime.crosshair?.series.find((series) => series.id === `${indicator.id}:${output.id}`)?.value;
+      const resultPoint = result?.outputs.find((entry) => entry.id === output.id)?.points.at(-1);
+      const point = runtime.crosshair?.time === null || runtime.crosshair === null ? resultPoint : crosshairPoint;
+      const value = point === null || point === undefined || !("value" in point) || point.value === null
+        ? "—"
+        : point.value.toLocaleString(undefined, { maximumFractionDigits: 4 });
+      items.push({ name: `${definition.name} ${output.title}`, value, color: indicator.outputStyles[output.id]?.color ?? definition.color });
+    }
+  }
+  const visible = items.slice(0, 8);
+  host.innerHTML = `${visible.map((item) => `<span class="chart-indicator-value" title="${escapeHtml(item.name)}"><i style="--indicator-color:${escapeHtml(item.color)}"></i><strong>${escapeHtml(item.name)}</strong><span>${escapeHtml(item.value)}</span></span>`).join("")}${items.length > visible.length ? `<span class="chart-indicator-more">+${items.length - visible.length}</span>` : ""}`;
+  host.hidden = visible.length === 0;
+}
+
 function initializeChart(savedChart) {
   const chart = createChart(chartHost, {
     theme: buildChartTheme(),
     autoSize: true,
     timeZone: state.timezone,
     pricePrecision: state.precision,
-    priceScale: { axisPosition: "right", axisTickCount: 24 },
+    priceScale: { axisPosition: "right", axisTickCount: 8 },
     interaction: { wheelZoom: true, pointerPan: true, crosshair: true, keyboardShortcuts: true },
   });
   runtime.chart = chart;
@@ -661,7 +695,7 @@ function initializeChart(savedChart) {
       if (event.active && window.innerWidth > 820) toast(`${event.type.replaceAll("-", " ")} selected · click the chart to place anchors`);
       renderDevDiagnostics();
     }),
-    chart.subscribe("indicatorChange", () => { syncIndicatorState(); renderSidebar(); scheduleSave(); }),
+    chart.subscribe("indicatorChange", () => { syncIndicatorState(); renderSidebar(); renderIndicatorLegend(); scheduleSave(); }),
     chart.subscribe("dataUpdated", updateSummary),
     chart.subscribe("themeChange", () => updateSummary()),
     chart.subscribe("priceScaleChange", () => { updatePriceScaleMenu(); $("#scale-button").textContent = priceScaleLabel(state.scaleMode); }),
@@ -671,6 +705,7 @@ function initializeChart(savedChart) {
 
   if (savedChart !== null) {
     try {
+      runtime.indicatorApis.clear();
       chart.restoreWorkspace(savedChart);
       syncIndicatorState();
       syncComparisonData();
@@ -798,11 +833,14 @@ function updatePriceScaleMenu() {
   $$('[data-scale-mode]').forEach((button) => button.querySelector(".context-check")?.classList.toggle("is-active", button.dataset.scaleMode === state.scaleMode));
 }
 
-function addIndicator(definition, parameters = definition.parameters) {
+function addIndicator(definition, parameters = definition.parameters, pane = definition.pane, color = definition.color) {
   if (runtime.chart === null) return;
   const instanceId = `workbench-${definition.id.toLowerCase().replaceAll(" ", "-")}-${Date.now().toString(36)}`;
   try {
-    const api = runtime.chart.addIndicator(definition.id, { id: instanceId, pane: definition.pane, parameters: { ...parameters } });
+    const resolvedParameters = { ...parameters };
+    if (definition.id === "ANCHORED_VWAP" && resolvedParameters.anchorTime === 0) resolvedParameters.anchorTime = latestCandle(runtime.candles)?.time ?? 0;
+    const api = runtime.chart.addIndicator(definition.id, { id: instanceId, pane, parameters: resolvedParameters });
+    for (const output of definition.outputs) api.setOutputStyle(output.id, { color, ...(output.kind === "band" ? { fillColor: color, fillOpacity: 0.14 } : {}) });
     runtime.indicatorApis.set(instanceId, api);
     syncIndicatorState();
     renderIndicatorDialog();
@@ -1102,7 +1140,7 @@ function renderAlerts() {
 }
 
 function renderObjects() {
-  return `<div class="panel-heading"><div><h2>Object tree</h2><p data-object-count></p></div><div class="row-actions"><button class="tiny-button" data-new-group type="button" title="New group">${icon("plus")}</button><button class="tiny-button" data-group-selected type="button" title="Group selected">${icon("objectTree")}</button><button class="tiny-button" data-clone-selected type="button" title="Clone selected">${icon("copy")}</button><button class="tiny-button" data-lock-all type="button" title="Lock all">${icon("lock")}</button><button class="tiny-button" data-hide-all type="button" title="Hide all">${icon("eye")}</button></div></div><div class="panel-toolbar"><label class="panel-search"><span>${icon("search")}</span><input data-object-search value="${escapeHtml(runtime.objectQuery ?? "")}" placeholder="Search objects" aria-label="Search objects" /></label></div><div data-object-style-editor></div><ul class="panel-list object-tree-virtual-list" data-object-list aria-label="Chart objects"></ul>`;
+  return `<div class="panel-heading"><div><h2>Object tree</h2><p data-object-count></p></div><div class="row-actions"><button class="tiny-button" data-new-group type="button" title="New group">${icon("plus")}</button><button class="tiny-button" data-group-selected type="button" title="Group selected">${icon("objectTree")}</button><button class="tiny-button" data-clone-selected type="button" title="Clone selected">${icon("copy")}</button><button class="tiny-button" data-lock-all type="button" title="Lock all">${icon("lock")}</button><button class="tiny-button" data-hide-all type="button" title="Hide all">${icon("eye")}</button></div></div><div class="panel-toolbar"><label class="panel-search"><span>${icon("search")}</span><input data-object-search value="${escapeHtml(runtime.objectQuery ?? "")}" placeholder="Search objects" aria-label="Search objects" /></label></div><section class="object-indicator-list" aria-label="Chart indicators"><div class="object-indicator-heading"><strong>Indicators</strong><small data-indicator-object-count></small></div><ul class="panel-list" data-indicator-object-list></ul></section><div data-object-style-editor></div><ul class="panel-list object-tree-virtual-list" data-object-list aria-label="Drawings and chart objects"></ul>`;
 }
 
 function updateObjectsView() {
@@ -1110,6 +1148,7 @@ function updateObjectsView() {
   const chart = runtime.chart;
   const listElement = $("[data-object-list]", content);
   if (chart === null || listElement === null) return;
+  updateObjectIndicatorsView();
   const drawings = chart.getDrawings();
   const groups = chart.getDrawingGroups?.() ?? [];
   const selectedId = chart.getSelectedDrawingId() ?? null;
@@ -1181,6 +1220,46 @@ function updateObjectsView() {
     listElement.scrollTop = runtime.objectScrollTop;
   }
   runtime.objectList.update(rows, selectedId === null ? undefined : `drawing:${selectedId}`);
+}
+
+function updateObjectIndicatorsView() {
+  const host = $(`[data-indicator-object-list]`);
+  const count = $(`[data-indicator-object-count]`);
+  const chart = runtime.chart;
+  if (host === null || chart === null) return;
+  const indicators = chart.serializeWorkspace().indicators;
+  if (count !== null) count.textContent = `${indicators.length} active`;
+  const query = (runtime.objectQuery ?? "").trim().toLocaleLowerCase();
+  const visibleIndicators = indicators.filter((item) => {
+    const definition = INDICATORS.find((candidate) => candidate.id === item.indicatorId);
+    return !query || `${item.id} ${item.indicatorId} ${definition?.name ?? item.indicatorId} ${item.paneId}`.toLocaleLowerCase().includes(query);
+  });
+  host.innerHTML = visibleIndicators.map((item) => {
+    const definition = INDICATORS.find((candidate) => candidate.id === item.indicatorId);
+    const outputs = definition?.outputs ?? [];
+    const isVisible = outputs.some((output) => item.outputStyles[output.id]?.visible !== false);
+    return `<li class="object-indicator-row" data-indicator-object-id="${escapeHtml(item.id)}"><span><strong>${escapeHtml(definition?.name ?? item.indicatorId)}</strong><small>${escapeHtml(item.id)} · ${escapeHtml(item.paneId)}</small></span><span class="row-actions"><button class="tiny-button" data-toggle-indicator-visibility="${escapeHtml(item.id)}" type="button">${isVisible ? "Hide" : "Show"}</button><button class="tiny-button" data-configure-indicator-instance="${escapeHtml(item.indicatorId)}" type="button">Settings</button><button class="tiny-button" data-remove-indicator-instance="${escapeHtml(item.id)}" type="button" aria-label="Remove ${escapeHtml(item.id)}">${icon("close")}</button></span></li>`;
+  }).join("") || `<li class="empty-panel">${indicators.length === 0 ? "No indicators on this chart." : "No indicators match this search."}</li>`;
+  $$('[data-toggle-indicator-visibility]', host).forEach((button) => button.addEventListener("click", () => {
+    const item = chart.serializeWorkspace().indicators.find((candidate) => candidate.id === button.dataset.toggleIndicatorVisibility);
+    if (item === undefined) return;
+    const definition = INDICATORS.find((candidate) => candidate.id === item.indicatorId);
+    const outputs = definition?.outputs ?? [];
+    const isVisible = outputs.some((output) => item.outputStyles[output.id]?.visible !== false);
+    const info = new Map(chart.getSeriesInfo().map((series) => [series.id, series]));
+    for (const output of outputs) {
+      const series = info.get(`${item.id}:${output.id}`);
+      if (series !== undefined) chart.setSeriesStyle(series.id, { ...series.style, visible: !isVisible });
+    }
+    updateObjectIndicatorsView(); scheduleSave();
+  }));
+  $$('[data-remove-indicator-instance]', host).forEach((button) => button.addEventListener("click", () => removeIndicator(button.dataset.removeIndicatorInstance)));
+  $$('[data-configure-indicator-instance]', host).forEach((button) => button.addEventListener("click", () => {
+    runtime.indicatorSelectedId = button.dataset.configureIndicatorInstance;
+    renderIndicatorDialog();
+    $("#indicator-dialog").showModal();
+    $("#indicator-search").focus();
+  }));
 }
 
 function createWorkbenchObjectRow(doc, item) {
@@ -1713,18 +1792,52 @@ function renderIndicatorDialog() {
   target.innerHTML = list.map((definition) => {
     const isFavorite = state.favoriteIndicators.includes(definition.id);
     const isActive = active.has(definition.id);
-    return `<div class="indicator-row"><span class="indicator-title"><span class="indicator-icon">${icon("chartLine")}</span><span><strong>${definition.name}</strong><small>${definition.description} · ${definition.pane === "main" ? "Overlay" : "New pane"}${isActive ? " · Active" : ""}</small></span></span><span class="indicator-actions"><button class="tiny-button ${isFavorite ? "favorite-indicator" : ""}" data-favorite-indicator="${definition.id}" title="Favorite" type="button">${icon("star")}</button><button class="tiny-button" data-add-indicator="${definition.id}" type="button">${isActive ? "Add again" : "Add"}</button></span></div>`;
+    return `<div class="indicator-row"><button class="indicator-select ${runtime.indicatorSelectedId === definition.id ? "active" : ""}" data-select-indicator="${definition.id}" aria-pressed="${runtime.indicatorSelectedId === definition.id}" type="button"><span class="indicator-title"><span class="indicator-icon">${icon("chartLine")}</span><span><strong>${definition.name}</strong><small>${definition.description} · ${definition.pane === "main" ? "Overlay" : "New pane"}${isActive ? " · Active" : ""}</small></span></span></button><span class="indicator-actions"><button class="tiny-button ${isFavorite ? "favorite-indicator" : ""}" data-favorite-indicator="${definition.id}" title="Favorite" type="button">${icon("star")}</button><button class="tiny-button" data-configure-indicator="${definition.id}" type="button">Settings</button><button class="tiny-button" data-add-indicator="${definition.id}" type="button">${isActive ? "Add again" : "Add"}</button></span></div>`;
   }).join("") || `<div class="empty-panel">No indicators match this search.</div>`;
   $$("[data-add-indicator]").forEach((button) => button.addEventListener("click", () => { const definition = INDICATORS.find((item) => item.id === button.dataset.addIndicator); if (definition) addIndicator(definition); }));
   $$("[data-favorite-indicator]").forEach((button) => button.addEventListener("click", () => { const id = button.dataset.favoriteIndicator; state.favoriteIndicators = state.favoriteIndicators.includes(id) ? state.favoriteIndicators.filter((item) => item !== id) : [...state.favoriteIndicators, id]; renderIndicatorDialog(); scheduleSave(); }));
+  $$("[data-select-indicator]").forEach((button) => button.addEventListener("click", () => { runtime.indicatorSelectedId = button.dataset.selectIndicator; renderIndicatorDialog(); }));
+  $$("[data-configure-indicator]").forEach((button) => button.addEventListener("click", () => { runtime.indicatorSelectedId = button.dataset.configureIndicator; renderIndicatorDialog(); $("#indicator-settings")?.scrollIntoView({ block: "nearest" }); }));
+  renderIndicatorSettings();
+}
+
+function renderIndicatorSettings() {
+  const host = $("#indicator-settings");
+  const definition = INDICATORS.find((item) => item.id === runtime.indicatorSelectedId) ?? INDICATORS[0];
+  if (host === null || definition === undefined) return;
+  const parameters = runtime.indicatorDraft[definition.id] ?? definition.parameters;
+  const pane = runtime.indicatorDraftPanes[definition.id] ?? definition.pane;
+  const color = runtime.indicatorDraftColors[definition.id] ?? definition.color;
+  host.dataset.indicatorSettingsFor = definition.id;
+  host.innerHTML = `<div class="indicator-settings-heading"><div><strong>${definition.name} settings</strong><small>${definition.category} · independent instances</small></div><button class="primary-button" data-add-configured-indicator type="button">Add configured</button></div><div class="indicator-settings-grid"><label class="field-label">Placement<select data-indicator-pane aria-label="${definition.name} placement"><option value="main" ${pane === "main" ? "selected" : ""}>Main chart</option><option value="new" ${pane === "new" ? "selected" : ""}>Separate pane</option></select></label><label class="field-label">Output color<input data-indicator-color aria-label="${definition.name} output color" type="color" value="${color}" /></label>${definition.parameterDefinitions.map((parameter) => {
+    const label = parameter.name.replace(/([A-Z])/g, " $1").replace(/^./, (letter) => letter.toUpperCase());
+    const value = parameters[parameter.name] ?? parameter.defaultValue ?? parameter.min ?? "";
+    if (parameter.type === "enum") return `<label class="field-label">${label}<select data-indicator-param="${parameter.name}" aria-label="${definition.name} ${label}">${(parameter.values ?? []).map((choice) => `<option value="${choice}" ${String(value) === choice ? "selected" : ""}>${choice}</option>`).join("")}</select></label>`;
+    if (parameter.type === "boolean") return `<label class="field-label">${label}<input data-indicator-param="${parameter.name}" aria-label="${definition.name} ${label}" type="checkbox" ${value === true ? "checked" : ""} /></label>`;
+    return `<label class="field-label">${label}<input data-indicator-param="${parameter.name}" aria-label="${definition.name} ${label}" type="${parameter.type === "string" ? "text" : "number"}" min="${parameter.min ?? ""}" max="${parameter.max ?? ""}" step="${parameter.type === "integer" ? "1" : "any"}" value="${String(value)}" /></label>`;
+  }).join("") || "<small>No parameters</small>"}</div>`;
+  host.querySelectorAll("[data-indicator-param]").forEach((control) => control.addEventListener("input", (event) => {
+    const name = event.currentTarget.dataset.indicatorParam;
+    if (name === undefined) return;
+    const current = runtime.indicatorDraft[definition.id] ?? { ...definition.parameters };
+    const targetControl = event.currentTarget;
+    let value;
+    if (targetControl instanceof HTMLInputElement && targetControl.type === "checkbox") value = targetControl.checked;
+    else if (targetControl instanceof HTMLInputElement && targetControl.type === "number") value = targetControl.value === "" ? definition.parameters[name] : Number(targetControl.value);
+    else value = targetControl.value;
+    runtime.indicatorDraft[definition.id] = { ...current, [name]: value };
+  }));
+  host.querySelector("[data-indicator-pane]")?.addEventListener("change", (event) => { runtime.indicatorDraftPanes[definition.id] = event.currentTarget.value; });
+  host.querySelector("[data-indicator-color]")?.addEventListener("input", (event) => { runtime.indicatorDraftColors[definition.id] = event.currentTarget.value; });
+  host.querySelector("[data-add-configured-indicator]")?.addEventListener("click", () => addIndicator(definition, runtime.indicatorDraft[definition.id] ?? definition.parameters, runtime.indicatorDraftPanes[definition.id] ?? definition.pane, runtime.indicatorDraftColors[definition.id] ?? definition.color));
 }
 
 function openIndicatorDialog() {
   const dialog = $("#indicator-dialog");
+  $("#indicator-search").value = "";
   renderIndicatorCategories();
   renderIndicatorDialog();
   dialog.showModal();
-  $("#indicator-search").value = "";
   $("#indicator-search").focus();
 }
 
@@ -1746,6 +1859,19 @@ function renderChartSettingsPanels() {
   });
 }
 
+function renderExperimentalChartPreviews() {
+  const host = $("#experimental-chart-previews");
+  if (host === null) return;
+  const closes = [42, 45, 43, 48, 46, 51, 49, 54];
+  const highs = [44, 47, 45, 50, 48, 53, 51, 56];
+  const lows = [40, 42, 41, 46, 44, 48, 47, 51];
+  const x = (index) => 12 + index * 30;
+  const y = (price) => 72 - ((price - 40) / 16) * 56;
+  const step = `M ${x(0)} ${y(closes[0])} ${closes.slice(1).map((value, index) => `H ${x(index + 1)} V ${y(value)}`).join(" ")}`;
+  const range = highs.map((high, index) => `M ${x(index)} ${y(high)} V ${y(lows[index])} M ${x(index) - 4} ${y(high)} H ${x(index) + 4} M ${x(index) - 4} ${y(lows[index])} H ${x(index) + 4}`).join(" ");
+  host.innerHTML = `<article class="experimental-style-card"><strong>Step Line</strong><svg viewBox="0 0 240 80" role="img" aria-label="Step Line preview: close holds until the next timestamp"><path class="preview-grid" d="M 8 16 H 232 M 8 40 H 232 M 8 64 H 232" /><path class="preview-line" d="${step}" /></svg><small>Close stays level between source timestamps.</small></article><article class="experimental-style-card"><strong>High-Low Range</strong><svg viewBox="0 0 240 80" role="img" aria-label="High-Low Range preview: one range stem per source candle"><path class="preview-grid" d="M 8 16 H 232 M 8 40 H 232 M 8 64 H 232" /><path class="preview-range" d="${range}" /></svg><small>Each timestamp keeps its source high and low.</small></article>`;
+}
+
 function openSettingsDialog() {
   const info = currentSymbol();
   runtime.chartSettingsTab = "symbol";
@@ -1761,6 +1887,7 @@ function openSettingsDialog() {
   $("#settings-timezone").value = state.timezone;
   $("#settings-scale-invert").checked = state.scaleInvert;
   $("#settings-scale-price-only").checked = state.scalePriceChartOnly;
+  renderExperimentalChartPreviews();
   renderChartSettingsPanels();
   $("#settings-dialog").showModal();
 }
