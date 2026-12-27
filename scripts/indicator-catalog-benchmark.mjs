@@ -16,6 +16,8 @@ const candleCounts = (process.env.OPENKLINE_INDICATOR_SIZES ?? "10000,100000,100
   .split(",").map((value) => Number(value.trim())).filter((value) => Number.isSafeInteger(value) && value > 0);
 const repeatCount = Number(process.env.OPENKLINE_INDICATOR_REPEATS ?? 3);
 const skipExpandedAtMillion = process.env.OPENKLINE_INDICATOR_SKIP_EXPANDED_1M === "1";
+const periodOverrideRaw = process.env.OPENKLINE_INDICATOR_PERIOD;
+const periodOverride = periodOverrideRaw === undefined ? undefined : Number(periodOverrideRaw);
 
 function makeCandles(count) {
   const start = Date.UTC(2026, 0, 1);
@@ -45,10 +47,16 @@ function collectGarbage() {
 
 function parametersFor(id, data) {
   if (id === "ANCHORED_VWAP") return { anchorTime: data[0]?.time ?? Date.UTC(2026, 0, 1), priceSource: "typical" };
-  return Object.fromEntries(registry.getMetadata(id).parameters.map((parameter) => [
-    parameter.name,
-    parameter.defaultValue ?? parameter.values?.[0] ?? parameter.min ?? 14,
-  ]));
+  return Object.fromEntries(registry.getMetadata(id).parameters.map((parameter) => {
+    const defaultValue = parameter.defaultValue ?? parameter.values?.[0] ?? parameter.min ?? 14;
+    const mayOverridePeriod = parameter.name === "period"
+      && periodOverride !== undefined
+      && Number.isSafeInteger(periodOverride)
+      && periodOverride > 0
+      && (parameter.min === undefined || periodOverride >= parameter.min)
+      && (parameter.max === undefined || periodOverride <= parameter.max);
+    return [parameter.name, mayOverridePeriod ? periodOverride : defaultValue];
+  }));
 }
 
 function calculateWorkload(data, ids) {
@@ -88,7 +96,7 @@ const workloads = [
   { name: "expanded-29", ids: builtInIndicatorDefinitions.map((definition) => definition.metadata.id) },
 ].filter((workload) => process.env.OPENKLINE_INDICATOR_WORKLOAD === undefined || process.env.OPENKLINE_INDICATOR_WORKLOAD === workload.name);
 const verboseMutations = process.env.OPENKLINE_INDICATOR_VERBOSE_MUTATIONS === "1";
-console.log(JSON.stringify({ type: "environment", node: process.version, platform: process.platform, arch: process.arch, gcAvailable: typeof globalThis.gc === "function" }));
+console.log(JSON.stringify({ type: "environment", node: process.version, platform: process.platform, arch: process.arch, gcAvailable: typeof globalThis.gc === "function", periodOverride: periodOverride ?? null }));
 
 for (const count of candleCounts) {
   const data = makeCandles(count);
@@ -114,6 +122,7 @@ for (const count of candleCounts) {
       workload: workload.name,
       indicatorCount: workload.ids.length,
       outputCount,
+      periodOverride: periodOverride ?? null,
       initialCalculation: summarize(samples),
       heapBeforeBytes: heapBefore,
       heapAfterDisposeBytes: process.memoryUsage().heapUsed,

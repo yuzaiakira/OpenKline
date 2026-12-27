@@ -234,3 +234,58 @@ test("cancels a pending viewport frame when a chart is destroyed", async ({ page
   expect(result.clearRectCalls).toBe(0);
   expect(result.remainingCanvases).toBe(0);
 });
+
+test("Mobile Chrome: pending synchronized work and an old unregister cannot affect a same-ID replacement", async ({ page }) => {
+  await page.goto("/examples/vanilla/index.html");
+  const result = await page.evaluate(async () => {
+    const moduleUrl: string = "/dist/src/index.js";
+    const module = await import(moduleUrl);
+    const controller = new module.ChartSynchronizationController({ visibleRange: true, crosshair: true });
+    const roots = [document.createElement("div"), document.createElement("div"), document.createElement("div")];
+    roots.forEach((root) => {
+      root.style.cssText = "width: 360px; height: 220px";
+      document.body.append(root);
+    });
+    const createLoadedChart = (root: HTMLElement, id: string, offset: number) => {
+      const chart = module.createChart(root, { width: 360, height: 220 });
+      chart.addCandlestickSeries({ id }).setData(Array.from({ length: 40 }, (_value, index) => {
+        const close = offset + index;
+        return { time: 1_000 + index * 1_000, open: close - 1, high: close + 2, low: close - 2, close, volume: 1 };
+      }));
+      return chart;
+    };
+    const old = createLoadedChart(roots[0]!, "old-series", 20);
+    const peer = createLoadedChart(roots[1]!, "peer-series", 40);
+    const unregisterOld = controller.addChart("stable-chart", old);
+    controller.addChart("peer", peer);
+    old.setVisibleTimeRange({ from: 4_000, to: 18_000 });
+    old.setCrosshairAtTime(7_000);
+    old.destroy();
+
+    const replacement = createLoadedChart(roots[2]!, "replacement-series", 60);
+    controller.addChart("stable-chart", replacement);
+    unregisterOld();
+    const replacementRanges: Array<{ from: number; to: number }> = [];
+    const unsubscribe = replacement.subscribe("viewportChange", (range: { from: number; to: number }) => replacementRanges.push({ ...range }));
+    peer.setVisibleTimeRange({ from: 9_000, to: 24_000 });
+    await new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+    const output = {
+      registeredIds: controller.getChartIds(),
+      replacementRange: replacement.getVisibleTimeRange(),
+      replacementRanges,
+      peerRange: peer.getVisibleTimeRange(),
+    };
+    unsubscribe();
+    controller.destroy();
+    old.destroy();
+    replacement.destroy();
+    peer.destroy();
+    roots.forEach((root) => root.remove());
+    return { ...output, remainingCanvases: roots.reduce((total, root) => total + root.querySelectorAll("canvas").length, 0) };
+  });
+
+  expect(result.registeredIds.slice().sort()).toEqual(["peer", "stable-chart"]);
+  expect(result.replacementRange).toEqual({ from: 9_000, to: 24_000 });
+  expect(result.replacementRanges.length).toBeGreaterThan(0);
+  expect(result.remainingCanvases).toBe(0);
+});

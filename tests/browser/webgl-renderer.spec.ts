@@ -1,7 +1,16 @@
 import { expect, test } from "@playwright/test";
 
+async function webgl2Available(page: import("@playwright/test").Page, needsLossExtension = false): Promise<boolean> {
+  return page.evaluate((requiresLossExtension) => {
+    const canvas = document.createElement("canvas");
+    const context = canvas.getContext("webgl2");
+    return context !== null && (!requiresLossExtension || context.getExtension("WEBGL_lose_context") !== null);
+  }, needsLossExtension);
+}
+
 test("WebGL2 batches all built-in series and keeps crosshair rendering on the Canvas2D overlay", async ({ page }) => {
   await page.goto("/examples/vanilla/index.html");
+  test.skip(!(await webgl2Available(page)), "This browser environment has no WebGL2 context; the separate Canvas2D fallback test still runs.");
   const result = await page.evaluate(async () => {
     const { createChart } = await import("../../dist/src/index.js");
     const { withRendererModeOverride, getInternalRendererControl } = await import("../../dist/src/renderer/renderer-factory.js");
@@ -124,6 +133,7 @@ test("WebGL2 initialization failure falls back on the same accessible interactio
 
 test("partial WebGL2 resource initialization releases a created buffer before Canvas2D fallback", async ({ page }) => {
   await page.goto("/examples/vanilla/index.html");
+  test.skip(!(await webgl2Available(page)), "Partial WebGL2 allocation requires an available WebGL2 context.");
   const result = await page.evaluate(async () => {
     const { createChart } = await import("../../dist/src/index.js");
     const { withRendererModeOverride, getInternalRendererControl } = await import("../../dist/src/renderer/renderer-factory.js");
@@ -166,6 +176,7 @@ test("partial WebGL2 resource initialization releases a created buffer before Ca
 
 test("actual WebGL_lose_context loss and restoration renders the latest scene and keeps input attached", async ({ page }) => {
   await page.goto("/examples/vanilla/index.html");
+  test.skip(!(await webgl2Available(page, true)), "Context-loss restoration requires WebGL2 and WEBGL_lose_context support.");
   const result = await page.evaluate(async () => {
     const { createChart } = await import("../../dist/src/index.js");
     const { withRendererModeOverride, getInternalRendererControl } = await import("../../dist/src/renderer/renderer-factory.js");
@@ -213,6 +224,7 @@ test("actual WebGL_lose_context loss and restoration renders the latest scene an
 
 test("failed shader recreation after actual context loss falls back without replacing the interaction host", async ({ page }) => {
   await page.goto("/examples/vanilla/index.html");
+  test.skip(!(await webgl2Available(page, true)), "Shader recreation after context loss requires WebGL2 and WEBGL_lose_context support.");
   const result = await page.evaluate(async () => {
     const { createChart } = await import("../../dist/src/index.js");
     const { withRendererModeOverride, getInternalRendererControl } = await import("../../dist/src/renderer/renderer-factory.js");
@@ -251,6 +263,7 @@ test("failed shader recreation after actual context loss falls back without repl
 
 test("per-page WebGL context budget falls back only the excess chart and releases slots on destruction", async ({ page }) => {
   await page.goto("/examples/vanilla/index.html");
+  test.skip(!(await webgl2Available(page, true)), "WebGL context-budget recovery requires WebGL2 and WEBGL_lose_context support.");
   const result = await page.evaluate(async () => {
     const { createChart } = await import("../../dist/src/index.js");
     const { withRendererModeOverride, getInternalRendererControl } = await import("../../dist/src/renderer/renderer-factory.js");
@@ -311,6 +324,7 @@ test("per-page WebGL context budget falls back only the excess chart and release
 
 test("permanent WebGL failure falls back with the current theme", async ({ page }) => {
   await page.goto("/examples/vanilla/index.html");
+  test.skip(!(await webgl2Available(page)), "Injected GPU failure requires an available WebGL2 context; no-context fallback has separate coverage.");
   const result = await page.evaluate(async () => {
     const { createChart } = await import("../../dist/src/index.js");
     const { withRendererModeOverride, getInternalRendererControl } = await import("../../dist/src/renderer/renderer-factory.js");
@@ -337,6 +351,7 @@ test("permanent WebGL failure falls back with the current theme", async ({ page 
 
 test("context recovery uses the latest crosshair and performs one complete WebGL render", async ({ page }) => {
   await page.goto("/examples/vanilla/index.html");
+  test.skip(!(await webgl2Available(page, true)), "Context recovery requires WebGL2 and WEBGL_lose_context support.");
   const result = await page.evaluate(async () => {
     const { createChart } = await import("../../dist/src/index.js");
     const { withRendererModeOverride, getInternalRendererControl } = await import("../../dist/src/renderer/renderer-factory.js");
@@ -400,6 +415,7 @@ test("context recovery uses the latest crosshair and performs one complete WebGL
 
 test("destroying a chart while its WebGL context is lost cancels recovery and releases the context slot", async ({ page }) => {
   await page.goto("/examples/vanilla/index.html");
+  test.skip(!(await webgl2Available(page, true)), "Context teardown during loss requires WebGL2 and WEBGL_lose_context support.");
   const result = await page.evaluate(async () => {
     const { createChart } = await import("../../dist/src/index.js");
     const { withRendererModeOverride, getInternalRendererControl } = await import("../../dist/src/renderer/renderer-factory.js");
@@ -427,6 +443,7 @@ test("destroying a chart while its WebGL context is lost cancels recovery and re
 
 test("drawing-only edits render the foreground without rebuilding or uploading series geometry", async ({ page }) => {
   await page.goto("/examples/vanilla/index.html");
+  test.skip(!(await webgl2Available(page)), "Drawing-only GPU invalidation requires an available WebGL2 context.");
   const result = await page.evaluate(async () => {
     const { createChart } = await import("../../dist/src/index.js");
     const { withRendererModeOverride, getInternalRendererControl } = await import("../../dist/src/renderer/renderer-factory.js");
@@ -451,6 +468,7 @@ test("drawing-only edits render the foreground without rebuilding or uploading s
 
 test("WebGL2 resize applies DPR and direct renderer disposal releases owned resources", async ({ page }) => {
   await page.goto("/examples/vanilla/index.html");
+  test.skip(!(await webgl2Available(page)), "Direct WebGL2 resource ownership requires an available WebGL2 context.");
   const result = await page.evaluate(async () => {
     const { WebGl2Renderer } = await import("../../dist/src/renderer/webgl/webgl2-renderer.js");
     const { webGlContextPool } = await import("../../dist/src/renderer/webgl/webgl-context-pool.js");

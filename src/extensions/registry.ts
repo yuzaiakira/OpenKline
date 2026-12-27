@@ -39,12 +39,19 @@ interface InstalledPlugin {
   readonly state: MemoryPluginState;
   readonly resources: Disposable[];
   readonly cleanup: (() => void) | undefined;
+  readonly generation: number;
+  readonly scope: PluginScope;
 }
+
+interface PluginScope { active: boolean; }
+interface RegisteredCommand { readonly ownerGeneration: number; readonly command: PluginCommand; }
 
 export class PluginRegistry {
   private readonly plugins = new Map<string, InstalledPlugin>();
-  private readonly commands = new Map<string, { owner: string; command: PluginCommand }>();
+  private readonly installing = new Set<string>();
+  private readonly commands = new Map<string, RegisteredCommand>();
   private readonly shortcuts = new Map<string, string>();
+  private nextGeneration = 1;
   private disposed = false;
 
   public constructor(
@@ -56,32 +63,39 @@ export class PluginRegistry {
     this.assertAlive();
     validatePlugin(plugin);
     const metadata = cloneMetadata(plugin.metadata);
-    if (this.plugins.has(metadata.id)) {
+    if (this.plugins.has(metadata.id) || this.installing.has(metadata.id)) {
       throw new PluginValidationError(`Plugin already installed: ${metadata.id}`);
     }
     validateHostCompatibility(metadata, this.hostVersion);
     validateDependencies(metadata, this.plugins);
 
+    this.installing.add(metadata.id);
+    const generation = this.nextGeneration++;
+    const scope: PluginScope = { active: true };
     const state = new MemoryPluginState();
     const resources: Disposable[] = [];
     const track = <T extends Disposable>(resource: T): T => {
       resources.push(resource);
       return resource;
     };
-    const context = this.createContext(metadata, state, track);
+    const context = this.createContext(metadata, state, scope, generation, track);
     let cleanup: (() => void) | undefined;
     try {
       const returned = plugin.setup(context);
       cleanup = typeof returned === "function" ? returned : undefined;
-      this.plugins.set(metadata.id, { plugin, metadata, state, resources, cleanup });
+      this.assertAlive();
+      this.plugins.set(metadata.id, { plugin, metadata, state, resources, cleanup, generation, scope });
     } catch (error) {
+      scope.active = false;
       const cleanupErrors = disposeResources(resources, cleanup);
-      state.clear();
+      state.close();
       const reason = error instanceof Error ? `: ${error.message}` : `: ${String(error)}`;
       throw new PluginLifecycleError(
         `Plugin activation failed: ${metadata.id}${reason}${cleanupErrors.length > 0 ? `; cleanup also failed (${cleanupErrors.length})` : ""}`,
         { cause: error },
       );
+    } finally {
+      this.installing.delete(metadata.id);
     }
 
     let disposed = false;
@@ -90,8 +104,16 @@ export class PluginRegistry {
       state,
       dispose: () => {
         if (disposed) return;
-        disposed = true;
-        this.uninstall(metadata.id);
+        try {
+          this.uninstallGeneration(metadata.id, generation);
+          disposed = true;
+        } catch (error) {
+          // Dependency checks happen before removal. Preserve the handle so a
+          // caller can remove dependents and retry. Cleanup errors happen
+          // after removal, so that handle is finished even when surfaced.
+          if (!this.isGenerationInstalled(metadata.id, generation)) disposed = true;
+          throw error;
+        }
       },
     };
   }
@@ -100,15 +122,26 @@ export class PluginRegistry {
     this.assertAlive();
     const installed = this.plugins.get(id);
     if (installed === undefined) return false;
+    return this.uninstallInstalled(id, installed);
+  }
+
+  private uninstallGeneration(id: string, generation: number): boolean {
+    const installed = this.plugins.get(id);
+    if (installed === undefined || installed.generation !== generation) return false;
+    return this.uninstallInstalled(id, installed);
+  }
+
+  private uninstallInstalled(id: string, installed: InstalledPlugin): boolean {
     const dependents = [...this.plugins.values()]
       .filter((candidate) => candidate.metadata.dependencies?.some((dependency) => dependency.id === id && dependency.optional !== true))
       .map((candidate) => candidate.metadata.id);
     if (dependents.length > 0) {
       throw new PluginLifecycleError(`Cannot uninstall ${id}; active plugins depend on it: ${dependents.join(", ")}`);
     }
+    installed.scope.active = false;
     this.plugins.delete(id);
     const errors = disposeResources(installed.resources, installed.cleanup);
-    installed.state.clear();
+    installed.state.close();
     if (errors.length > 0) {
       throw new PluginLifecycleError(`Plugin disposal failed: ${id}`, { cause: errors[0] });
     }
@@ -121,12 +154,12 @@ export class PluginRegistry {
 
   public get(id: string): InstalledPluginMetadata | undefined {
     const installed = this.plugins.get(id);
-    return installed === undefined ? undefined : { ...installed.metadata, active: true };
+    return installed === undefined ? undefined : { ...cloneMetadata(installed.metadata), active: true };
   }
 
   public list(): InstalledPluginMetadata[] {
     return [...this.plugins.values()]
-      .map((installed) => ({ ...installed.metadata, active: true }))
+      .map((installed) => ({ ...cloneMetadata(installed.metadata), active: true }))
       .sort((left, right) => left.id.localeCompare(right.id));
   }
 
@@ -169,13 +202,17 @@ export class PluginRegistry {
     if (this.disposed) return;
     this.disposed = true;
     const errors: unknown[] = [];
-    for (const id of [...this.plugins.keys()]) {
+    // Dependencies must be removed after their dependents. Dependencies can
+    // only be installed first, so reverse installation order is topological.
+    for (const id of [...this.plugins.keys()].reverse()) {
       const installed = this.plugins.get(id);
       if (installed === undefined) continue;
+      installed.scope.active = false;
       this.plugins.delete(id);
       errors.push(...disposeResources(installed.resources, installed.cleanup));
-      installed.state.clear();
+      installed.state.close();
     }
+    this.installing.clear();
     this.commands.clear();
     this.shortcuts.clear();
     if (errors.length > 0) throw new PluginLifecycleError("One or more plugin disposals failed", { cause: errors[0] });
@@ -184,33 +221,51 @@ export class PluginRegistry {
   private createContext(
     metadata: PluginMetadata,
     state: MemoryPluginState,
+    scope: PluginScope,
+    generation: number,
     track: <T extends Disposable>(resource: T) => T,
   ): PluginContext {
+    const assertScope = (): void => {
+      if (!scope.active || this.disposed) throw new PluginLifecycleError(`Plugin context is inactive: ${metadata.id}`);
+    };
+    const register = (factory: () => () => void): Disposable => {
+      assertScope();
+      return track(disposable(factory()));
+    };
     const indicators: PluginIndicatorApi = {
-      register: (definition) => track(disposable(this.host.registerIndicator(definition))),
+      register: (definition) => register(() => this.host.registerIndicator(definition)),
     };
     const drawings: PluginDrawingApi = {
-      register: (definition) => track(disposable(this.host.registerDrawingTool(definition))),
+      register: (definition) => register(() => this.host.registerDrawingTool(definition)),
     };
     const overlays: PluginOverlayApi = {
-      register: (definition) => track(disposable(this.host.registerOverlay(definition))),
+      register: (definition) => register(() => this.host.registerOverlay(definition)),
     };
     const events: PluginEventApi = {
-      on: (name, handler) => track(disposable(this.host.subscribe(name, handler))),
+      on: (name, handler) => register(() => this.host.subscribe(name, (event) => {
+        if (scope.active && !this.disposed) handler(event);
+      })),
     };
     const commands: PluginCommandApi = {
       register: (command) => {
+        assertScope();
         validateCommand(command);
         if (this.commands.has(command.id)) throw new PluginValidationError(`Plugin command already registered: ${command.id}`);
         const normalizedShortcut = command.shortcut === undefined ? undefined : normalizeShortcut(command.shortcut);
         if (normalizedShortcut !== undefined && this.shortcuts.has(normalizedShortcut)) {
           throw new PluginValidationError(`Plugin command shortcut already registered: ${command.shortcut}`);
         }
-        this.commands.set(command.id, { owner: metadata.id, command });
+        const entry: RegisteredCommand = {
+          ownerGeneration: generation,
+          command: { ...command, execute: (args) => {
+            assertScope();
+            return command.execute(args);
+          } },
+        };
+        this.commands.set(command.id, entry);
         if (normalizedShortcut !== undefined) this.shortcuts.set(normalizedShortcut, command.id);
         return track(disposable(() => {
-          const current = this.commands.get(command.id);
-          if (current?.owner === metadata.id) {
+          if (this.commands.get(command.id) === entry) {
             this.commands.delete(command.id);
             if (normalizedShortcut !== undefined && this.shortcuts.get(normalizedShortcut) === command.id) {
               this.shortcuts.delete(normalizedShortcut);
@@ -218,8 +273,8 @@ export class PluginRegistry {
           }
         }));
       },
-      execute: (id, args) => this.executeCommand(id, args),
-      list: () => this.listCommands(),
+      execute: (id, args) => { assertScope(); return this.executeCommand(id, args); },
+      list: () => { assertScope(); return this.listCommands(); },
     };
     return {
       apiVersion: OPENKLINE_PLUGIN_API_VERSION,
@@ -236,50 +291,123 @@ export class PluginRegistry {
   private assertAlive(): void {
     if (this.disposed) throw new PluginLifecycleError("Plugin registry has been disposed");
   }
+
+  private isGenerationInstalled(id: string, generation: number): boolean {
+    return this.plugins.get(id)?.generation === generation;
+  }
 }
 
 class MemoryPluginState implements PluginStateStore {
   private readonly values = new Map<string, JsonValue>();
+  private readonly costs = new Map<string, { nodes: number; stringUnits: number }>();
+  private closed = false;
 
   public get<T extends JsonValue = JsonValue>(key: string): T | undefined {
+    if (this.closed) return undefined;
     validateKey(key);
     const value = this.values.get(key);
     return value === undefined ? undefined : cloneJson(value) as T;
   }
 
   public set(key: string, value: JsonValue): void {
+    this.assertOpen();
     validateKey(key);
-    assertJsonValue(value, `Invalid plugin state at ${key}`);
-    this.values.set(key, cloneJson(value));
+    const cloned = cloneAndValidateJson(value, `Invalid plugin state at ${key}`);
+    const previous = this.costs.get(key);
+    const nodeTotal = this.totalNodes() - (previous?.nodes ?? 0) + cloned.nodes;
+    const stringTotal = this.totalStringUnits() - (previous?.stringUnits ?? 0) + cloned.stringUnits + key.length;
+    if (nodeTotal > MAX_PLUGIN_STATE_NODES || stringTotal > MAX_PLUGIN_STATE_STRING_UNITS) {
+      throw new PluginValidationError("Plugin state exceeds the supported size limit");
+    }
+    if (!this.values.has(key) && this.values.size >= MAX_PLUGIN_STATE_KEYS) {
+      throw new PluginValidationError("Plugin state has too many keys");
+    }
+    this.values.set(key, cloned.value);
+    this.costs.set(key, { nodes: cloned.nodes, stringUnits: cloned.stringUnits + key.length });
   }
 
   public delete(key: string): boolean {
+    if (this.closed) return false;
     validateKey(key);
+    this.costs.delete(key);
     return this.values.delete(key);
   }
 
   public has(key: string): boolean {
+    if (this.closed) return false;
     validateKey(key);
     return this.values.has(key);
   }
 
   public snapshot(): Readonly<Record<string, JsonValue>> {
+    if (this.closed) return {};
     return Object.fromEntries([...this.values.entries()].map(([key, value]) => [key, cloneJson(value)]));
   }
 
   public restore(snapshot: unknown): void {
-    if (!isJsonObject(snapshot)) throw new PluginValidationError("Plugin state must be a JSON object");
-    this.values.clear();
-    for (const [key, value] of Object.entries(snapshot)) {
-      assertJsonValue(value, `Invalid plugin state at ${key}`);
-      this.values.set(key, cloneJson(value));
+    this.assertOpen();
+    const next = new Map<string, JsonValue>();
+    const nextCosts = new Map<string, { nodes: number; stringUnits: number }>();
+    try {
+      const entries = ownPlainDataEntries(snapshot, "Plugin state must be a JSON object");
+      if (entries.length > MAX_PLUGIN_STATE_KEYS) throw new PluginValidationError("Plugin state has too many keys");
+      let totalNodes = 0;
+      let totalStringUnits = 0;
+      for (const [key, value] of entries) {
+        validateKey(key);
+        const cloned = cloneAndValidateJson(value, `Invalid plugin state at ${key}`);
+        totalNodes += cloned.nodes;
+        totalStringUnits += cloned.stringUnits + key.length;
+        if (totalNodes > MAX_PLUGIN_STATE_NODES || totalStringUnits > MAX_PLUGIN_STATE_STRING_UNITS) {
+          throw new PluginValidationError("Plugin state exceeds the supported size limit");
+        }
+        next.set(key, cloned.value);
+        nextCosts.set(key, { nodes: cloned.nodes, stringUnits: cloned.stringUnits + key.length });
+      }
+    } catch (error) {
+      if (error instanceof PluginValidationError) throw error;
+      throw new PluginValidationError("Plugin state contains an unreadable or hostile object shape");
     }
+    this.values.clear();
+    this.costs.clear();
+    for (const [key, value] of next) this.values.set(key, value);
+    for (const [key, cost] of nextCosts) this.costs.set(key, cost);
   }
 
   public clear(): void {
+    if (this.closed) return;
     this.values.clear();
+    this.costs.clear();
+  }
+
+  public close(): void {
+    if (this.closed) return;
+    this.clear();
+    this.closed = true;
+  }
+
+  private assertOpen(): void {
+    if (this.closed) throw new PluginLifecycleError("Plugin state has been disposed");
+  }
+
+  private totalNodes(): number {
+    let total = 0;
+    for (const cost of this.costs.values()) total += cost.nodes;
+    return total;
+  }
+
+  private totalStringUnits(): number {
+    let total = 0;
+    for (const cost of this.costs.values()) total += cost.stringUnits;
+    return total;
   }
 }
+
+const MAX_PLUGIN_STATE_DEPTH = 32;
+const MAX_PLUGIN_STATE_NODES = 20_000;
+const MAX_PLUGIN_STATE_KEYS = 4_096;
+const MAX_PLUGIN_STATE_STRING_UNITS = 1_000_000;
+const MAX_PLUGIN_STATE_ARRAY_LENGTH = 10_000;
 
 function disposable(dispose: () => void): Disposable {
   let disposed = false;
@@ -319,9 +447,6 @@ function validatePlugin(plugin: OpenKlinePlugin): void {
   if (typeof metadata.name !== "string" || metadata.name.trim().length === 0) throw new PluginValidationError(`Plugin name is required: ${metadata.id}`);
   if (!isSemver(metadata.version)) throw new PluginValidationError(`Invalid plugin version: ${metadata.version}`);
   if (metadata.apiVersion !== OPENKLINE_PLUGIN_API_VERSION) throw new PluginCompatibilityError(`Unsupported plugin API version: ${metadata.apiVersion}`);
-  if (metadata.hostVersionRange !== undefined && !satisfiesRange(OPENKLINE_HOST_VERSION, metadata.hostVersionRange)) {
-    throw new PluginCompatibilityError(`Plugin ${metadata.id} requires host ${metadata.hostVersionRange}, current host is ${OPENKLINE_HOST_VERSION}`);
-  }
   if (typeof plugin.setup !== "function") throw new PluginValidationError(`Plugin setup is not a function: ${metadata.id}`);
 }
 
@@ -400,76 +525,190 @@ function isIdentifier(value: string): boolean {
   return typeof value === "string" && /^[a-z][a-z0-9]*(?:[.-][a-z0-9]+)*$/.test(value);
 }
 
+interface ParsedVersion {
+  readonly major: number;
+  readonly minor: number;
+  readonly patch: number;
+  readonly prerelease: readonly (number | string)[];
+}
+
 function isSemver(value: string): boolean {
-  return /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/.test(value);
+  return parseVersion(value) !== undefined;
 }
 
 function isSemverRange(value: string): boolean {
-  return value === "*" || /^(?:\^|~|>=|<=|>|<)?\d+\.\d+\.\d+$/.test(value);
+  if (typeof value !== "string") return false;
+  if (value === "*") return true;
+  const version = value.replace(/^(\^|~|>=|<=|>|<)/, "");
+  return parseVersion(version) !== undefined;
 }
 
 function satisfiesRange(version: string, range: string): boolean {
-  if (!isSemver(version) || !isSemverRange(range)) return false;
-  if (range === "*") return true;
-  const requested = parseVersion(range.replace(/^(\^|~|>=|<=|>|<)/, ""));
   const current = parseVersion(version);
+  if (current === undefined || !isSemverRange(range)) return false;
+  if (range === "*") return current.prerelease.length === 0;
   const operator = range.match(/^(\^|~|>=|<=|>|<)/)?.[1] ?? "=";
-  if (requested === undefined || current === undefined) return false;
+  const requested = parseVersion(range.replace(/^(\^|~|>=|<=|>|<)/, ""));
+  if (requested === undefined) return false;
+  // Like npm's simple range behavior, a prerelease is considered only when
+  // the range explicitly names a prerelease on that same core version.
+  if (current.prerelease.length > 0 && (requested.prerelease.length === 0 || !sameCoreVersion(current, requested))) return false;
   const comparison = compareVersion(current, requested);
   if (operator === "=") return comparison === 0;
   if (operator === ">") return comparison > 0;
   if (operator === ">=") return comparison >= 0;
   if (operator === "<") return comparison < 0;
   if (operator === "<=") return comparison <= 0;
-  if (operator === "~") return current.major === requested.major && current.minor === requested.minor && comparison >= 0;
-  return current.major === requested.major && comparison >= 0;
+  if (operator === "~") {
+    const upper: ParsedVersion = { major: requested.major, minor: requested.minor + 1, patch: 0, prerelease: [] };
+    return comparison >= 0 && compareVersion(current, upper) < 0;
+  }
+  const upper: ParsedVersion = requested.major > 0
+    ? { major: requested.major + 1, minor: 0, patch: 0, prerelease: [] }
+    : requested.minor > 0
+      ? { major: 0, minor: requested.minor + 1, patch: 0, prerelease: [] }
+      : { major: 0, minor: 0, patch: requested.patch + 1, prerelease: [] };
+  return comparison >= 0 && compareVersion(current, upper) < 0;
 }
 
-function parseVersion(value: string): { major: number; minor: number; patch: number } | undefined {
-  const match = /^(\d+)\.(\d+)\.(\d+)/.exec(value);
-  return match === null ? undefined : { major: Number(match[1]), minor: Number(match[2]), patch: Number(match[3]) };
+function parseVersion(value: string): ParsedVersion | undefined {
+  if (typeof value !== "string") return undefined;
+  const match = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/.exec(value);
+  if (match === null) return undefined;
+  const prereleaseText = match[4];
+  const prerelease = prereleaseText === undefined ? [] : prereleaseText.split(".").map((part) => {
+    if (/^\d+$/.test(part)) {
+      if (part.length > 1 && part.startsWith("0")) return Number.NaN;
+      return Number(part);
+    }
+    return part;
+  });
+  if (prerelease.some((part) => typeof part === "number" && !Number.isFinite(part))) return undefined;
+  return { major: Number(match[1]), minor: Number(match[2]), patch: Number(match[3]), prerelease };
 }
 
-function compareVersion(left: { major: number; minor: number; patch: number }, right: { major: number; minor: number; patch: number }): number {
-  return left.major - right.major || left.minor - right.minor || left.patch - right.patch;
+function compareVersion(left: ParsedVersion, right: ParsedVersion): number {
+  const coreComparison = left.major - right.major || left.minor - right.minor || left.patch - right.patch;
+  if (coreComparison !== 0) return coreComparison;
+  if (left.prerelease.length === 0 || right.prerelease.length === 0) {
+    return left.prerelease.length === right.prerelease.length ? 0 : left.prerelease.length === 0 ? 1 : -1;
+  }
+  const commonLength = Math.min(left.prerelease.length, right.prerelease.length);
+  for (let index = 0; index < commonLength; index += 1) {
+    const l = left.prerelease[index]!;
+    const r = right.prerelease[index]!;
+    if (l === r) continue;
+    if (typeof l === "number" && typeof r === "string") return -1;
+    if (typeof l === "string" && typeof r === "number") return 1;
+    return typeof l === "number" && typeof r === "number" ? l - r : String(l).localeCompare(String(r));
+  }
+  return left.prerelease.length - right.prerelease.length;
+}
+
+function sameCoreVersion(left: ParsedVersion, right: ParsedVersion): boolean {
+  return left.major === right.major && left.minor === right.minor && left.patch === right.patch;
 }
 
 function validateKey(key: string): void {
   if (!/^[A-Za-z][A-Za-z0-9_.-]{0,63}$/.test(key)) throw new PluginValidationError(`Invalid plugin state key: ${key}`);
 }
 
-function assertJsonValue(value: unknown, message: string): asserts value is JsonValue {
-  if (value === null || typeof value === "string" || typeof value === "boolean") return;
-  if (typeof value === "number") {
-    if (Number.isFinite(value)) return;
-  } else if (Array.isArray(value)) {
-    if (value.every((item) => {
-      try {
-        assertJsonValue(item, message);
-        return true;
-      } catch {
-        return false;
-      }
-    })) return;
-  } else if (typeof value === "object") {
-    const prototype = Object.getPrototypeOf(value);
-    if ((prototype === Object.prototype || prototype === null)
-      && Object.entries(value).every(([key, item]) => /^[^$].{0,127}$/.test(key) && isJsonValue(item))) return;
-  }
-  throw new PluginValidationError(message);
-}
-
-function isJsonValue(value: unknown): value is JsonValue {
+function cloneAndValidateJson(value: unknown, message: string): { value: JsonValue; nodes: number; stringUnits: number } {
+  const budget = { nodes: 0, stringUnits: 0 };
+  const ancestry = new WeakSet<object>();
   try {
-    assertJsonValue(value, "Invalid JSON value");
-    return true;
-  } catch {
-    return false;
+    return { value: cloneJsonInput(value, 0, ancestry, budget, message), ...budget };
+  } catch (error) {
+    if (error instanceof PluginValidationError) throw error;
+    throw new PluginValidationError(`${message}: unreadable or hostile object shape`);
   }
 }
 
-function isJsonObject(value: unknown): value is Record<string, JsonValue> {
-  return typeof value === "object" && value !== null && !Array.isArray(value) && isJsonValue(value);
+function cloneJsonInput(
+  value: unknown,
+  depth: number,
+  ancestry: WeakSet<object>,
+  budget: { nodes: number; stringUnits: number },
+  message: string,
+): JsonValue {
+  budget.nodes += 1;
+  if (depth > MAX_PLUGIN_STATE_DEPTH || budget.nodes > MAX_PLUGIN_STATE_NODES) {
+    throw new PluginValidationError(`${message}: state is too deep or large`);
+  }
+  if (value === null || typeof value === "boolean") return value;
+  if (typeof value === "string") {
+    budget.stringUnits += value.length;
+    if (value.length > 262_144 || budget.stringUnits > MAX_PLUGIN_STATE_STRING_UNITS) {
+      throw new PluginValidationError(`${message}: state text exceeds the supported size limit`);
+    }
+    return value;
+  }
+  if (typeof value === "number") {
+    if (!Number.isFinite(value)) throw new PluginValidationError(`${message}: numbers must be finite`);
+    return value;
+  }
+  if (typeof value !== "object" || value === null) throw new PluginValidationError(message);
+  if (ancestry.has(value)) throw new PluginValidationError(`${message}: cyclic values are not supported`);
+  ancestry.add(value);
+  try {
+    if (Array.isArray(value)) {
+      if (value.length > MAX_PLUGIN_STATE_ARRAY_LENGTH) throw new PluginValidationError(`${message}: array exceeds the supported size limit`);
+      const keys = Reflect.ownKeys(value);
+      if (keys.some((key) => key !== "length" && (typeof key !== "string" || !isArrayIndexKey(key, value.length)))) {
+        throw new PluginValidationError(`${message}: arrays may only contain indexed values`);
+      }
+      const result: JsonValue[] = [];
+      for (let index = 0; index < value.length; index += 1) {
+        const descriptor = Object.getOwnPropertyDescriptor(value, String(index));
+        if (descriptor === undefined || !descriptor.enumerable || !("value" in descriptor)) {
+          throw new PluginValidationError(`${message}: arrays must be dense data arrays without accessors`);
+        }
+        result.push(cloneJsonInput(descriptor.value, depth + 1, ancestry, budget, message));
+      }
+      return result;
+    }
+    const entries = ownPlainDataEntries(value, message);
+    const result: Record<string, JsonValue> = {};
+    for (const [key, nested] of entries) {
+      if (key.length > 128 || key.startsWith("$")) throw new PluginValidationError(`${message}: invalid object key`);
+      budget.stringUnits += key.length;
+      if (budget.stringUnits > MAX_PLUGIN_STATE_STRING_UNITS) throw new PluginValidationError(`${message}: state text exceeds the supported size limit`);
+      Object.defineProperty(result, key, {
+        value: cloneJsonInput(nested, depth + 1, ancestry, budget, message),
+        enumerable: true,
+        configurable: true,
+        writable: true,
+      });
+    }
+    return result;
+  } finally {
+    ancestry.delete(value);
+  }
+}
+
+function ownPlainDataEntries(value: unknown, message: string): Array<[string, unknown]> {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) {
+    throw new PluginValidationError(message);
+  }
+  const prototype = Object.getPrototypeOf(value);
+  if (prototype !== Object.prototype && prototype !== null) throw new PluginValidationError(`${message}: objects must be plain`);
+  const keys = Reflect.ownKeys(value);
+  if (keys.length > MAX_PLUGIN_STATE_KEYS) throw new PluginValidationError(`${message}: object has too many keys`);
+  const entries: Array<[string, unknown]> = [];
+  for (const key of keys) {
+    if (typeof key !== "string") throw new PluginValidationError(`${message}: symbol keys are not supported`);
+    const descriptor = Object.getOwnPropertyDescriptor(value, key);
+    if (descriptor === undefined || !descriptor.enumerable || !("value" in descriptor)) {
+      throw new PluginValidationError(`${message}: accessor and hidden properties are not supported`);
+    }
+    entries.push([key, descriptor.value]);
+  }
+  return entries;
+}
+
+function isArrayIndexKey(key: string, length: number): boolean {
+  const index = Number(key);
+  return Number.isInteger(index) && index >= 0 && index < length && String(index) === key;
 }
 
 function cloneJson<T extends JsonValue>(value: T): T {

@@ -457,6 +457,7 @@ export class Chart {
   private marketReplayInstrumentId: string | null = null;
   private marketReplayApplying = false;
   private destroyed = false;
+  private destroying = false;
 
   public constructor(private readonly container: HTMLElement, options: ChartOptions = {}) {
     this.theme = resolveTheme(options.theme);
@@ -480,13 +481,11 @@ export class Chart {
     this.pluginRegistry = new PluginRegistry({
       registerIndicator: (definition) => {
         this.registerIndicator(definition);
-        return () => {
-          if (this.indicatorRegistry.has(definition.metadata.id)) this.unregisterIndicator(definition.metadata.id);
-        };
+        return () => this.unregisterPluginIndicator(definition.metadata.id);
       },
       registerDrawingTool: (definition) => {
         this.registerDrawingTool(definition);
-        return () => this.unregisterDrawingTool(definition.type);
+        return () => this.unregisterPluginDrawingTool(definition.type);
       },
       registerOverlay: (definition) => {
         this.registerOverlay(definition);
@@ -979,6 +978,42 @@ export class Chart {
     return this.indicatorRegistry.unregister(id);
   }
 
+  private unregisterPluginIndicator(id: string): void {
+    const indicatorId = id.trim().toUpperCase();
+    const errors: unknown[] = [];
+    for (const state of [...this.indicators.values()]) {
+      if (state.indicatorId !== indicatorId) continue;
+      try {
+        this.disposeManagedIndicator(state);
+      } catch (error) {
+        errors.push(error);
+      }
+      try {
+        this.emit("indicatorChange", { action: "remove", id: state.id, indicatorId: state.indicatorId });
+      } catch (error) {
+        errors.push(error);
+      }
+    }
+    this.indicatorRegistry.unregister(indicatorId);
+    if (errors.length > 0) throw new AggregateError(errors, `Plugin indicator cleanup failed: ${indicatorId}`);
+    this.render();
+  }
+
+  private unregisterPluginDrawingTool(type: string): void {
+    const errors: unknown[] = [];
+    const drawingIds = this.drawingEngine.getAll().filter((drawing) => drawing.type === type).map((drawing) => drawing.id);
+    for (const id of drawingIds) {
+      try { this.drawingEngine.remove(id); } catch (error) { errors.push(error); }
+      this.selectedDrawingIds.delete(id);
+      if (this.selectedDrawingId === id) this.selectedDrawingId = null;
+    }
+    if (this.selectedDrawingId === null) this.selectedDrawingId = this.selectedDrawingIds.values().next().value ?? null;
+    try { this.drawingEngine.unregisterTool(type); } catch (error) { errors.push(error); }
+    try { this.emit("drawingSelection", { id: this.selectedDrawingId }); } catch (error) { errors.push(error); }
+    this.render("drawing");
+    if (errors.length > 0) throw new AggregateError(errors, `Plugin drawing tool cleanup failed: ${type}`);
+  }
+
   public installExtension(extension: OpenKlineExtension): ExtensionHandle {
     this.assertAlive();
     let disposed = false;
@@ -1208,7 +1243,6 @@ export class Chart {
   /** Validate and restore a versioned workspace document. */
   public restoreWorkspace(document: unknown, options: WorkspaceRestoreOptions = {}): WorkspaceRestoreResult {
     this.assertAlive();
-    if (this.isReplayActive() && !this.replayRestoring) this.replayController?.exit();
     const parsed = parseWorkspace(document);
     if (parsed.replay !== undefined) {
       throw new WorkspaceCompatibilityError("A replay-visible workspace is a partial snapshot; restore the complete source through ReplayApi");
@@ -1243,6 +1277,9 @@ export class Chart {
       }
     }
     this.drawingEngine.validate(parsed.drawings);
+    // Validate the complete document and all registrations before ending a
+    // replay or replacing any live chart state.
+    if (this.isReplayActive() && !this.replayRestoring) this.replayController?.exit();
     const attachedCorporateActions = this.corporateActionDataset;
     const attachedMarketTrades = this.marketTradeStore.getAll();
     const attachedMarketTradeDataset = attachedMarketTrades.length === 0 ? null : this.marketTradeStore.getDataset();
@@ -3308,17 +3345,27 @@ export class Chart {
   }
 
   public destroy(): void {
-    if (this.destroyed) {
+    if (this.destroyed || this.destroying) {
       return;
     }
-    this.emit("chartDestroy", { timestamp: Date.now() });
+    this.destroying = true;
+    const cleanupErrors: unknown[] = [];
+    try { this.emit("chartDestroy", { timestamp: Date.now() }); } catch (error) { cleanupErrors.push(error); }
     this.marketReplayController?.dispose();
     if (this.marketReplayController !== null) this.restoreMarketReplay();
     this.replayController?.dispose();
     this.replayController = null;
     this.alertEngine.dispose();
-    this.pluginRegistry.dispose();
-    for (const dispose of [...this.extensionDisposers]) dispose();
+    try {
+      this.pluginRegistry.dispose();
+    } catch (error) {
+      // Plugin cleanup errors are reported after the chart has released its
+      // renderer, listeners, and chart-owned calculation state.
+      cleanupErrors.push(error);
+    }
+    for (const dispose of [...this.extensionDisposers]) {
+      try { dispose(); } catch (error) { cleanupErrors.push(error); }
+    }
     this.destroyed = true;
     this.stopDatafeed();
     this.stopMarketTradeSource();
@@ -3385,6 +3432,9 @@ export class Chart {
     this.coordinateCache = null;
     this.renderer.dispose();
     this.listeners.clear();
+    this.destroyed = true;
+    this.destroying = false;
+    if (cleanupErrors.length > 0) throw new AggregateError(cleanupErrors, "Chart destruction completed with cleanup errors");
   }
 
   private scheduleObservedResize(width: number, height: number): void {

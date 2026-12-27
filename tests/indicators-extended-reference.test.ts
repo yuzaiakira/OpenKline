@@ -173,6 +173,67 @@ function refSupertrend(input: readonly Candle[], period: number, multiplier: num
   return result;
 }
 
+function refWmaAt(values: readonly number[], period: number, index: number): number {
+  let weighted = 0;
+  for (let offset = 0; offset < period; offset += 1) weighted += values[index - period + 1 + offset]! * (offset + 1);
+  return weighted / (period * (period + 1) / 2);
+}
+function refHullAt(values: readonly number[], period: number, index: number): number {
+  const half = Math.max(1, Math.floor(period / 2));
+  const root = Math.max(1, Math.floor(Math.sqrt(period)));
+  let weighted = 0;
+  for (let offset = 0; offset < root; offset += 1) {
+    const cursor = index - root + 1 + offset;
+    const difference = 2 * refWmaAt(values, half, cursor) - refWmaAt(values, period, cursor);
+    weighted += difference * (offset + 1);
+  }
+  return weighted / (root * (root + 1) / 2);
+}
+function refAroonAt(input: readonly Candle[], period: number, index: number): [number, number] {
+  let highAge = 0;
+  let lowAge = 0;
+  for (let age = 1; age <= period; age += 1) {
+    if (input[index - age]!.high > input[index - highAge]!.high) highAge = age;
+    if (input[index - age]!.low < input[index - lowAge]!.low) lowAge = age;
+  }
+  return [(period - highAge) / period * 100, (period - lowAge) / period * 100];
+}
+function refCmoAt(values: readonly number[], period: number, index: number): number {
+  let up = 0;
+  let down = 0;
+  for (let cursor = index - period + 1; cursor <= index; cursor += 1) {
+    const change = values[cursor]! - values[cursor - 1]!;
+    up += Math.max(change, 0);
+    down += Math.max(-change, 0);
+  }
+  return up + down === 0 ? 0 : (up - down) / (up + down) * 100;
+}
+function refCmfAt(input: readonly Candle[], period: number, index: number): number | null {
+  let flow = 0;
+  let volume = 0;
+  for (let cursor = index - period + 1; cursor <= index; cursor += 1) {
+    const candle = input[cursor]!;
+    if (candle.volume === undefined) return null;
+    const range = candle.high - candle.low;
+    const multiplier = range === 0 ? 0 : (2 * candle.close - candle.high - candle.low) / range;
+    flow += multiplier * candle.volume;
+    volume += candle.volume;
+  }
+  return volume === 0 ? null : flow / volume;
+}
+function refBandWidthAt(values: readonly number[], period: number, deviations: number, index: number): number | null {
+  const window = values.slice(index - period + 1, index + 1);
+  const mean = window.reduce((sum, value) => sum + value, 0) / period;
+  if (mean === 0) return null;
+  const variance = window.reduce((sum, value) => sum + (value - mean) ** 2, 0) / period;
+  return 2 * deviations * Math.sqrt(variance) / Math.abs(mean) * 100;
+}
+
+function assertIndicatorValue(actual: number | null | undefined, expected: number | null, label: string): void {
+  if (expected === null) assert.equal(actual, null, label);
+  else assert.ok(actual !== null && actual !== undefined && Math.abs(actual - expected) <= 1e-9 * Math.max(1, Math.abs(expected)), `${label}: ${actual} != ${expected}`);
+}
+
 const closes = Array.from({ length: 52 }, (_item, index) => 41 + Math.sin(index / 3) * 4 + index * 0.31 + Math.cos(index / 7));
 const input = candles(closes);
 
@@ -237,6 +298,64 @@ test("volatility and volume indicators match independent references and missing-
   const zeroVolume = candles([10, 11, 12], { volumes: [0, 0, 0] });
   assert.deepEqual(calculate("CMF", zeroVolume, { period: 2 }), [null, null, null]);
   assert.deepEqual(calculate("BOLLINGER_BAND_WIDTH", candles([0, 0, 0], { flatRange: true }), { period: 2, standardDeviations: 2 }), [null, null, null]);
+});
+
+test("large indicator windows match independent references at periods 1000 and 10000", () => {
+  for (const period of [1_000, 10_000]) {
+    const input = candles(Array.from({ length: period + Math.floor(Math.sqrt(period)) + 4 }, (_value, index) => 70 + Math.sin(index / 13) * 3 + Math.cos(index / 41) * 1.2 + index * 0.0007));
+    const index = input.length - 1;
+    const closesOnly = input.map((item) => item.close);
+    const aroonInstance = registry.create("AROON", { period });
+    aroonInstance.setInput(input);
+    const aroon = aroonInstance.getResult();
+    const [expectedUp, expectedDown] = refAroonAt(input, period, index);
+    assertIndicatorValue(outputValues(aroon, "up")[index], expectedUp, `Aroon Up period ${period}`);
+    assertIndicatorValue(outputValues(aroon, "down")[index], expectedDown, `Aroon Down period ${period}`);
+    aroonInstance.dispose();
+
+    assertIndicatorValue(calculate("WMA", input, { period })[index], refWmaAt(closesOnly, period, index), `WMA period ${period}`);
+    assertIndicatorValue(calculate("HMA", input, { period })[index], refHullAt(closesOnly, period, index), `HMA period ${period}`);
+    assertIndicatorValue(calculate("CMO", input, { period })[index], refCmoAt(closesOnly, period, index), `CMO period ${period}`);
+    assertIndicatorValue(calculate("CMF", input, { period })[index], refCmfAt(input, period, index), `CMF period ${period}`);
+    assertIndicatorValue(calculate("BOLLINGER_BAND_WIDTH", input, { period, standardDeviations: 2 })[index], refBandWidthAt(closesOnly, period, 2, index), `Band Width period ${period}`);
+
+    const incremental = registry.create("HMA", { period });
+    incremental.setInput(input.slice(0, -1));
+    incremental.update(input.at(-1)!);
+    assertIndicatorValue(outputValues(incremental.getResult())[index], refHullAt(closesOnly, period, index), `incremental HMA period ${period}`);
+    incremental.dispose();
+  }
+});
+
+test("large-window historical corrections use exact full recalculation semantics", () => {
+  const period = 10_000;
+  const original = candles(Array.from({ length: period + Math.floor(Math.sqrt(period)) + 12 }, (_value, index) => 70 + Math.sin(index / 13) * 3 + Math.cos(index / 41) * 1.2 + index * 0.0007));
+  const corrected = { ...original[2]!, close: original[2]!.close + 0.075, high: original[2]!.high + 0.075 };
+  const expectedInput = [...original];
+  expectedInput[2] = corrected;
+  const closesOnly = expectedInput.map((item) => item.close);
+  const index = expectedInput.length - 1;
+
+  const cases: ReadonlyArray<readonly [string, Record<string, unknown>, (result: IndicatorResult) => number | null, number | null]> = [
+    ["WMA", { period }, (result) => outputValues(result).at(-1) ?? null, refWmaAt(closesOnly, period, index)],
+    ["HMA", { period }, (result) => outputValues(result).at(-1) ?? null, refHullAt(closesOnly, period, index)],
+    ["AROON", { period }, (result) => outputValues(result, "up").at(-1) ?? null, refAroonAt(expectedInput, period, index)[0]],
+    ["CMO", { period }, (result) => outputValues(result).at(-1) ?? null, refCmoAt(closesOnly, period, index)],
+    ["CMF", { period }, (result) => outputValues(result).at(-1) ?? null, refCmfAt(expectedInput, period, index)],
+    ["BOLLINGER_BAND_WIDTH", { period, standardDeviations: 2 }, (result) => outputValues(result).at(-1) ?? null, refBandWidthAt(closesOnly, period, 2, index)],
+  ];
+  for (const [id, parameters, read, reference] of cases) {
+    const instance = registry.create(id, parameters);
+    instance.setInput(original);
+    instance.update(corrected);
+    assertIndicatorValue(read(instance.getResult()), reference, `${id} correction at period ${period}`);
+    instance.dispose();
+  }
+});
+
+test("HMA preserves invalid derived windows instead of substituting zero values", () => {
+  const extreme = candles([1e308, -1e308, 1e308, 1e308, 1e308, 1e308], { flatRange: true });
+  assert.deepEqual(calculate("HMA", extreme, { period: 2 }), new Array(extreme.length).fill(null));
 });
 
 test("all new indicators preserve full/incremental, replacement, correction, and snapshot equivalence", () => {

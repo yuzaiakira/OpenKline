@@ -1,0 +1,8 @@
+{
+  "name": "openkline-local-widget-consumer-fixture",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "check": "node ./check.mjs"
+  }
+}

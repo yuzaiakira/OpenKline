@@ -197,3 +197,64 @@ test("repeated create/dispose cycles return to an empty registration set without
     assert.equal(charts[1]!.crosshair.length, 1);
   }
 });
+
+test("an old unregister callback cannot remove a replacement chart with the same id", () => {
+  const first = new FakeChart([1_000, 2_000]);
+  const replacement = new FakeChart([1_500, 2_500]);
+  const peer = new FakeChart([1_000, 2_000]);
+  const controller = new ChartSynchronizationController({ crosshair: true });
+  const unregisterOld = controller.addChart("panel-1", first);
+  unregisterOld();
+  controller.addChart("panel-1", replacement);
+  controller.addChart("panel-2", peer);
+
+  unregisterOld();
+  replacement.emit("crosshairMove", { time: 2_400 });
+
+  assert.equal(controller.hasChart("panel-1"), true);
+  assert.deepEqual(peer.crosshair, [2_000]);
+  controller.destroy();
+});
+
+test("registration failure rolls back every subscription already acquired", () => {
+  const controller = new ChartSynchronizationController();
+  let activeSubscriptions = 0;
+  const target: ChartSynchronizationTarget = {
+    subscribe(name, _handler) {
+      if (name === "viewportChange") throw new Error("subscription setup failed");
+      activeSubscriptions += 1;
+      return () => { activeSubscriptions -= 1; };
+    },
+    setCrosshairAtTime: () => null,
+    setVisibleTimeRange: () => undefined,
+    getVisibleTimeRange: () => ({ from: null, to: null }),
+  };
+
+  assert.throws(() => controller.addChart("partial", target), /subscription setup failed/);
+  assert.equal(activeSubscriptions, 0);
+  assert.equal(controller.hasChart("partial"), false);
+  controller.destroy();
+});
+
+test("unregister attempts every cleanup even when one subscription disposer throws", () => {
+  const controller = new ChartSynchronizationController();
+  let disposed = 0;
+  const target: ChartSynchronizationTarget = {
+    subscribe(name) {
+      return () => {
+        disposed += 1;
+        if (name === "dataUpdated") throw new Error("cleanup failed");
+      };
+    },
+    setCrosshairAtTime: () => null,
+    setVisibleTimeRange: () => undefined,
+    getVisibleTimeRange: () => ({ from: null, to: null }),
+  };
+  const unregister = controller.addChart("throwing", target);
+
+  assert.throws(() => unregister(), /cleanup failed/);
+  assert.equal(disposed, 5);
+  assert.equal(controller.hasChart("throwing"), false);
+  unregister();
+  controller.destroy();
+});

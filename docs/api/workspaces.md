@@ -15,6 +15,13 @@ document stores plugin state and exact plugin versions, never plugin code.
 Persistence is intentionally adapter-neutral; serialize it through the
 application's approved storage or API layer.
 
+Plugin state is bounded finite JSON with validated keys and defensive
+snapshots. Restore requires the matching plugin ID and version to be installed
+first; imported workspace data never causes executable strings or packages to
+load. Widget composition and Studio workspace envelopes are separate
+version-1 application schemas and keep each chart's financial document
+independent.
+
 When present, the optional `volumeAnalytics` member stores chart-owned
 Estimated Volume Profile configuration: profile IDs, fixed or visible mode,
 the canonical UTC `[from, to)` range, allocation method, bin count, value-area

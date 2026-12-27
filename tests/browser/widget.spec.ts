@@ -270,3 +270,145 @@ test("widget scopes CSS and releases shared styles after independent instances a
   ]);
   expect(result.styleCountAfter).toBe(result.styleCountBefore);
 });
+
+test("plugin-owned indicator and drawing instances are removed with their registrations", async ({ page }) => {
+  await page.goto("/examples/vanilla/index.html");
+  const result = await page.evaluate(async () => {
+    const moduleUrl: string = "/dist/src/index.js";
+    const pluginsUrl: string = "/examples/plugins/reference-plugins.js";
+    const module = await import(moduleUrl);
+    const { createCloseOffsetIndicatorPlugin, createMarkerDrawingPlugin } = await import(pluginsUrl);
+    const root = document.createElement("div");
+    root.style.cssText = "width: 480px; height: 300px";
+    document.body.append(root);
+    const chart = module.createChart(root, { width: 480, height: 300 });
+    chart.setData([
+      { time: 1_000, open: 10, high: 12, low: 9, close: 11, volume: 5 },
+      { time: 2_000, open: 11, high: 13, low: 10, close: 12, volume: 6 },
+    ]);
+    const indicatorHandle = chart.installPlugin(createCloseOffsetIndicatorPlugin());
+    const drawingHandle = chart.installPlugin(createMarkerDrawingPlugin());
+    chart.addIndicator("EXAMPLE_CLOSE_OFFSET", { id: "owned-offset", pane: "new", parameters: { offset: 1 } });
+    chart.addDrawing("example-price-marker", { points: [{ time: 1_000, price: 11 }] });
+    const before = chart.serializeWorkspace();
+    indicatorHandle.dispose();
+    drawingHandle.dispose();
+    const after = chart.serializeWorkspace();
+    let indicatorUnavailable = false;
+    try { chart.addIndicator("EXAMPLE_CLOSE_OFFSET", { parameters: { offset: 1 } }); } catch { indicatorUnavailable = true; }
+    const drawingToolAvailable = chart.getDrawingTools().some((tool: { type: string }) => tool.type === "example-price-marker");
+    chart.destroy();
+    root.remove();
+    return {
+      beforeIndicatorCount: before.indicators.length,
+      beforeDrawingCount: before.drawings.drawings.length,
+      afterIndicatorCount: after.indicators.length,
+      afterDrawingCount: after.drawings.drawings.length,
+      indicatorUnavailable,
+      drawingToolAvailable,
+      canvases: root.querySelectorAll("canvas").length,
+    };
+  });
+
+  expect(result).toEqual({
+    beforeIndicatorCount: 1,
+    beforeDrawingCount: 1,
+    afterIndicatorCount: 0,
+    afterDrawingCount: 0,
+    indicatorUnavailable: true,
+    drawingToolAvailable: false,
+    canvases: 0,
+  });
+});
+
+test("failed Widget plugin activation rolls back earlier plugins, chart slots, styles, and DOM", async ({ page }) => {
+  await page.goto("/examples/vanilla/index.html");
+  const result = await page.evaluate(async () => {
+    const widgetUrl: string = "/dist/src/widget/index.js";
+    const pluginsUrl: string = "/examples/plugins/reference-plugins.js";
+    const { createOpenKlineWidget } = await import(widgetUrl);
+    const { createPersistentCommandPlugin, createFailingExamplePlugin } = await import(pluginsUrl);
+    const host = document.createElement("div");
+    host.style.cssText = "width: 420px; height: 300px";
+    document.body.append(host);
+    const stylesBefore = document.querySelectorAll("style[data-openkline-widget-style]").length;
+    let error = "";
+    try {
+      createOpenKlineWidget({
+        container: host,
+        layout: "two-horizontal",
+        plugins: [createPersistentCommandPlugin(), createFailingExamplePlugin()],
+      });
+    } catch (caught) {
+      error = caught instanceof Error ? caught.message : String(caught);
+    }
+    const output = {
+      error,
+      widgetCount: host.querySelectorAll("[data-openkline-widget]").length,
+      canvasCount: host.querySelectorAll("canvas").length,
+      styleCount: document.querySelectorAll("style[data-openkline-widget-style]").length,
+      stylesBefore,
+    };
+    host.remove();
+    return output;
+  });
+
+  expect(result.error).toContain("Intentional activation failure");
+  expect(result.widgetCount).toBe(0);
+  expect(result.canvasCount).toBe(0);
+  expect(result.styleCount).toBe(result.stylesBefore);
+});
+
+test("chart destruction completes renderer cleanup when a plugin cleanup callback fails", async ({ page }) => {
+  await page.goto("/examples/vanilla/index.html");
+  const result = await page.evaluate(async () => {
+    const moduleUrl: string = "/dist/src/index.js";
+    const module = await import(moduleUrl);
+    const root = document.createElement("div");
+    root.style.cssText = "width: 360px; height: 240px";
+    document.body.append(root);
+    const chart = module.createChart(root, { width: 360, height: 240 });
+    chart.installPlugin({
+      metadata: { id: "example.destroy-error", name: "Destroy error", version: "1.0.0", apiVersion: 1 },
+      setup: () => () => { throw new Error("owned cleanup failed"); },
+    });
+    let error = "";
+    try { chart.destroy(); } catch (caught) { error = caught instanceof Error ? caught.message : String(caught); }
+    chart.destroy();
+    const canvases = root.querySelectorAll("canvas").length;
+    root.remove();
+    return { error, canvases };
+  });
+
+  expect(result.error).toContain("Chart destruction completed with cleanup errors");
+  expect(result.canvases).toBe(0);
+});
+
+test("invalid Widget workspace import preserves the active replay and chart data", async ({ page }) => {
+  await page.goto("/examples/vanilla/index.html");
+  const result = await page.evaluate((inputCandles) => {
+    const moduleUrl: string = "/dist/src/widget/index.js";
+    return import(moduleUrl).then(({ createOpenKlineWidget }) => {
+      const host = document.createElement("div");
+      host.style.cssText = "width: 420px; height: 300px";
+      document.body.append(host);
+      const widget = createOpenKlineWidget({ container: host, data: inputCandles, dataIdentity: { symbol: "FIXTURE", timeframe: "1m" } });
+      widget.enterReplay({ startAt: inputCandles[8]?.time });
+      const originalTimes = widget.getChart().getData().map((candle: { time: number }) => candle.time);
+      const beforeReplay = widget.getReplay()?.getStatus();
+      let error = "";
+      try { widget.importWorkspace({ version: 99 }); } catch (caught) { error = caught instanceof Error ? caught.message : String(caught); }
+      const afterReplay = widget.getReplay()?.getStatus();
+      const afterTimes = widget.getChart().getData().map((candle: { time: number }) => candle.time);
+      widget.destroy();
+      host.remove();
+      return { error, beforeReplay, afterReplay, originalTimes, afterTimes, canvases: host.querySelectorAll("canvas").length };
+    });
+  }, candles);
+
+  expect(result.error).toMatch(/workspace|version|invalid/i);
+  expect(result.beforeReplay?.state).not.toBe("disposed");
+  expect(result.afterReplay?.state).toEqual(result.beforeReplay?.state);
+  expect(result.afterTimes).toEqual(result.originalTimes);
+  expect(result.canvases).toBe(0);
+});

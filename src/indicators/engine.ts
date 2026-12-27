@@ -225,6 +225,11 @@ class ManagedIndicator implements IndicatorInstance {
     if (
       !usesTrustedBuiltInCalculator(this.definition)
       || calculateIncremental === undefined
+      // Replaying a correction one candle at a time without a restorable
+      // state can repeatedly scan and copy the same rolling window. Stateful
+      // definitions get exact suffix replay; stateless definitions use their
+      // deterministic full calculation below instead.
+      || this.definition.initializeIncrementalState === undefined
       || changedIndex < 0
       || changedIndex >= input.length
     ) return false;

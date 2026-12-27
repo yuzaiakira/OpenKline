@@ -278,3 +278,38 @@ rendering-gap correction, pane-height allocation, and experimental style
 previews do not close the broader accessibility, visual-surface, or lifecycle
 backlog without the corresponding evidence. The compatibility matrix still
 has environment/browser-specific failures documented in the Task 10 report.
+
+## Task 11 status update
+
+The implementation and verification matrix is in
+[`15-task-11-implementation-and-verification.md`](15-task-11-implementation-and-verification.md).
+
+- **Million-candle indicator memory — TARGET MET for the defined calculation
+  workload.** The simultaneous all-29, one-million-candle profile completes
+  within `--max-old-space-size=4096` with 3.617 GB retained heap and 4.082 GB
+  peak process RSS. Output point objects dominate the remaining heap. Public
+  snapshot clones and chart-side projections were not included, so this is not
+  a general chart memory guarantee.
+- **Plugin and synchronization ownership — FIXED AND TESTED.** Installation
+  generations protect plugin handles, callbacks, resources, and state. Chart
+  synchronization registrations use the same stale-cleanup protection. The
+  Mobile Chrome same-ID pending-destroy regression passes.
+- **Widget and workspace lifecycle — HARDENED.** Chart-slot generations ignore
+  late requests and replay/storage results after replacement or destruction.
+  Workspace structure is validated before live mutation; apply-stage rollback
+  across arbitrary host side effects remains best effort.
+- **OK-008/OK-018 — AVAILABLE BROWSER MATRIX PASSED WITH EXPLICIT LIMITS.** The
+  pinned Core compatibility run passed 420 cases with 64 skipped and no
+  failures. Eleven skips identify Firefox environments without WebGL2; actual
+  Firefox WebGL2 rendering is not claimed. The React matrix passed 439 with
+  one expected skip. Physical devices and screen readers remain unverified.
+- **OK-005, OK-006, and OK-020 — STILL PARTIAL.** Task 09 Canvas2D correction,
+  chronological append, software-WebGL drawing-heavy frame, broader dense
+  chart, and Studio residual heap targets remain open with their original
+  measurements. Completing indicator calculation under the Node heap limit
+  does not close browser or renderer memory work.
+- **Widget distribution — OWNER REVIEW.** A separate optional Widget package
+  is proposed, but the Widget entry remains internal and absent from protected
+  exports. No stable API or release claim is made.
+- **Commercial and release gates — unchanged.** No package was published and
+  no release or commercial redistribution clearance was asserted.

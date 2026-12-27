@@ -40,6 +40,13 @@ baseline update. Required additions, removals, changed parameter/return types,
 optional-to-required changes, changed property types, and removed overloads
 remain compatibility failures.
 
+Task 11 keeps the protected root export baseline and version-1 workspace
+schema unchanged. Plugin lifecycle and Widget rollback improvements are
+internal behavior changes. The Widget remains an internal entry point; the
+separate `@openkline/widget` proposal in
+`docs/architecture/widget-foundation.md` is not an implemented export or a
+stable API announcement.
+
 Phase 16.4.5 recorded an additive-only baseline adoption for the historical
 `Chart` / `WorkspaceDocument` / `WorkspaceRestoreOptions` hash drift in
 `docs/reviews/public-api-baseline-adoption-phase-16-4-5.md`. That adoption

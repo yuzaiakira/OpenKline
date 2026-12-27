@@ -360,8 +360,9 @@ test.describe("independently designed OpenKline example", () => {
     await expect.poll(() => page.evaluate(() => window.__openklineDemo.state.gridOpacity)).toBe(28);
   });
 
-  test("keeps comparison, templates, and eraser controls connected to chart state", async ({ page }) => {
+  test("keeps comparison, templates, and eraser controls connected to chart state", async ({ page }, testInfo) => {
     test.skip(test.info().project.name === "mobile-chrome", "Comparison and workspace-template controls are desktop-only in this Workbench layout");
+    if (testInfo.project.name === "mobile-safari") await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto(route, { waitUntil: "networkidle" });
 
     await page.locator("#compare-button").click();
@@ -407,8 +408,9 @@ test.describe("independently designed OpenKline example", () => {
     await expect(page.locator("#right-sidebar")).not.toHaveClass(/mobile-open/);
   });
 
-  test("resizes and persists the desktop right sidebar", async ({ page }) => {
+  test("resizes and persists the desktop right sidebar", async ({ page }, testInfo) => {
     test.skip(test.info().project.name === "mobile-chrome", "Sidebar resizing is a desktop interaction; mobile sidebar access is covered separately");
+    if (testInfo.project.name === "mobile-safari") await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto(route, { waitUntil: "networkidle" });
     const sidebar = page.locator("#right-sidebar");
     const handle = page.locator("#sidebar-resizer");
@@ -534,8 +536,9 @@ test.describe("independently designed OpenKline example", () => {
     await expect.poll(() => page.evaluate(() => window.__openklineDemo.chart.getPriceScaleState().activeMode)).toBe("logarithmic");
   });
 
-  test("connects Auto, Fit, and Reset controls to the real viewport engine", async ({ page }) => {
+  test("connects Auto, Fit, and Reset controls to the real viewport engine", async ({ page }, testInfo) => {
     test.skip(test.info().project.name === "mobile-chrome", "Desktop header viewport controls are collapsed in the mobile layout");
+    if (testInfo.project.name === "mobile-safari") await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto(route, { waitUntil: "networkidle" });
     await page.waitForFunction(() => Boolean((globalThis as { __openklineChartWorkbenchChart?: unknown }).__openklineChartWorkbenchChart));
     const initial = await page.evaluate(() => {
@@ -666,7 +669,8 @@ test.describe("independently designed OpenKline example", () => {
     await page.keyboard.press("Escape");
   });
 
-  test("creates every canonical drawing through its rendered toolbar workflow", async ({ page }) => {
+  test("creates every canonical drawing through its rendered toolbar workflow", async ({ page }, testInfo) => {
+    test.skip(testInfo.project.name === "mobile-safari", "The 96-tool exhaustive pointer matrix is covered in desktop engines; mobile engines use representative touch workflows");
     test.setTimeout(120_000);
     const pageErrors: string[] = [];
     const consoleErrors: string[] = [];
@@ -759,6 +763,44 @@ test.describe("independently designed OpenKline example", () => {
     }
     expect(pageErrors).toEqual([]);
     expect(consoleErrors).toEqual([]);
+  });
+
+  test("mobile touch creates a drawing through the scrollable tool rail", async ({ page }, testInfo) => {
+    test.skip(!testInfo.project.name.startsWith("mobile-"), "This case verifies touch interaction in mobile browser emulation");
+    await page.goto(route, { waitUntil: "networkidle" });
+    await expect(page.locator("#chart-host canvas")).toHaveCount(1);
+    const trend = page.locator('[data-group="trend"]');
+    const railLayout = await page.evaluate(() => {
+      const rail = document.querySelector<HTMLElement>(".left-rail")!;
+      const groups = document.querySelector<HTMLElement>("#drawing-groups")!;
+      const footer = document.querySelector<HTMLElement>(".rail-footer")!;
+      return {
+        groupsCanScroll: groups.scrollHeight > groups.clientHeight && groups.clientHeight > 0,
+        groupsDoNotOverlapFooter: groups.getBoundingClientRect().bottom <= footer.getBoundingClientRect().top + 1,
+        footerFitsRail: footer.getBoundingClientRect().bottom <= rail.getBoundingClientRect().bottom + 1,
+      };
+    });
+    expect(railLayout).toEqual({ groupsCanScroll: true, groupsDoNotOverlapFooter: true, footerFitsRail: true });
+    await trend.scrollIntoViewIfNeeded();
+    await trend.tap();
+    const tool = page.locator('.drawing-menu [data-start-tool="trend-line"]');
+    await expect(tool).toBeVisible();
+    await tool.tap();
+    const positions = await page.evaluate(() => {
+      const canvas = document.querySelector<HTMLCanvasElement>("#chart-host canvas");
+      const pane = window.__openklineChartWorkbenchChart.getPrimaryDrawingPaneBounds();
+      if (canvas === null || pane === null) throw new Error("Chart drawing pane is unavailable");
+      const rect = canvas.getBoundingClientRect();
+      return [0.32, 0.68].map((ratio) => ({
+        x: rect.left + pane.left + (pane.right - pane.left) * ratio,
+        y: rect.top + pane.top + (pane.bottom - pane.top) * 0.5,
+      }));
+    });
+    await page.touchscreen.tap(positions[0]!.x, positions[0]!.y);
+    await page.touchscreen.tap(positions[1]!.x, positions[1]!.y);
+    await expect.poll(() => page.evaluate(() => window.__openklineChartWorkbenchChart.getDrawings().length)).toBe(1);
+    const type = await page.evaluate(() => window.__openklineChartWorkbenchChart.getDrawings()[0]?.type);
+    expect(type).toBe("trend-line");
   });
 
   test("keeps settings drafts across tabs and applies coordinate/style edits as one commit", async ({ page }) => {

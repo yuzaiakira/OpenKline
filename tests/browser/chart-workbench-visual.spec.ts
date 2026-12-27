@@ -95,9 +95,22 @@ test.describe("Chart Workbench design system and layout", () => {
     await expect(page.locator(".icon-card").first().locator(".preview-cell")).toHaveCount(8);
     await expect(page.locator(".icon-card .preview-cell[data-state=active]").first()).toBeVisible();
     await expect(page.locator(".icon-card .preview-cell[data-state=disabled]").first()).toBeVisible();
-    const darkScreenshot = testInfo.outputPath("complete-icon-gallery-dark.png");
-    await page.screenshot({ path: darkScreenshot, fullPage: true });
-    await testInfo.attach("complete-icon-gallery-dark", { path: darkScreenshot, contentType: "image/png" });
+    const captureGallery = async (theme: "dark" | "light") => {
+      if (testInfo.project.name === "mobile-safari") {
+        for (const [position, scrollTop] of [["top", 0], ["lower", Number.MAX_SAFE_INTEGER]] as const) {
+          await page.evaluate((nextScrollTop) => { document.scrollingElement!.scrollTop = nextScrollTop; }, scrollTop);
+          const screenshot = testInfo.outputPath(`icon-gallery-${theme}-${position}.png`);
+          await page.screenshot({ path: screenshot, fullPage: false });
+          await testInfo.attach(`icon-gallery-${theme}-${position}`, { path: screenshot, contentType: "image/png" });
+        }
+        await page.evaluate(() => { document.scrollingElement!.scrollTop = 0; });
+        return;
+      }
+      const screenshot = testInfo.outputPath(`complete-icon-gallery-${theme}.png`);
+      await page.screenshot({ path: screenshot, fullPage: true });
+      await testInfo.attach(`complete-icon-gallery-${theme}`, { path: screenshot, contentType: "image/png" });
+    };
+    await captureGallery("dark");
     await page.locator("#icon-search").fill("pitchfork");
     await expect(page.locator("#icon-count")).toContainText("icons");
     expect(await page.locator(".icon-card").count()).toBeGreaterThan(0);
@@ -106,13 +119,12 @@ test.describe("Chart Workbench design system and layout", () => {
     await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
     await expect(page.locator(".preview-light").first()).toBeVisible();
     await expect(page.locator(".preview-dark").first()).toBeVisible();
-    const lightScreenshot = testInfo.outputPath("complete-icon-gallery-light.png");
-    await page.screenshot({ path: lightScreenshot, fullPage: true });
-    await testInfo.attach("complete-icon-gallery-light", { path: lightScreenshot, contentType: "image/png" });
+    await captureGallery("light");
   });
 
   test("dark desktop keeps the chart shell, search, watchlist, and sidebar usable", async ({ page }, testInfo) => {
     test.skip(testInfo.project.name === "mobile-chrome", "This case verifies desktop-only Workbench shell geometry; mobile layout has separate responsive and drawing coverage");
+    if (testInfo.project.name === "mobile-safari") await page.setViewportSize({ width: 1440, height: 900 });
     const consoleErrors: string[] = [];
     const pageErrors: string[] = [];
     page.on("console", (message) => { if (message.type() === "error") consoleErrors.push(message.text()); });
@@ -174,6 +186,7 @@ test.describe("Chart Workbench design system and layout", () => {
   });
 
   test("replay and drawing-menu controls remain accessible", async ({ page }, testInfo) => {
+    if (testInfo.project.name === "mobile-safari") await page.setViewportSize({ width: 1440, height: 900 });
     await assertWorkspace(page, "dark");
     await page.locator("#replay-button").click();
     await expect(page.locator('[data-floating-menu="replay"]')).toBeVisible();
@@ -262,6 +275,7 @@ test.describe("Chart Workbench design system and layout", () => {
   });
 
   test("light desktop preserves the same density and theme-aware controls", async ({ page }, testInfo) => {
+    if (testInfo.project.name === "mobile-safari") await page.setViewportSize({ width: 1440, height: 900 });
     await assertWorkspace(page, "dark");
     await page.locator("#theme-button").click();
     await expect(page.locator("html")).toHaveAttribute("data-theme", "light");

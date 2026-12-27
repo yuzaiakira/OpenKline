@@ -84,6 +84,27 @@ screen-reader certification remains open.
 - Browser tests: `tests/browser/widget-developer-integration.spec.ts`,
   `tests/browser/widget-quality-gates.spec.ts`,
   `tests/react-browser/widget-integration.spec.ts`
+- Local ESM consumer: `examples/widget-consumer/` imports the current internal
+  entry in Node without React or Studio. Run it after `npm run build` with
+  `npm --prefix examples/widget-consumer run check`.
+
+## Host-owned customization
+
+Use the validated Widget options for features, indicator and drawing choices,
+labels, chart theme, direction, plugin definitions, and storage. Provide a
+`Datafeed` plus its query from the host when market data is needed; provider
+credentials and connection objects stay outside workspace documents. External
+CSS mode lets a host place the scoped stylesheet under its own CSP policy.
+Responsive size follows the container through the existing chart resize
+observer. Multiple Widgets have separate Chart slots, plugin registries, and
+style reference counts.
+
+On construction failure, the Widget releases already created slots, plugin
+registrations, subscriptions, and its stylesheet reference before returning
+the setup error. `destroy()` attempts all owned cleanup paths and then removes
+the root even when one cleanup callback reports an error. Repeated calls remain
+safe. Host event listeners and plugin-owned asynchronous work still need to
+follow their documented unsubscribe/cancellation contracts.
 
 ## PROPOSAL — NOT A PUBLISHED API
 

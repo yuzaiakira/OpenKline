@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>OpenKline Plugin Playground</title>
+    <link rel="stylesheet" href="./plugin-playground.css" />
+  </head>
+  <body>
+    <main class="playground">
+      <header class="intro">
+        <div>
+          <p class="eyebrow">INTERNAL DEVELOPMENT FIXTURE</p>
+          <h1>Plugin Playground</h1>
+          <p>Install reviewed in-process plugins on either independent chart. Use the controls to inspect metadata, commands, state, rollback, and disposal.</p>
+        </div>
+        <label class="ok-field-label">Theme
+          <select class="ok-field" id="theme-choice"><option value="dark">Dark</option><option value="light">Light</option></select>
+        </label>
+      </header>
+
+      <section class="charts" aria-label="Independent chart instances">
+        <article class="chart-card"><header><h2>Chart A</h2><span id="chart-a-summary">Loading</span></header><div id="chart-a" class="chart-host" aria-label="Chart A"></div></article>
+        <article class="chart-card"><header><h2>Chart B</h2><span id="chart-b-summary">Loading</span></header><div id="chart-b" class="chart-host" aria-label="Chart B"></div></article>
+      </section>
+
+      <section class="manager ok-panel" aria-labelledby="manager-title">
+        <div class="manager-heading"><div><p class="eyebrow">CHART-SCOPED REGISTRY</p><h2 id="manager-title">Installed plugins</h2><p>Each chart owns a separate registry and separate plugin state.</p></div><div class="command-actions"><button class="ok-button" id="run-command">Run preference command</button><button class="ok-button ok-button--quiet" id="copy-state">Copy saved state A → B</button></div></div>
+        <div class="error-message" id="plugin-status" role="status" aria-live="polite">Ready</div>
+        <div class="plugin-list" id="plugin-list" aria-label="Plugin catalog and installation status"></div>
+        <section class="commands-panel" aria-label="Registered plugin commands">
+          <h3>Commands</h3><ul id="command-list"><li>No plugin commands installed.</li></ul>
+        </section>
+      </section>
+    </main>
+    <script type="module" src="./plugin-playground.js"></script>
+  </body>
+</html>

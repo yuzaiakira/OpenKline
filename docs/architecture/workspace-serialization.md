@@ -26,6 +26,22 @@ versioned storage, authentication, encryption, retention, and migration policy.
 Do not deserialize executable functions or treat a workspace as a plugin
 package.
 
+Ownership boundaries remain distinct: a chart `WorkspaceDocument` stores one
+Chart's financial presentation; Widget composition stores layout, stable chart
+IDs, active selection, and synchronization preferences; Studio adds its own
+application-level watchlist and panel records; host adapters own persistence
+and actual datafeed/provider connections. Credentials, callbacks, caches, and
+provider sockets are not serialized. Chart-specific series, indicators,
+drawings, and replay visibility remain isolated per chart.
+
+Import validates schema, plugin/indicator availability and versions, scripts,
+drawings, and serializable values before exiting replay or replacing live
+Chart state. Widget parses before cancelling its current request or clearing
+slot state. Validation errors preserve the existing workspace. An apply-stage
+failure after mutation starts cannot roll back arbitrary external datafeed
+effects; the host should keep its saved document and can retry from the
+workspace snapshot after correcting the failing registration.
+
 Task 10 indicator definitions use the existing `indicators` records, including
 the canonical ID, independent instance ID, validated parameters, pane ID,
 visibility, and output styles. No workspace version or schema field changed.

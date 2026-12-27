@@ -217,25 +217,44 @@ class InternalWidgetController implements InternalWidget {
 
     const ids = stableChartIds(chartCountForLayout(this.layout));
     this.activeChartId = ids[0]!;
-    for (const id of ids) {
-      const seed: {
-        data?: readonly Candle[];
-        dataIdentity?: WidgetDataIdentity;
-        datafeed?: Datafeed | null;
-        datafeedQuery?: WidgetDatafeedQuery | null;
-      } = {};
-      if (id === this.activeChartId) {
-        if (options.data !== undefined) seed.data = options.data;
-        const identity = normalizeWidgetIdentity(options.dataIdentity);
-        if (identity !== undefined) seed.dataIdentity = identity;
-        if (options.datafeed !== undefined) seed.datafeed = options.datafeed;
-        if (options.datafeedQuery !== undefined) seed.datafeedQuery = normalizeWidgetDatafeedQuery(options.datafeedQuery);
+    try {
+      for (const id of ids) {
+        const seed: {
+          data?: readonly Candle[];
+          dataIdentity?: WidgetDataIdentity;
+          datafeed?: Datafeed | null;
+          datafeedQuery?: WidgetDatafeedQuery | null;
+        } = {};
+        if (id === this.activeChartId) {
+          if (options.data !== undefined) seed.data = options.data;
+          const identity = normalizeWidgetIdentity(options.dataIdentity);
+          if (identity !== undefined) seed.dataIdentity = identity;
+          if (options.datafeed !== undefined) seed.datafeed = options.datafeed;
+          if (options.datafeedQuery !== undefined) seed.datafeedQuery = normalizeWidgetDatafeedQuery(options.datafeedQuery);
+        }
+        this.createSlot(id, seed);
       }
-      this.createSlot(id, seed);
+      this.refreshActiveMarkers();
+      this.attachQuoteProvider();
+      this.setStatus(this.activeSlot().hasData ? "ready" : "empty");
+    } catch (error) {
+      this.destroyed = true;
+      const cleanupErrors: unknown[] = [];
+      for (const cleanup of this.domCleanups.splice(0).reverse()) {
+        try { cleanup(); } catch (cleanupError) { cleanupErrors.push(cleanupError); }
+      }
+      for (const id of [...this.slots.keys()].reverse()) {
+        try { this.unregisterSync(id); } catch (cleanupError) { cleanupErrors.push(cleanupError); }
+        try { this.slots.get(id)?.destroy(); } catch (cleanupError) { cleanupErrors.push(cleanupError); }
+        this.slots.delete(id);
+      }
+      try { this.syncController.destroy(); } catch (cleanupError) { cleanupErrors.push(cleanupError); }
+      try { this.comparisonEngine.dispose(); } catch (cleanupError) { cleanupErrors.push(cleanupError); }
+      try { this.releaseStyles(); } catch (cleanupError) { cleanupErrors.push(cleanupError); }
+      this.root.remove();
+      if (cleanupErrors.length > 0) throw new AggregateError([error, ...cleanupErrors], "Widget initialization and rollback failed");
+      throw error;
     }
-    this.refreshActiveMarkers();
-    this.attachQuoteProvider();
-    this.setStatus(this.activeSlot().hasData ? "ready" : "empty");
     // Defer readiness so hosts can subscribe synchronously after createOpenKlineWidget returns.
     this.scheduleReadyEvent();
   }
@@ -693,27 +712,31 @@ class InternalWidgetController implements InternalWidget {
   public destroy(): void {
     if (this.destroyed) return;
     this.destroyed = true;
+    const cleanupErrors: unknown[] = [];
     for (const list of this.objectTreeLists.values()) list.dispose();
     this.objectTreeLists.clear();
-    this.closeOpenModal();
+    try { this.closeOpenModal(); } catch (error) { cleanupErrors.push(error); }
     this.storageRequest?.abort();
     this.storageRequest = null;
-    this.quoteUnsubscribe?.();
+    try { this.quoteUnsubscribe?.(); } catch (error) { cleanupErrors.push(error); }
     this.quoteUnsubscribe = null;
-    for (const cleanup of this.domCleanups.splice(0)) cleanup();
-    for (const id of [...this.slots.keys()]) {
-      this.unregisterSync(id);
-      this.slots.get(id)?.destroy();
+    for (const cleanup of this.domCleanups.splice(0).reverse()) {
+      try { cleanup(); } catch (error) { cleanupErrors.push(error); }
+    }
+    for (const id of [...this.slots.keys()].reverse()) {
+      try { this.unregisterSync(id); } catch (error) { cleanupErrors.push(error); }
+      try { this.slots.get(id)?.destroy(); } catch (error) { cleanupErrors.push(error); }
       this.slots.delete(id);
     }
-    this.syncController.destroy();
-    this.comparisonEngine.dispose();
-    this.releaseStyles();
+    try { this.syncController.destroy(); } catch (error) { cleanupErrors.push(error); }
+    try { this.comparisonEngine.dispose(); } catch (error) { cleanupErrors.push(error); }
+    try { this.releaseStyles(); } catch (error) { cleanupErrors.push(error); }
     this.root.remove();
     this.status = "destroyed";
     this.error = null;
-    this.emit({ type: "destroyed" });
+    try { this.emit({ type: "destroyed" }); } catch (error) { cleanupErrors.push(error); }
     this.listeners.clear();
+    if (cleanupErrors.length > 0) throw new AggregateError(cleanupErrors, "Widget destruction completed with cleanup errors");
   }
 
   private createSlot(

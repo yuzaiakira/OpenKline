@@ -114,19 +114,33 @@ export class ChartSlot {
     options.grid.append(this.slotElement);
 
     this.chart = createChart(this.chartContainer, options.chartOptions);
-    const base = this.chart.addCandlestickSeries({
-      id: BASE_SERIES_ID,
-      title: "Price",
-      style: { visible: this.chartType === "candlestick" },
-    });
-    if (options.data !== undefined) base.setData(options.data);
-    for (const plugin of options.plugins ?? []) this.pluginHandles.push(this.chart.installPlugin(plugin));
-    this.hasData = this.chart.getData().length > 0;
-    this.attachSubscriptions();
-    this.syncPresentation();
-    this.renderHeader();
-    if (this.datafeed !== null && this.datafeedQuery !== null) {
-      void this.setDatafeed(this.datafeed, this.datafeedQuery).catch(() => undefined);
+    try {
+      const base = this.chart.addCandlestickSeries({
+        id: BASE_SERIES_ID,
+        title: "Price",
+        style: { visible: this.chartType === "candlestick" },
+      });
+      if (options.data !== undefined) base.setData(options.data);
+      for (const plugin of options.plugins ?? []) this.pluginHandles.push(this.chart.installPlugin(plugin));
+      this.hasData = this.chart.getData().length > 0;
+      this.attachSubscriptions();
+      this.syncPresentation();
+      this.renderHeader();
+      if (this.datafeed !== null && this.datafeedQuery !== null) {
+        void this.setDatafeed(this.datafeed, this.datafeedQuery).catch(() => undefined);
+      }
+    } catch (error) {
+      const cleanupErrors: unknown[] = [];
+      for (const unsubscribe of this.subscriptions.splice(0).reverse()) {
+        try { unsubscribe(); } catch (cleanupError) { cleanupErrors.push(cleanupError); }
+      }
+      for (const handle of this.pluginHandles.splice(0).reverse()) {
+        try { handle.dispose(); } catch (cleanupError) { cleanupErrors.push(cleanupError); }
+      }
+      try { this.chart.destroy(); } catch (cleanupError) { cleanupErrors.push(cleanupError); }
+      this.slotElement.remove();
+      if (cleanupErrors.length > 0) throw new AggregateError([error, ...cleanupErrors], `Chart slot ${this.id} setup and rollback failed`);
+      throw error;
     }
   }
 
@@ -160,8 +174,8 @@ export class ChartSlot {
     this.replayUnsubscribe?.();
     this.replayApi = this.chart.createReplay({ source, ...options });
     this.replayApi.start();
-    this.replayUnsubscribe = this.replayApi.subscribe(() => this.onStateChange());
-    this.onStateChange();
+    this.replayUnsubscribe = this.replayApi.subscribe(() => { if (!this.destroyed) this.onStateChange(); });
+    if (!this.destroyed) this.onStateChange();
     return this.replayApi;
   }
 
@@ -329,15 +343,16 @@ export class ChartSlot {
   }
 
   public importWorkspace(value: unknown): WorkspaceRestoreResult {
-    this.cancelPendingRequest();
-    this.exitReplay();
     const parsed = parseWorkspace(value);
-    if (this.datafeed !== null) this.chart.stopDatafeed();
-    this.datafeed = null;
-    this.datafeedQuery = null;
+    this.cancelPendingRequest();
+    const result = this.chart.restoreWorkspace(value, { missingPlugins: "skip", missingIndicators: "skip" });
     this.indicatorApis.clear();
     this.indicatorKinds.clear();
-    const result = this.chart.restoreWorkspace(value, { missingPlugins: "skip", missingIndicators: "skip" });
+    this.replayUnsubscribe?.();
+    this.replayUnsubscribe = null;
+    this.replayApi = null;
+    this.datafeed = null;
+    this.datafeedQuery = null;
     this.rebindPresentation();
     this.symbol = parsed.metadata?.symbol ?? null;
     this.timeframe = parsed.metadata?.timeframe ?? null;
@@ -358,16 +373,22 @@ export class ChartSlot {
     if (this.destroyed) return;
     this.destroyed = true;
     this.cancelPendingRequest();
-    this.exitReplay();
+    const cleanupErrors: unknown[] = [];
+    try { this.exitReplay(); } catch (error) { cleanupErrors.push(error); }
     if (this.datafeed !== null) {
-      this.chart.stopDatafeed();
+      try { this.chart.stopDatafeed(); } catch (error) { cleanupErrors.push(error); }
       this.datafeed = null;
       this.datafeedQuery = null;
     }
-    for (const unsubscribe of this.subscriptions.splice(0)) unsubscribe();
-    for (const handle of this.pluginHandles.splice(0)) handle.dispose();
-    this.chart.destroy();
+    for (const unsubscribe of this.subscriptions.splice(0).reverse()) {
+      try { unsubscribe(); } catch (error) { cleanupErrors.push(error); }
+    }
+    for (const handle of this.pluginHandles.splice(0).reverse()) {
+      try { handle.dispose(); } catch (error) { cleanupErrors.push(error); }
+    }
+    try { this.chart.destroy(); } catch (error) { cleanupErrors.push(error); }
     this.slotElement.remove();
+    if (cleanupErrors.length > 0) throw new AggregateError(cleanupErrors, `Chart slot ${this.id} cleanup failed`);
   }
 
   public hasPendingDataRequest(): boolean {
@@ -407,6 +428,7 @@ export class ChartSlot {
 
   private subscribe<Name extends ChartEventName>(name: Name, callback?: (event: ChartEvents[Name]) => void): void {
     const unsubscribe = this.chart.subscribe(name, (event) => {
+      if (this.destroyed) return;
       callback?.(event);
       this.onEvent(this.id, name, event);
     });

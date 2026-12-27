@@ -38,6 +38,18 @@ rsi.dispose();
 | `ADX` | `period` | `adx`, `plusDi`, `minusDi` |
 | `DONCHIAN_CHANNELS` | `period` | `upper`, `middle`, `lower` |
 | `KELTNER_CHANNELS` | `period`, `multiplier` | `upper`, `middle`, `lower` |
+| `WMA` | `period` | `value` |
+| `RMA` | `period` | `value` |
+| `DEMA` | `period` | `value` |
+| `TEMA` | `period` | `value` |
+| `HMA` | `period` | `value` |
+| `SUPERTREND` | `period`, `multiplier` | `value` |
+| `AROON` | `period` | `up`, `down` |
+| `STOCH_RSI` | `rsiPeriod`, `stochPeriod`, `kSmoothing`, `dPeriod` | `k`, `d` |
+| `CMO` | `period` | `value` |
+| `TRIX` | `period` | `value` |
+| `CMF` | `period` | `value` |
+| `BOLLINGER_BAND_WIDTH` | `period`, `standardDeviations` | `value` |
 
 All periods are positive integers. MACD requires `fastPeriod < slowPeriod`.
 `standardDeviations` is finite and non-negative. VWAP rejects missing or
@@ -50,6 +62,12 @@ ADX exposes trend strength and aligned directional-index outputs; Donchian and
 Keltner are overlay channel definitions. Channel outputs are marked as upper
 and lower bands so the existing renderer can fill them without a separate
 scale or interaction implementation.
+
+The 12 extended definitions are in the same registry and use the same result,
+correction, snapshot, and chart-series contracts. Their formula variants,
+seeding, warm-up indexes, missing-volume behavior, defaults, and large-window
+calculation notes are documented in
+[`Indicator Engine Architecture`](../architecture/indicator-engine.md#extended-formula-and-missing-data-conventions).
 
 ## Warm-up and missing values
 

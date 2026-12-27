@@ -40,6 +40,16 @@ test("Studio interactive controls expose names, keyboard focus, status, and dial
   await expect(dialog).toBeHidden();
 });
 
+test("Studio publishes active chart readiness before enabling drawing actions", async ({ page }) => {
+  await page.goto("/");
+  const workspace = page.getByRole("region", { name: "OpenKline multi-chart workspace" });
+  await expect(workspace).toHaveAttribute("data-studio-active-chart-ready", "true");
+  const trend = page.getByRole("button", { name: "Trend", exact: true });
+  await expect(trend).toBeEnabled();
+  await tapStudioControl(page, trend);
+  await expect(trend).toHaveAttribute("aria-pressed", "true");
+});
+
 test("Canvas charts expose a text summary and dialogs restore focus on Escape", async ({ page }) => {
   await page.goto("/");
   const canvas = studioChartCanvas(page).first();

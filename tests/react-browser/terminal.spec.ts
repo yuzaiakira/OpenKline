@@ -133,6 +133,7 @@ test.describe("OpenKline terminal", () => {
 
   test("supports command navigation, toolbar personalization, drawing favorites, and local workspaces", async ({ page }) => {
     await page.goto("/terminal");
+    await expect(page.locator("[data-terminal-chart] canvas").first()).toBeVisible();
     await page.keyboard.press("Control+K");
     const palette = page.getByRole("dialog", { name: "Command palette" });
     await expect(palette).toBeVisible();

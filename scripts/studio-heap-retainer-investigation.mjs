@@ -27,6 +27,7 @@ const longIdleMs = Number(process.env.OPENKLINE_HEAP_LONG_IDLE_MS ?? 30_000);
 const snapshotCycles = new Set((process.env.OPENKLINE_HEAP_SNAPSHOT_CYCLES ?? "1,5,10,20")
   .split(",").map((value) => Number(value.trim())).filter(Number.isInteger));
 const captureSnapshots = process.env.OPENKLINE_HEAP_SNAPSHOTS === "1";
+const nextDist = process.env.OPENKLINE_HEAP_NEXT_DIST ?? ".next-heap-bench";
 const npmBinary = "npm";
 const nextCliPath = join(projectDirectory, "node_modules/next/dist/bin/next");
 
@@ -34,16 +35,16 @@ mkdirSync(artifactDirectory, { recursive: true });
 
 const build = spawn(npmBinary, ["run", "build"], {
   cwd: projectDirectory,
-  stdio: ["ignore", "pipe", "pipe"],
-  env: { ...process.env, OPENKLINE_NEXT_DIST: ".next-heap-bench" },
+  stdio: ["ignore", "inherit", "inherit"],
+  env: { ...process.env, OPENKLINE_NEXT_DIST: nextDist },
 });
 const buildStatus = await waitForChild(build, 180_000, "Next production build");
 if (buildStatus !== 0) throw new Error(`Next production build failed with status ${buildStatus}`);
 
 const server = spawn(process.execPath, [nextCliPath, "start", "--port", String(port)], {
   cwd: projectDirectory,
-  stdio: ["ignore", "pipe", "pipe"],
-  env: { ...process.env, OPENKLINE_NEXT_DIST: ".next-heap-bench" },
+  stdio: ["ignore", "inherit", "inherit"],
+  env: { ...process.env, OPENKLINE_NEXT_DIST: nextDist },
 });
 let browser;
 

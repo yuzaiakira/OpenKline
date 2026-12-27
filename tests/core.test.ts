@@ -46,6 +46,25 @@ test("CandleStore replaces updates and inserts corrected historical bars", () =>
   assert.equal(result[3]?.close, 103);
 });
 
+test("CandleStore shares only validated snapshots and isolates later caller mutations and writes", () => {
+  const source = candles.map((candle) => ({ ...candle }));
+  const first = new CandleStore();
+  const second = new CandleStore();
+  first.setData(source);
+  second.setData(source);
+
+  source[0]!.close = 100;
+  assert.equal(first.getAll()[0]?.close, 105);
+  assert.equal(second.getAll()[0]?.close, 105);
+  first.update({ ...candles[2]!, close: 102 });
+  assert.equal(first.getAll()[2]?.close, 102);
+  assert.equal(second.getAll()[2]?.close, 101);
+
+  const later = new CandleStore();
+  later.setData(source);
+  assert.equal(later.getAll()[0]?.close, 100);
+});
+
 test("scales map between data and pixels in both directions", () => {
   const timeScale = new TimeScale([0, 100], { start: 10, end: 210 });
   assert.equal(timeScale.xForTime(50), 110);

@@ -23,6 +23,20 @@ invalidate those caches because the same UTC request may resolve differently
 after a correction, symbol switch, or replay boundary. `chartDestroy` removes
 the registration automatically. `destroy()` removes all remaining listeners.
 
+Every registration has an identity generation and an active flag. The returned
+unregister function closes only the registration it created, so a delayed
+cleanup from a removed chart cannot unregister a replacement using the same
+stable ID. Subscription setup rolls back any earlier listeners if a later
+subscription fails. Removal and controller destruction attempt every owned
+unsubscribe even when one cleanup callback throws. Propagation iterates a
+registration snapshot and records a target cache value only after the current
+registration accepted the update.
+
+Registration does not synchronize symbol, timeframe, price scales, data, or
+workspace state. Different data coverage is resolved by each target Chart's
+existing nearest-time and range-clamping behavior. Empty ranges and replay
+limits remain target-owned.
+
 The private Next.js Studio uses this controller for crosshair and viewport
 events. Its symbol/timeframe switches and nested workspace persistence remain
 host concerns, so the core API stays usable without React, Next.js, or a

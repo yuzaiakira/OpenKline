@@ -50,6 +50,19 @@ grid, and one or more Chart slots. `destroy()` is idempotent and:
 4. destroys the sync controller and comparison engine;
 5. releases the reference-counted stylesheet and removes the Widget root.
 
+Construction is transactional for owned DOM, Chart slots, plugins, and styles:
+if an initial slot or plugin fails, created slots are destroyed, synchronization
+registrations and stylesheet references are released, and the Widget root is
+removed before the activation error is returned. Destruction attempts every
+owned cleanup even when a plugin, quote-provider, event, or slot cleanup reports
+an error. Late Chart and replay events are ignored after slot teardown.
+
+The controller still owns UI orchestration and composition. `ChartSlot` is the
+independently tested boundary for one Chart's plugin, datafeed request, replay,
+presentation series, and destruction. This task did not split the controller
+into more files because the existing units already own the distinct state and
+cross-controller changes would only add indirection.
+
 ## Multi-chart layouts
 
 Layouts: `single`, `two-horizontal`, `two-vertical`, `four-grid`. Each slot
@@ -101,6 +114,13 @@ prevalidated import with best-effort rollback on apply failure. Persistence
 remains optional and host-injected. No mandatory localStorage/IndexedDB.
 Comparison restores configuration only; asset candles remain host-owned.
 
+An invalid workspace is parsed before the Widget cancels its request or changes
+its slot state. Chart import validates structure, plugin versions, indicator
+registrations, KlineScript references, and drawing data before it exits replay
+or replaces live state. Apply-stage failures after mutation begins still have
+the existing best-effort recovery boundary; they do not imply a transaction
+across arbitrary host datafeed side effects.
+
 ## Developer integration surface (Phase 16.4.3)
 
 Internal hosts may:
@@ -117,6 +137,38 @@ Guide: `docs/guides/widget-developer-integration.md`.
 
 The internal entry point remains `src/widget/index.ts`. No root export,
 package subpath, npm metadata, or protected API baseline was changed.
+
+### Distribution proposal for owner review
+
+Recommend a separate optional `@openkline/widget` package. It can publish the
+framework-neutral controller and scoped CSS while keeping the Core package's
+existing root contract and zero runtime dependencies intact. Its only runtime
+peer would be the matching `openkline` Core package; it would not depend on
+React or Studio. The tradeoff is coordinated versioning and a second package
+artifact, while an `openkline/widget` subpath would be simpler to install but
+would place Widget declarations and CSS export conditions in the Core package.
+
+Proposed contract sketch (not exported, stable, or approved):
+
+```ts
+import { createOpenKlineWidget } from "@openkline/widget";
+import "@openkline/widget/style.css";
+
+const widget = createOpenKlineWidget({
+  container,
+  datafeed: hostDatafeed,
+  storage: hostWorkspaceStorage,
+  direction: "rtl",
+});
+widget.destroy();
+```
+
+The ESM entry must remain safe to import during SSR and defer DOM access until
+construction. The CSS should be an explicit side-effectful subpath; the JS
+entry should remain tree-shakeable. A local ESM consumer check at
+`examples/widget-consumer/` imports the current internal entry in Node without
+React or Studio. This is a portability fixture, not a package distribution or
+public API claim.
 
 ## Accessibility and embedding quality (Phase 16.4.4)
 

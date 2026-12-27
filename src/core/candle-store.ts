@@ -48,32 +48,109 @@ export function validateCandles(candles: readonly Candle[]): void {
   });
 }
 
+interface ValidatedCandleSnapshot {
+  readonly candles: Candle[];
+  readonly times: number[];
+  references: number;
+  source: WeakRef<object> | undefined;
+}
+
+const validatedSnapshots = new WeakMap<object, ValidatedCandleSnapshot>();
+const adoptedTimestampIndexes = new WeakMap<object, number[]>();
+
+/**
+ * Own one validated copy for a caller array while allowing independent stores
+ * to share that immutable snapshot. The source is revalidated and compared on
+ * each adoption, so later caller mutations never change a stored snapshot.
+ */
+function getValidatedSnapshot(input: readonly Candle[]): ValidatedCandleSnapshot {
+  const cached = validatedSnapshots.get(input as object);
+  let previousTime: number | undefined;
+  let matches = cached !== undefined && cached.candles.length === input.length;
+  for (let index = 0; index < input.length; index += 1) {
+    const candle = input[index]!;
+    validateCandle(candle, index);
+    if (previousTime !== undefined && candle.time <= previousTime) {
+      throw new CandleValidationError(index, "timestamps must be strictly increasing");
+    }
+    previousTime = candle.time;
+    const previous = cached?.candles[index];
+    if (previous === undefined || previous.time !== candle.time || previous.open !== candle.open
+      || previous.high !== candle.high || previous.low !== candle.low || previous.close !== candle.close
+      || previous.volume !== candle.volume) matches = false;
+  }
+  if (matches && cached !== undefined && cached.references > 0) return cached;
+  const snapshot = input.map((candle) => ({ ...candle }));
+  return { candles: snapshot, times: snapshot.map((candle) => candle.time), references: 0, source: undefined };
+}
+
+function acquireValidatedSnapshot(source: readonly Candle[], snapshot: ValidatedCandleSnapshot): void {
+  snapshot.references += 1;
+  snapshot.source = new WeakRef(source as object);
+  validatedSnapshots.set(source as object, snapshot);
+}
+
+function releaseValidatedSnapshot(snapshot: ValidatedCandleSnapshot | undefined): void {
+  if (snapshot === undefined) return;
+  snapshot.references = Math.max(0, snapshot.references - 1);
+  if (snapshot.references > 0) return;
+  const source = snapshot.source?.deref();
+  if (source !== undefined && validatedSnapshots.get(source) === snapshot) validatedSnapshots.delete(source);
+  snapshot.source = undefined;
+}
+
+function getAdoptedTimestamps(input: readonly Candle[]): number[] {
+  const cached = adoptedTimestampIndexes.get(input as object);
+  if (cached !== undefined && cached.length === input.length) {
+    let matches = true;
+    for (let index = 0; index < input.length; index += 1) {
+      if (cached[index] !== input[index]!.time) { matches = false; break; }
+    }
+    if (matches) return cached;
+  }
+  const times = input.map((candle) => candle.time);
+  adoptedTimestampIndexes.set(input as object, times);
+  return times;
+}
+
 export class CandleStore {
   private static readonly EXTREMA_BLOCK_SIZE = 64;
   private candles: Candle[] = [];
   private times: number[] = [];
+  private sharedSnapshot = false;
+  private sharedSnapshotRecord: ValidatedCandleSnapshot | undefined;
   private blockExtrema: Array<{ min: number; max: number; minIndex: number; maxIndex: number }> | null = null;
   private dataRevision = 0;
   private mutation: { revision: number; index: number; kind: "reset" | "append" | "replace" | "insert" } = { revision: 0, index: 0, kind: "reset" };
 
   public setData(candles: readonly Candle[]): void {
-    validateCandles(candles);
-    this.candles = candles.map((candle) => ({ ...candle }));
-    this.times = this.candles.map((candle) => candle.time);
+    const snapshot = getValidatedSnapshot(candles);
+    if (this.sharedSnapshotRecord !== snapshot) {
+      releaseValidatedSnapshot(this.sharedSnapshotRecord);
+      acquireValidatedSnapshot(candles, snapshot);
+      this.sharedSnapshotRecord = snapshot;
+    }
+    this.candles = snapshot.candles;
+    this.times = snapshot.times;
+    this.sharedSnapshot = true;
     this.blockExtrema = null;
     this.recordMutation("reset", 0);
   }
 
-  /** Adopt an already validated, chart-owned snapshot without another full clone. */
+  /** Adopt the chart-owned array and share its revision-checked timestamp index. */
   public adoptData(candles: Candle[]): void {
+    releaseValidatedSnapshot(this.sharedSnapshotRecord);
+    this.sharedSnapshotRecord = undefined;
     this.candles = candles;
-    this.times = candles.map((candle) => candle.time);
+    this.times = getAdoptedTimestamps(candles);
+    this.sharedSnapshot = false;
     this.blockExtrema = null;
     this.recordMutation("reset", 0);
   }
 
   public update(candle: Candle): void {
     validateCandle(candle, this.candles.length);
+    this.ensureOwned();
     const latest = this.candles[this.candles.length - 1];
     if (latest !== undefined && candle.time > latest.time) {
       const index = this.candles.length;
@@ -218,6 +295,16 @@ export class CandleStore {
   private recordMutation(kind: "reset" | "append" | "replace" | "insert", index: number): void {
     this.dataRevision += 1;
     this.mutation = { revision: this.dataRevision, index, kind };
+  }
+
+  private ensureOwned(): void {
+    if (!this.sharedSnapshot) return;
+    this.candles = this.candles.map((candle) => ({ ...candle }));
+    this.times = [...this.times];
+    this.sharedSnapshot = false;
+    releaseValidatedSnapshot(this.sharedSnapshotRecord);
+    this.sharedSnapshotRecord = undefined;
+    this.blockExtrema = null;
   }
 
   private ensureBlockExtrema(): void {

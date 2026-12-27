@@ -17,8 +17,15 @@ Candle[] -> IndicatorInstance -> IndicatorResult
 `IndicatorRegistry` owns immutable definitions by normalized ID. A definition
 contains metadata, parameter validation, calculation, and an optional append
 calculation. `IndicatorRegistry.create()` creates an independent
-`IndicatorInstance`; instances own their input store, parameters, and result.
-No calculation state is shared between instances.
+`IndicatorInstance`; instances own their calculation state, parameters, and
+result. When several instances receive the same caller array, `CandleStore`
+validates and owns one immutable candle/timestamp snapshot for that unchanged
+source revision. Each store holds a read-only reference. A store mutation
+copies its data before changing it, and every later adoption revalidates the
+caller array so caller mutation cannot alter an existing instance. Different
+source arrays and independently mutated instances remain isolated. Chart-owned
+input views use a separate revision-checked timestamp index and are only used
+by the chart's managed indicator path.
 
 `setInput()` validates and replaces the full ordered candle input.
 `update(candle)` replaces or inserts a timestamp. Append-only updates use a
@@ -108,9 +115,36 @@ instance. Append and latest replacement use instance-local state; historical
 corrections recalculate the exact affected suffix, including recursive
 propagation. Equal timestamps replace the existing observation and out-of-
 order timestamps follow the engine's ordered insertion/correction path. No
-published result snapshot is mutated. Period-based reference definitions may
-do work proportional to the configured period per appended candle; the
-reported benchmarks use documented defaults rather than the maximum bounds.
+published result snapshot is mutated. HMA preserves nulls from invalid fast,
+slow, or derived WMA windows; it does not fill them with artificial zeroes.
+Initial WMA/HMA and the full Aroon, CMO, CMF, Band Width, and Stochastic RSI
+passes use rolling or monotonic state rather than rescanning each complete
+window. Some append paths still scan the configured trailing window, so their
+per-append cost can be proportional to period. Large-window tests cover 1,000
+and 10,000 periods; the maximum metadata bound is not a throughput guarantee.
+
+## Million-candle memory profile
+
+Task 11 profiles used Node 24 with `--max-old-space-size=4096` and retained all
+instances and outputs until after the forced-GC sample. The pre-sharing Task 10
+baseline did not complete its million-candle 17- and 29-indicator workloads
+under that heap budget. The Task 11 all-29 workload now completes: 42 million
+output points, 9.619 s initialization, 3,616,870,704 bytes of retained heap
+(3.617 GB decimal) after forced collection, 3.895 GB RSS at that sample, and
+4.140 GB peak process RSS. Disposal returns retained heap to about 169 MB
+while the caller's source array remains alive; V8 keeps committed RSS pages.
+
+In separate matched 1-million-candle profiles, the 17-indicator workload
+retained about 2.548 GB and the 12-indicator workload about 1.407 GB. Their
+sum is about 3.955 GB; the all-29 shared-input profile retains about 338 MB
+less because immutable validated candle and timestamp representations are
+shared while output streams and instance calculation state stay independent.
+This sum is an attribution comparison across the two isolated workloads, not
+a single observed peak. Output point objects are the largest remaining
+measured category. The profile does not include extra defensive public
+snapshots materialized simultaneously, additional chart projections, or a
+larger number of instances; it does not establish a general memory budget.
+The exact profile script is `scripts/indicator-catalog-memory-profile.mjs`.
 
 VWAP requires an explicit `session` value: `none` for a continuous cumulative
 calculation or `utc-day` for UTC calendar-day resets. The engine never infers a

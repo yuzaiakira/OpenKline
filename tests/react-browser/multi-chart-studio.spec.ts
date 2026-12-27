@@ -429,7 +429,7 @@ test("Studio volume analytics remain causal, persistent, isolated, and compariso
   await placeVisibleChartPoint(page, 0.62, 0.42);
   await expect.poll(() => page.getByLabel("Anchored VWAP anchor UTC").inputValue()).not.toBe(initialAnchor);
 
-  await volumeProfile.check();
+  await tapStudioControl(page, volumeProfile);
   await expect(volumeProfile).toBeChecked();
   await expect(profileResult).toHaveAttribute("data-volume-profile-status", "ready");
   await page.getByLabel("Volume Profile mode").selectOption("fixed");
@@ -613,6 +613,7 @@ test("Studio management actions use accessible dialogs instead of browser blocki
 
 test("Studio snaps anchors near visible OHLC and preserves them across scale changes", async ({ page }) => {
   await page.goto("/");
+  await expect(page.locator('[data-studio-active-chart-ready="true"]')).toBeVisible();
   const snapMode = page.getByLabel("Drawing snap mode");
   await expect(snapMode).toHaveValue("none");
   await snapMode.selectOption("weak");
