@@ -66,6 +66,7 @@ export const smaDefinition: IndicatorDefinition<PeriodParameters> = {
   },
   calculateIncremental: appendSma,
   incrementalInputLength: (parameters) => parameters.period,
+  initializeIncrementalState: () => undefined,
 };
 
 export const emaDefinition: IndicatorDefinition<PeriodParameters> = {
@@ -86,6 +87,7 @@ export const emaDefinition: IndicatorDefinition<PeriodParameters> = {
   },
   calculateIncremental: appendEma,
   incrementalInputLength: (parameters) => parameters.period,
+  initializeIncrementalState: () => undefined,
 };
 
 export const rsiDefinition: IndicatorDefinition<PeriodParameters> = {
@@ -160,6 +162,7 @@ export const bollingerBandsDefinition: IndicatorDefinition<BollingerParameters> 
   calculate: (input, parameters) => calculateBollinger(input, parameters),
   calculateIncremental: appendBollinger,
   incrementalInputLength: (parameters) => parameters.period,
+  initializeIncrementalState: () => undefined,
 };
 
 export const atrDefinition: IndicatorDefinition<PeriodParameters> = {
@@ -198,6 +201,7 @@ export const stochasticDefinition: IndicatorDefinition<StochasticParameters> = {
   calculate: (input, parameters) => calculateStochastic(input, parameters),
   calculateIncremental: appendStochastic,
   incrementalInputLength: (parameters) => parameters.kPeriod,
+  initializeIncrementalState: () => ({}),
 };
 
 export const vwapDefinition: IndicatorDefinition<VwapParameters> = {
@@ -347,18 +351,59 @@ function isMacdState(value: unknown): value is MacdState {
 }
 
 function initializeMacdState(input: readonly Candle[], parameters: MacdParameters): MacdState {
-  const fast = emaValues(closeValues(input), parameters.fastPeriod);
-  const slow = emaValues(closeValues(input), parameters.slowPeriod);
-  const result = calculateMacd(input, parameters);
-  const macdPoints = result.outputs[0]?.points ?? [];
-  const signalPoints = result.outputs[1]?.points ?? [];
+  let fast: number | null = null;
+  let slow: number | null = null;
+  let fastSeed = 0;
+  let slowSeed = 0;
+  let signal: number | null = null;
+  let signalSeed = 0;
+  let macdCount = 0;
+  let windowStart = 0;
+  let windowCount = 0;
+  const macdWindow: number[] = [];
+  const fastAlpha = 2 / (parameters.fastPeriod + 1);
+  const slowAlpha = 2 / (parameters.slowPeriod + 1);
+  const signalAlpha = 2 / (parameters.signalPeriod + 1);
+
+  for (let index = 0; index < input.length; index += 1) {
+    const close = input[index]!.close;
+    if (index < parameters.fastPeriod) fastSeed += close;
+    if (index === parameters.fastPeriod - 1) fast = fastSeed / parameters.fastPeriod;
+    else if (index >= parameters.fastPeriod && fast !== null) fast = (close - fast) * fastAlpha + fast;
+
+    if (index < parameters.slowPeriod) slowSeed += close;
+    if (index === parameters.slowPeriod - 1) slow = slowSeed / parameters.slowPeriod;
+    else if (index >= parameters.slowPeriod && slow !== null) slow = (close - slow) * slowAlpha + slow;
+
+    if (fast === null || slow === null) continue;
+    const macd = fast - slow;
+    macdCount += 1;
+    if (macdCount <= parameters.signalPeriod) {
+      signalSeed += macd;
+      if (macdCount === parameters.signalPeriod) signal = signalSeed / parameters.signalPeriod;
+    } else if (signal !== null) {
+      signal = (macd - signal) * signalAlpha + signal;
+    }
+
+    if (windowCount < parameters.signalPeriod) {
+      macdWindow.push(macd);
+      windowCount += 1;
+    } else {
+      macdWindow[windowStart] = macd;
+      windowStart = (windowStart + 1) % parameters.signalPeriod;
+    }
+  }
+
+  const orderedMacdWindow = windowStart === 0
+    ? macdWindow
+    : [...macdWindow.slice(windowStart), ...macdWindow.slice(0, windowStart)];
   return {
     count: input.length,
-    fast: fast[fast.length - 1] ?? null,
-    slow: slow[slow.length - 1] ?? null,
-    signal: signalPoints[signalPoints.length - 1]?.value ?? null,
-    macdCount: macdPoints.filter((item) => item.value !== null).length,
-    macdWindow: macdPoints.filter((item): item is typeof item & { value: number } => item.value !== null).slice(-parameters.signalPeriod).map((item) => item.value),
+    fast,
+    slow,
+    signal,
+    macdCount,
+    macdWindow: orderedMacdWindow,
   };
 }
 
@@ -480,11 +525,12 @@ function advanceAtrState(state: AtrState, candle: Candle, period: number): AtrSt
   return next;
 }
 
-function appendStochastic(context: IndicatorIncrementalContext<StochasticParameters>): IndicatorResult | undefined {
+function appendStochastic(context: IndicatorIncrementalContext<StochasticParameters>) {
   const kPoints = context.previousResult.outputs[0]?.points;
   const dPoints = context.previousResult.outputs[1]?.points;
   if (kPoints === undefined || dPoints === undefined) return undefined;
-  const window = [...context.previousInput.slice(Math.max(0, context.previousInput.length - context.parameters.kPeriod + 1)), context.candle];
+  const priorWindowLength = Math.max(0, context.parameters.kPeriod - 1);
+  const window = [...context.previousInput.slice(-priorWindowLength), context.candle];
   let kValue: number | null = null;
   if (window.length >= context.parameters.kPeriod) {
     const high = Math.max(...window.slice(-context.parameters.kPeriod).map((candle) => candle.high));
@@ -495,10 +541,13 @@ function appendStochastic(context: IndicatorIncrementalContext<StochasticParamet
   const priorK = kPoints.slice(-(context.parameters.dPeriod - 1)).map((item) => item.value).filter((value): value is number => value !== null);
   const dWindow = kValue === null ? [] : [...priorK, kValue];
   const dValue = dWindow.length < context.parameters.dPeriod ? null : dWindow.slice(-context.parameters.dPeriod).reduce((sum, value) => sum + value, 0) / context.parameters.dPeriod;
-  return multiOutput("STOCHASTIC", parameterRecord(context.parameters), [
+  return {
+    result: multiOutput("STOCHASTIC", parameterRecord(context.parameters), [
     { id: "k", title: "%K", kind: "line", points: appendIndicatorPoint(kPoints, point(context.candle.time, kValue)) },
     { id: "d", title: "%D", kind: "line", points: appendIndicatorPoint(dPoints, point(context.candle.time, dValue)) },
-  ]);
+    ]),
+    state: context.previousState ?? {},
+  };
 }
 
 interface VwapState {

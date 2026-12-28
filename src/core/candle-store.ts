@@ -57,6 +57,12 @@ interface ValidatedCandleSnapshot {
 
 const validatedSnapshots = new WeakMap<object, ValidatedCandleSnapshot>();
 const adoptedTimestampIndexes = new WeakMap<object, number[]>();
+const sharedMutationSnapshots = new WeakMap<ValidatedCandleSnapshot, {
+  readonly kind: "append" | "replace" | "insert";
+  readonly index: number;
+  readonly candle: Candle;
+  readonly snapshot: ValidatedCandleSnapshot;
+}>();
 
 /**
  * Own one validated copy for a caller array while allowing independent stores
@@ -113,6 +119,38 @@ function getAdoptedTimestamps(input: readonly Candle[]): number[] {
   return times;
 }
 
+function getSharedMutationSnapshot(
+  base: ValidatedCandleSnapshot,
+  kind: "append" | "replace" | "insert",
+  index: number,
+  candle: Candle,
+): ValidatedCandleSnapshot {
+  const cached = sharedMutationSnapshots.get(base);
+  const previous = cached?.candle;
+  if (cached?.kind === kind && cached.index === index && previous !== undefined
+    && previous.time === candle.time && previous.open === candle.open && previous.high === candle.high
+    && previous.low === candle.low && previous.close === candle.close && previous.volume === candle.volume) {
+    return cached.snapshot;
+  }
+
+  // Reuse the immutable candle objects and copy only the arrays. Independent
+  // stores applying the same revision then share this new immutable snapshot.
+  const nextCandles = base.candles.slice();
+  const nextTimes = base.times.slice();
+  if (kind === "append") {
+    nextCandles.push({ ...candle });
+    nextTimes.push(candle.time);
+  } else if (kind === "replace") {
+    nextCandles[index] = { ...candle };
+  } else {
+    nextCandles.splice(index, 0, { ...candle });
+    nextTimes.splice(index, 0, candle.time);
+  }
+  const snapshot: ValidatedCandleSnapshot = { candles: nextCandles, times: nextTimes, references: 0, source: undefined };
+  sharedMutationSnapshots.set(base, { kind, index, candle: { ...candle }, snapshot });
+  return snapshot;
+}
+
 export class CandleStore {
   private static readonly EXTREMA_BLOCK_SIZE = 64;
   private candles: Candle[] = [];
@@ -139,6 +177,14 @@ export class CandleStore {
 
   /** Adopt the chart-owned array and share its revision-checked timestamp index. */
   public adoptData(candles: Candle[]): void {
+    // The public method cannot assume that its caller relinquishes ownership.
+    // Chart-owned arrays use the module-local adapter below to avoid this copy.
+    this.setData(candles);
+  }
+
+  /** @internal Adopt an array whose ownership is already held by the chart. */
+  // @ts-ignore -- module-local adapter accesses this private slot below.
+  private adoptOwnedData(candles: Candle[]): void {
     releaseValidatedSnapshot(this.sharedSnapshotRecord);
     this.sharedSnapshotRecord = undefined;
     this.candles = candles;
@@ -150,6 +196,23 @@ export class CandleStore {
 
   public update(candle: Candle): void {
     validateCandle(candle, this.candles.length);
+    if (this.sharedSnapshot && this.sharedSnapshotRecord !== undefined) {
+      const latest = this.candles[this.candles.length - 1];
+      const kind = latest !== undefined && candle.time > latest.time
+        ? "append"
+        : this.candles[this.findInsertionIndex(candle.time)]?.time === candle.time ? "replace" : "insert";
+      const index = kind === "append" ? this.candles.length : this.findInsertionIndex(candle.time);
+      const snapshot = getSharedMutationSnapshot(this.sharedSnapshotRecord, kind, index, candle);
+      snapshot.references += 1;
+      releaseValidatedSnapshot(this.sharedSnapshotRecord);
+      this.sharedSnapshotRecord = snapshot;
+      this.candles = snapshot.candles;
+      this.times = snapshot.times;
+      this.sharedSnapshot = true;
+      this.blockExtrema = null;
+      this.recordMutation(kind, index);
+      return;
+    }
     this.ensureOwned();
     const latest = this.candles[this.candles.length - 1];
     if (latest !== undefined && candle.time > latest.time) {
@@ -216,8 +279,16 @@ export class CandleStore {
     return this.candles.slice(this.findInsertionIndex(from), this.findInsertionIndex(to)).map((candle) => ({ ...candle }));
   }
 
-  /** Return a renderer-only shallow view without cloning every candle object. */
+  /** Return a defensive snapshot. Internal rendering uses getCandleStoreRangeView. */
   public getRangeByTimeView(from: number, to: number): Candle[] {
+    const start = this.findInsertionIndex(from);
+    const end = this.findInsertionIndex(to);
+    return this.candles.slice(start, end).map((candle) => ({ ...candle }));
+  }
+
+  /** @internal Borrow a chart-owned range for module-local rendering code. */
+  // @ts-ignore -- module-local adapter accesses this private slot below.
+  private getRangeByTimeInternalView(from: number, to: number): Candle[] {
     const start = this.findInsertionIndex(from);
     const end = this.findInsertionIndex(to);
     return start === 0 && end === this.candles.length ? this.candles : this.candles.slice(start, end);
@@ -272,8 +343,12 @@ export class CandleStore {
 
   /** Internal read-only time view used to build the shared axis without a map allocation. */
   public getTimesView(): readonly number[] {
-    return this.times;
+    return [...this.times];
   }
+
+  /** @internal Borrow the chart-owned timestamp index for module-local use. */
+  // @ts-ignore -- module-local adapter accesses this private slot below.
+  private getTimesInternalView(): readonly number[] { return this.times; }
 
   private findInsertionIndex(time: number): number {
     let low = 0;
@@ -352,6 +427,9 @@ export class CandleStore {
 
 interface CandleStoreInternalView {
   getAllView(): readonly Candle[];
+  getRangeByTimeInternalView(from: number, to: number): Candle[];
+  getTimesInternalView(): readonly number[];
+  adoptOwnedData(candles: Candle[]): void;
   revision: number;
   lastMutation: Readonly<{ revision: number; index: number; kind: "reset" | "append" | "replace" | "insert" }>;
   getRangeExtremaByTime(from: number, to: number): { min: number; max: number } | undefined;
@@ -364,6 +442,14 @@ function candleStoreInternal(store: CandleStore): CandleStoreInternalView {
 
 /** @internal Renderer and model implementation access; not part of the package entry point. */
 export function getCandleStoreView(store: CandleStore): readonly Candle[] { return candleStoreInternal(store).getAllView(); }
+/** @internal Zero-copy chart-owned range view; never expose through the package entry point. */
+export function getCandleStoreRangeView(store: CandleStore, from: number, to: number): readonly Candle[] {
+  return candleStoreInternal(store).getRangeByTimeInternalView(from, to);
+}
+/** @internal Zero-copy chart-owned time view; never expose through the package entry point. */
+export function getCandleStoreTimesView(store: CandleStore): readonly number[] { return candleStoreInternal(store).getTimesInternalView(); }
+/** @internal Transfer an already-owned chart array into its store. */
+export function adoptCandleStoreData(store: CandleStore, candles: Candle[]): void { candleStoreInternal(store).adoptOwnedData(candles); }
 /** @internal */
 export function getCandleStoreRevision(store: CandleStore): number { return candleStoreInternal(store).revision; }
 /** @internal */

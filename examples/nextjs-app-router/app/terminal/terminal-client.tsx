@@ -3,13 +3,17 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { CSSProperties, PointerEvent as ReactPointerEvent, ReactNode } from "react";
 import { FinancialChart } from "@openkline/react";
-import type { AlertDefinition, Chart, CrosshairMoveEvent, DrawingSnapshot, DrawingSnapMode, DrawingStyle, ReplayApi, ReplayStatus, StudioAppliedIndicatorRef, WorkspaceDocument } from "openkline";
-import { builtInDrawingTools } from "openkline";
+import type { AlertDefinition, Candle, Chart, ChartIndicatorApi, CrosshairMoveEvent, DrawingSnapshot, DrawingSnapMode, DrawingStyle, IndicatorMetadata, IndicatorResult, ReplayApi, ReplayStatus, SeriesStyle, StudioAppliedIndicatorRef, WorkspaceDocument, WorkspaceIndicator } from "openkline";
+import { builtInDrawingTools, createDefaultIndicatorRegistry } from "openkline";
 import { iconForTool } from "../../../../dist/src/design-system/icon-registry.js";
 import { OpenKlineIcon } from "../shared-icon";
 import { StrategyTester } from "../strategy-tester";
 import { PaperTradingPanel } from "../paper-trading-panel";
 import { KlineScriptStudioEditor } from "../klinescript-studio-editor";
+import { TerminalIndicatorExplorer } from "./terminal-indicator-explorer";
+import { ObjectTreeVirtualList, type ObjectTreeVirtualRow } from "../object-tree-virtual-list";
+import { ChartCrosshairStore } from "../chart-crosshair-store";
+import { useChartCrosshair } from "../chart-crosshair-hook";
 import styles from "./terminal.module.css";
 import { TerminalMultiChart, type TerminalPanelConfig } from "./terminal-multi-chart";
 import { buildCandles, DEFAULT_SYMBOL, DEFAULT_TIMEFRAME, formatPrice, linePoints, quoteFor, symbolInfo, SYMBOLS, TIMEFRAMES, volumePoints, type ChartType, type Timeframe } from "./terminal-data";
@@ -31,7 +35,7 @@ import {
 
 type ThemeName = "dark" | "light";
 type DockTab = "script" | "strategy" | "replay" | "paper" | "analytics";
-type SidebarTab = "watchlist" | "details" | "alerts";
+type SidebarTab = "watchlist" | "details" | "alerts" | "objects";
 type MenuName = "symbol" | "indicators" | "layout" | null;
 
 interface SeriesController {
@@ -47,6 +51,27 @@ interface TerminalSeries {
   area?: SeriesController;
   baseline?: SeriesController;
   volume?: SeriesController;
+}
+
+function TerminalOhlcReadout({ store, symbol, latestCandle, lastPrice, positive }: {
+  readonly store: ChartCrosshairStore;
+  readonly symbol: string;
+  readonly latestCandle: Candle | undefined;
+  readonly lastPrice: number;
+  readonly positive: boolean;
+}) {
+  const crosshair = useChartCrosshair(store);
+  const value = crosshair?.series.find((item) => item.id === "terminal-price")?.value;
+  const candle = value !== null && value !== undefined && "open" in value ? value : undefined;
+  return <div className={styles.ohlcLegend} aria-live="polite"><span>O <strong>{formatPrice(candle?.open ?? latestCandle?.open ?? lastPrice, symbol)}</strong></span><span>H <strong>{formatPrice(candle?.high ?? latestCandle?.high ?? lastPrice, symbol)}</strong></span><span>L <strong>{formatPrice(candle?.low ?? latestCandle?.low ?? lastPrice, symbol)}</strong></span><span>C <strong className={positive ? styles.upText : styles.downText}>{formatPrice(crosshair?.price ?? lastPrice, symbol)}</strong></span></div>;
+}
+
+function TerminalCrosshairTime({ store }: { readonly store: ChartCrosshairStore }) {
+  const crosshair = useChartCrosshair(store);
+  const chartTime = crosshair?.time === null || crosshair?.time === undefined
+    ? "Live sample"
+    : new Date(crosshair.time).toLocaleString("en-US", { dateStyle: "medium", timeStyle: "short" });
+  return <span>{chartTime}</span>;
 }
 
 const STORAGE_KEY = TERMINAL_LEGACY_WORKSPACE_KEY;
@@ -117,14 +142,32 @@ function isTerminalWorkspaceEnvelope(value: unknown): value is TerminalWorkspace
   if (!Array.isArray(candidate.panels) || candidate.panels.length !== Number(candidate.layout)) return false;
   return candidate.panels.every((panel) => typeof panel === "object" && panel !== null && typeof panel.id === "string" && typeof panel.symbol === "string" && typeof panel.timeframe === "string");
 }
-const INDICATORS = [
-  { id: "SMA", label: "Simple Moving Average", short: "SMA 20", pane: "main", parameters: { period: 20 } },
-  { id: "EMA", label: "Exponential Moving Average", short: "EMA 20", pane: "main", parameters: { period: 20 } },
-  { id: "RSI", label: "Relative Strength Index", short: "RSI 14", pane: "new", parameters: { period: 14 } },
-  { id: "MACD", label: "Moving Average Convergence Divergence", short: "MACD", pane: "new", parameters: { fastPeriod: 12, slowPeriod: 26, signalPeriod: 9 } },
-  { id: "BOLLINGER_BANDS", label: "Bollinger Bands", short: "BB 20", pane: "main", parameters: { period: 20, standardDeviations: 2 } },
-  { id: "VWAP", label: "Volume Weighted Average Price", short: "VWAP", pane: "main", parameters: { session: "utc-day" } },
-] as const;
+const terminalIndicatorRegistry = createDefaultIndicatorRegistry();
+
+function indicatorDefaultParameters(metadata: IndicatorMetadata): Record<string, unknown> {
+  return Object.fromEntries(metadata.parameters.map((parameter) => {
+    const fallback = parameter.name === "anchorTime"
+      ? Date.UTC(2026, 1, 1)
+      : parameter.values?.[0] ?? parameter.min ?? (parameter.type === "boolean" ? false : "");
+    return [parameter.name, parameter.defaultValue ?? fallback];
+  }));
+}
+
+const INDICATORS = terminalIndicatorRegistry.listMetadata().map((metadata) => {
+  const parameters = indicatorDefaultParameters(metadata);
+  const parameterSummary = Object.entries(parameters).map(([name, value]) => `${name} ${String(value)}`).join(" · ");
+  return {
+    id: metadata.id,
+    label: metadata.name,
+    short: metadata.outputs.map((output) => output.title).join(" / "),
+    pane: metadata.overlay === true ? "main" as const : "new" as const,
+    category: metadata.category ?? "custom",
+    description: metadata.description,
+    metadata,
+    parameters,
+    parameterSummary,
+  };
+});
 
 const DRAWING_TOOLS = [
   { id: "cursor", label: "Cursor", iconId: "cursor", category: "cursor", minPoints: 0, description: "Select drawings and inspect chart values." },
@@ -255,6 +298,13 @@ function syncMainPaneDiagnostics(target: Chart, root: HTMLElement | null): void 
 
 export default function TerminalClient() {
   const rootRef = useRef<HTMLDivElement>(null);
+  const shellRenderCountRef = useRef(0);
+  shellRenderCountRef.current += 1;
+  const [renderMetricsEnabled, setRenderMetricsEnabled] = useState(false);
+  const crosshairStoreRef = useRef<ChartCrosshairStore | null>(null);
+  if (crosshairStoreRef.current === null) crosshairStoreRef.current = new ChartCrosshairStore();
+  const crosshairStore = crosshairStoreRef.current;
+  const publishCrosshair = useCallback((event: CrosshairMoveEvent | null): void => crosshairStore.publish(event), [crosshairStore]);
   const chartRef = useRef<Chart | null>(null);
   const seriesRef = useRef<TerminalSeries>({});
   const replayRef = useRef<ReplayApi | null>(null);
@@ -283,10 +333,11 @@ export default function TerminalClient() {
   const [drawingSnapMode, setDrawingSnapMode] = useState<DrawingSnapMode>("visible-ohlc");
   const [selectedDrawing, setSelectedDrawing] = useState<string | null>(null);
   const [enabledIndicators, setEnabledIndicators] = useState<string[]>(["SMA", "RSI"]);
+  const [activeIndicatorInstances, setActiveIndicatorInstances] = useState<WorkspaceIndicator[]>([]);
+  const [indicatorResults, setIndicatorResults] = useState<Record<string, IndicatorResult>>({});
   const [volumeVisible, setVolumeVisible] = useState(true);
   const [chartReady, setChartReady] = useState(false);
   const [chartEpoch, setChartEpoch] = useState(0);
-  const [crosshair, setCrosshair] = useState<CrosshairMoveEvent | null>(null);
   const [notice, setNotice] = useState("Simulated data · OpenKline engine ready");
   const [alerts, setAlerts] = useState<AlertDefinition[]>([]);
   const [alertThreshold, setAlertThreshold] = useState(0);
@@ -306,8 +357,8 @@ export default function TerminalClient() {
   const [favoriteDrawingTools, setFavoriteDrawingTools] = useState<string[]>(["trend-line", "horizontal-line", "ray"]);
   const [recentDrawingTools, setRecentDrawingTools] = useState<string[]>([]);
   const [favoriteIndicators, setFavoriteIndicators] = useState<string[]>(["SMA", "RSI"]);
-  const [indicatorQuery, setIndicatorQuery] = useState("");
   const [indicatorParameters, setIndicatorParameters] = useState<Record<string, Record<string, unknown>>>(() => Object.fromEntries(INDICATORS.map((item) => [item.id, { ...item.parameters }])));
+  const [recentIndicators, setRecentIndicators] = useState<string[]>([]);
   const [indicatorPresets, setIndicatorPresets] = useState<Record<string, Record<string, unknown>>>({});
   const [drawingStylePresets, setDrawingStylePresets] = useState<Record<string, DrawingStyle>>({ ...DRAWING_STYLE_PRESETS });
   const [drawingFavoritesOpen, setDrawingFavoritesOpen] = useState(false);
@@ -319,6 +370,7 @@ export default function TerminalClient() {
   const [commandIndex, setCommandIndex] = useState(0);
   const [workspaceRecords, setWorkspaceRecords] = useState<TerminalWorkspaceRecord[]>([]);
   const [activeWorkspaceId, setActiveWorkspaceId] = useState("workspace-default");
+  const [workspaceLoadStatus, setWorkspaceLoadStatus] = useState<"loading" | "empty" | "loaded" | "invalid" | "initialized">("loading");
   const [workspaceNotice, setWorkspaceNotice] = useState<string | null>(null);
   const [drawingRevision, setDrawingRevision] = useState(0);
   const [selectedDrawingSnapshot, setSelectedDrawingSnapshot] = useState<DrawingSnapshot | null>(null);
@@ -327,7 +379,8 @@ export default function TerminalClient() {
   const [stressCatalogSize, setStressCatalogSize] = useState(0);
   const [stressSelectedSymbol, setStressSelectedSymbol] = useState<string | null>(null);
   const resizeStartRef = useRef<{ pointer: number; value: number } | null>(null);
-  const indicatorRefsRef = useRef(new Map<string, { setParameters(parameters: Record<string, unknown>): void }>());
+  const indicatorRefsRef = useRef(new Map<string, ChartIndicatorApi>());
+  const indicatorInstanceCounterRef = useRef(0);
   const preferencesRef = useRef<TerminalPreferencesDocument | null>(null);
   const workspaceImportInputRef = useRef<HTMLInputElement>(null);
   const terminalDialogRef = useRef<HTMLDivElement | null>(null);
@@ -345,8 +398,9 @@ export default function TerminalClient() {
   }, []);
 
   useEffect(() => {
+    setRenderMetricsEnabled(new URLSearchParams(window.location.search).get("renderMetrics") === "1");
     const requested = Number(new URLSearchParams(window.location.search).get("stressSymbols") ?? 0);
-    if (requested === 500 || requested === 1_000 || requested === 2_000) setStressCatalogSize(requested);
+    if (requested === 500 || requested === 1_000 || requested === 2_000 || requested === 10_000) setStressCatalogSize(requested);
   }, []);
 
   useEffect(() => {
@@ -382,10 +436,6 @@ export default function TerminalClient() {
     const query = watchlistQuery.trim().toLowerCase();
     return SYMBOLS.filter((item) => watchlist.includes(item.symbol) && (query === "" || `${item.symbol} ${item.name}`.toLowerCase().includes(query)));
   }, [watchlist, watchlistQuery]);
-  const filteredIndicators = useMemo(() => {
-    const query = indicatorQuery.trim().toLowerCase();
-    return INDICATORS.filter((item) => query === "" || `${item.id} ${item.label} ${item.short}`.toLowerCase().includes(query));
-  }, [indicatorQuery]);
   const drawingCategories = useMemo(() => [...new Set(DRAWING_TOOLS.map((tool) => tool.category))].sort(), []);
   const filteredDrawingCatalog = useMemo(() => {
     const query = drawingCatalogSearch.trim().toLowerCase();
@@ -407,6 +457,37 @@ export default function TerminalClient() {
     const itemPercent = itemPrevious === 0 ? itemQuote.percent : item.symbol === symbol ? displayPercent : (itemChange / itemPrevious) * 100;
     return { item, itemLast, itemPercent, positive: itemChange >= 0 };
   }), [displayChange, displayLast, displayPercent, symbol, timeframe, watchlistSymbols]);
+  const objectRows = useMemo<ObjectTreeVirtualRow[]>(() => {
+    const chart = chartRef.current;
+    const drawings = chart?.getDrawings() ?? [];
+    return [
+      ...drawings.map((drawing) => ({
+        key: `drawing:${drawing.id}`,
+        id: drawing.id,
+        label: drawing.id,
+        detail: drawing.type,
+        kind: "drawing" as const,
+        selected: drawing.id === selectedDrawing,
+        visible: drawing.style.visible !== false,
+        locked: drawing.style.locked === true,
+        ...(typeof drawing.style.color === "string" ? { color: drawing.style.color } : {}),
+      })),
+      ...activeIndicatorInstances.map((instance) => {
+        const definition = indicatorDefinition(instance.indicatorId);
+        const output = definition?.metadata.outputs[0];
+        const outputStyle = output === undefined ? undefined : instance.outputStyles[output.id];
+        return {
+          key: `indicator:${instance.id}`,
+          id: instance.id,
+          label: definition?.label ?? instance.indicatorId,
+          detail: `${instance.indicatorId} · ${instance.paneId}`,
+          kind: "indicator" as const,
+          visible: definition?.metadata.outputs.some((item) => instance.outputStyles[item.id]?.visible !== false) ?? true,
+          ...(typeof outputStyle?.color === "string" ? { color: outputStyle.color } : {}),
+        };
+      }),
+    ];
+  }, [activeIndicatorInstances, drawingRevision, selectedDrawing]);
 
   const selectSymbol = useCallback((nextSymbol: string): void => {
     setSymbol(nextSymbol);
@@ -436,6 +517,22 @@ export default function TerminalClient() {
   const refreshAlerts = useCallback((chart: Chart | null = chartRef.current): void => {
     if (chart === null) return;
     setAlerts(chart.getAlerts());
+  }, []);
+
+  const refreshIndicatorState = useCallback((chart: Chart | null = chartRef.current): void => {
+    if (chart === null) return;
+    const instances = chart.serializeWorkspace().indicators.filter((item) => item.script === undefined);
+    const values: Record<string, IndicatorResult> = {};
+    for (const instance of instances) {
+      const api = indicatorRefsRef.current.get(instance.id);
+      if (api !== undefined) {
+        try { values[instance.id] = api.getResult(); }
+        catch (error) { console.error(`Could not read indicator result for ${instance.id}`, error); }
+      }
+    }
+    setActiveIndicatorInstances(instances);
+    setEnabledIndicators([...new Set(instances.map((item) => item.indicatorId))]);
+    setIndicatorResults(values);
   }, []);
 
   const refreshDrawingSelection = useCallback((chart: Chart | null = chartRef.current): void => {
@@ -482,19 +579,25 @@ export default function TerminalClient() {
     seriesRef.current.baseline?.setData(linePoints(initialData));
     seriesRef.current.volume?.setData(volumePoints(initialData));
     for (const definition of INDICATORS.filter((item) => item.id === "SMA" || item.id === "RSI")) {
-      try { indicatorRefsRef.current.set(definition.id, chart.addIndicator(definition.id, { id: indicatorId(definition.id), pane: definition.pane, parameters: { ...definition.parameters } })); } catch { /* The deterministic default remains usable if a registry changes. */ }
+      try {
+        const api = chart.addIndicator(definition.id, { id: indicatorId(definition.id), pane: definition.pane, parameters: { ...definition.parameters } });
+        indicatorRefsRef.current.set(api.id, api);
+      } catch (error) {
+        setNotice(`Optional startup indicator ${definition.id} failed: ${error instanceof Error ? error.message : String(error)}`);
+      }
     }
+    refreshIndicatorState(chart);
     const cleanup = [
       chart.subscribe("toolActivation", (event) => setActiveTool(event.active ? event.type : null)),
       chart.subscribe("drawingSelection", (event) => { setSelectedDrawing(event.id); refreshDrawingSelection(chart); }),
-      chart.subscribe("indicatorChange", () => setEnabledIndicators(chart.serializeWorkspace().indicators.filter((item) => item.script === undefined).map((item) => item.indicatorId))),
-      chart.subscribe("dataUpdated", () => setChartReady(true)),
+      chart.subscribe("indicatorChange", () => refreshIndicatorState(chart)),
+      chart.subscribe("dataUpdated", () => { setChartReady(true); refreshIndicatorState(chart); }),
     ];
     unsubscribeRef.current = cleanup;
     refreshAlerts(chart);
     refreshDrawingSelection(chart);
     setChartReady(true);
-  }, [drawingSnapMode, refreshAlerts, refreshDrawingSelection]);
+  }, [drawingSnapMode, refreshAlerts, refreshDrawingSelection, refreshIndicatorState]);
 
   useEffect(() => {
     const root = rootRef.current;
@@ -525,8 +628,8 @@ export default function TerminalClient() {
     seriesRef.current = {};
     indicatorRefsRef.current.clear();
     setChartReady(false);
-    setCrosshair(null);
-  }, [exitReplay, layout]);
+    crosshairStore.publish(null);
+  }, [crosshairStore, exitReplay, layout]);
 
   useEffect(() => {
     if (window.innerWidth <= 820) setSidebarOpen(false);
@@ -558,7 +661,10 @@ export default function TerminalClient() {
       const raw = window.localStorage.getItem(TERMINAL_PREFERENCES_KEY);
       const legacy = window.localStorage.getItem(STORAGE_KEY);
       const parsed = raw === null ? (legacy === null ? null : migrateLegacyTerminalWorkspace(JSON.parse(legacy))) : parseTerminalPreferences(JSON.parse(raw));
-      if (parsed === null) return;
+      if (parsed === null) {
+        setWorkspaceLoadStatus("empty");
+        return;
+      }
       preferencesRef.current = parsed;
       setDensity(parsed.density);
       setSidebarWidth(parsed.sidebarWidth);
@@ -575,8 +681,10 @@ export default function TerminalClient() {
       setWorkspaceRecords([...parsed.workspaces]);
       setActiveWorkspaceId(parsed.activeWorkspaceId);
       if (raw === null) window.localStorage.setItem(TERMINAL_PREFERENCES_KEY, serializeTerminalPreferences(parsed));
+      setWorkspaceLoadStatus("loaded");
     } catch (error) {
       setWorkspaceNotice(`Saved preferences were ignored: ${error instanceof Error ? error.message : String(error)}`);
+      setWorkspaceLoadStatus("invalid");
     }
   }, []);
 
@@ -595,9 +703,9 @@ export default function TerminalClient() {
     chart.setSeriesStyle("terminal-baseline", { baseline: next[0]?.close ?? 0 });
     chart.resetView();
     chart.setPriceScaleOptions({ autoScale: true });
-    setCrosshair(null);
+    crosshairStore.publish(null);
     setNotice(`${symbol} · ${timeframe} · deterministic sample data`);
-  }, [chartReady, layout, symbol, timeframe]);
+  }, [chartReady, crosshairStore, layout, symbol, timeframe]);
 
   useEffect(() => {
     const chart = chartRef.current;
@@ -646,7 +754,7 @@ export default function TerminalClient() {
     };
   }, [activePanelId, chartType, dockOpen, dockTab, enabledIndicators, layout, panels, sidebarOpen, sidebarTab, symbol, timeframe, volumeVisible, watchlist]);
 
-  const persistPreferences = useCallback((records: readonly TerminalWorkspaceRecord[], activeId: string): void => {
+  const persistPreferences = useCallback((records: readonly TerminalWorkspaceRecord[], activeId: string): boolean => {
     try {
       const defaultId = records.find((workspace) => workspace.isDefault)?.id ?? records[0]?.id;
       if (defaultId === undefined) throw new Error("At least one workspace is required");
@@ -669,14 +777,25 @@ export default function TerminalClient() {
         drawingStylePresets,
         workspaces: normalizedRecords,
       });
-      preferencesRef.current = current;
       window.localStorage.setItem(TERMINAL_PREFERENCES_KEY, serializeTerminalPreferences(current));
+      preferencesRef.current = current;
       setWorkspaceRecords([...current.workspaces]);
       setActiveWorkspaceId(current.activeWorkspaceId);
+      return true;
     } catch (error) {
       setWorkspaceNotice(`Preferences could not be saved: ${error instanceof Error ? error.message : String(error)}`);
+      return false;
     }
   }, [density, dockHeight, drawingStylePresets, favoriteDrawingTools, favoriteIndicators, favoriteToolbarTools, hiddenToolbarTools, indicatorPresets, recentDrawingTools, sidebarWidth, toolbarOrder, toolbarPresets]);
+
+  useEffect(() => {
+    if (!chartReady || workspaceLoadStatus !== "empty") return;
+    const defaults = createDefaultTerminalPreferences(buildWorkspaceEnvelope());
+    setWorkspaceLoadStatus("initialized");
+    setWorkspaceRecords([...defaults.workspaces]);
+    setActiveWorkspaceId(defaults.activeWorkspaceId);
+    persistPreferences(defaults.workspaces, defaults.activeWorkspaceId);
+  }, [buildWorkspaceEnvelope, chartReady, persistPreferences, workspaceLoadStatus]);
 
   useEffect(() => {
     const current = preferencesRef.current;
@@ -725,10 +844,17 @@ export default function TerminalClient() {
     panelWorkspacesRef.current = new Map(Object.entries(restored));
     const chart = chartRef.current;
     if (chart !== null && parsed.layout === "1" && parsed.chart !== undefined) {
-      try { chart.restoreWorkspace(parsed.chart); setDrawingSnapMode(chart.getDrawingWorkspaceState().snapMode); refreshAlerts(chart); refreshDrawingSelection(chart); }
-      catch { setNotice("Saved chart state was stale; the current chart data was preserved"); }
+      try {
+        chart.restoreWorkspace(parsed.chart);
+        indicatorRefsRef.current.clear();
+        setDrawingSnapMode(chart.getDrawingWorkspaceState().snapMode);
+        refreshAlerts(chart);
+        refreshDrawingSelection(chart);
+        refreshIndicatorState(chart);
+      }
+      catch (error) { setNotice(`Saved chart state was not restored; current chart data was preserved: ${error instanceof Error ? error.message : String(error)}`); }
     }
-  }, [refreshAlerts, refreshDrawingSelection]);
+  }, [refreshAlerts, refreshDrawingSelection, refreshIndicatorState]);
 
   const saveWorkspace = useCallback((): void => {
     try {
@@ -969,52 +1095,137 @@ export default function TerminalClient() {
     }
   }, [applyWorkspaceEnvelope]);
 
-  const toggleIndicator = useCallback((indicator: string): void => {
+  const addIndicator = useCallback((indicator: string, parameters: Record<string, unknown>, pane: string | "new"): string | undefined => {
     const chart = chartRef.current;
     const definition = indicatorDefinition(indicator);
-    if (chart === null || definition === undefined) return;
-    const id = layout === "1" ? indicatorId(indicator) : `${activePanelId}-indicator-${indicator.toLowerCase()}`;
+    if (chart === null) return "The active chart is not ready.";
+    if (definition === undefined) return `Indicator is not registered: ${indicator}`;
+    indicatorInstanceCounterRef.current += 1;
+    const id = `${activePanelId}-indicator-${indicator.toLowerCase()}-${indicatorInstanceCounterRef.current}`;
     try {
-      if (enabledIndicators.includes(indicator)) {
-        chart.removeIndicator(id);
-        indicatorRefsRef.current.delete(indicator);
-        setEnabledIndicators((current) => current.filter((item) => item !== indicator));
-        setNotice(`${definition.short} removed`);
-      } else {
-        const parameters = indicatorParameters[indicator] ?? definition.parameters;
-        const api = chart.addIndicator(definition.id, { id, pane: definition.pane, parameters: { ...parameters } });
-        indicatorRefsRef.current.set(indicator, api);
-        setEnabledIndicators((current) => [...current, indicator]);
-        setNotice(`${definition.short} added to ${definition.pane === "main" ? "price pane" : "new pane"}`);
-      }
+      const api = chart.addIndicator(definition.id, { id, pane, parameters: { ...parameters } });
+      indicatorRefsRef.current.set(id, api);
+      setRecentIndicators((current) => [indicator, ...current.filter((item) => item !== indicator)].slice(0, 5));
+      refreshIndicatorState(chart);
+      setNotice(`${definition.label} added to ${pane === "main" ? "price pane" : "a separate pane"}`);
+      return undefined;
     } catch (error) {
-      setNotice(`Indicator action failed: ${error instanceof Error ? error.message : String(error)}`);
+      return `${definition.label} could not be added: ${error instanceof Error ? error.message : String(error)}`;
     }
-  }, [activePanelId, enabledIndicators, indicatorParameters, layout]);
+  }, [activePanelId, refreshIndicatorState]);
 
-  const updateIndicatorParameter = useCallback((indicator: string, key: string, value: number): void => {
-    if (!Number.isFinite(value) || value < 1) return;
-    setIndicatorParameters((current) => ({ ...current, [indicator]: { ...(current[indicator] ?? {}), [key]: value } }));
-    const api = indicatorRefsRef.current.get(indicator);
-    if (api !== undefined) {
-      try { api.setParameters({ ...(indicatorParameters[indicator] ?? {}), [key]: value }); }
-      catch (error) { setNotice(`Could not update ${indicator}: ${error instanceof Error ? error.message : String(error)}`); }
+  const toggleIndicator = useCallback((indicator: string): void => {
+    const definition = indicatorDefinition(indicator);
+    if (definition === undefined) return;
+    const error = addIndicator(indicator, { ...(indicatorParameters[indicator] ?? definition.parameters) }, definition.pane);
+    if (error !== undefined) setNotice(error);
+  }, [addIndicator, indicatorParameters]);
+
+  const updateIndicatorParameters = useCallback((indicator: string, parameters: Record<string, unknown>): void => {
+    setIndicatorParameters((current) => ({ ...current, [indicator]: { ...parameters } }));
+  }, []);
+
+  const removeIndicatorInstance = useCallback((instanceId: string): void => {
+    const chart = chartRef.current;
+    if (chart === null) return;
+    try {
+      chart.removeIndicator(instanceId);
+      indicatorRefsRef.current.delete(instanceId);
+      refreshIndicatorState(chart);
+      setNotice(`${instanceId} removed from ${activePanelId}`);
+    } catch (error) {
+      setNotice(`Could not remove indicator: ${error instanceof Error ? error.message : String(error)}`);
     }
-  }, [indicatorParameters]);
+  }, [activePanelId, refreshIndicatorState]);
 
-  const saveIndicatorPreset = useCallback((indicator: string): void => {
-    const parameters = indicatorParameters[indicator];
-    if (parameters === undefined) return;
+  const setIndicatorInstanceParameters = useCallback((instanceId: string, parameters: Record<string, unknown>): string | undefined => {
+    const chart = chartRef.current;
+    if (chart === null) return "The active chart is not ready.";
+    try {
+      const api = indicatorRefsRef.current.get(instanceId);
+      if (api !== undefined) {
+        api.setParameters(parameters);
+      } else {
+        const current = chart.serializeWorkspace();
+        const target = current.indicators.find((item) => item.id === instanceId);
+        if (target === undefined) return `Indicator instance is no longer present: ${instanceId}`;
+        const next = {
+          ...current,
+          indicators: current.indicators.map((item) => item.id === instanceId ? { ...item, parameters } : item),
+        };
+        chart.restoreWorkspace(next);
+        indicatorRefsRef.current.clear();
+      }
+      refreshIndicatorState(chart);
+      return undefined;
+    } catch (error) {
+      return `Indicator settings were rejected: ${error instanceof Error ? error.message : String(error)}`;
+    }
+  }, [refreshIndicatorState]);
+
+  const setIndicatorInstanceVisible = useCallback((instanceId: string, visible: boolean): boolean => {
+    const chart = chartRef.current;
+    const instance = activeIndicatorInstances.find((item) => item.id === instanceId);
+    if (chart === null || instance === undefined) return false;
+    const definition = indicatorDefinition(instance.indicatorId);
+    if (definition === undefined) return false;
+    try {
+      for (const output of definition.metadata.outputs) {
+        chart.setSeriesStyle(`${instanceId}:${output.id}`, { visible });
+      }
+      refreshIndicatorState(chart);
+      return true;
+    } catch (error) {
+      setNotice(`Could not update indicator visibility: ${error instanceof Error ? error.message : String(error)}`);
+      return false;
+    }
+  }, [activeIndicatorInstances, refreshIndicatorState]);
+
+  const setIndicatorInstanceOutputStyle = useCallback((instanceId: string, outputId: string, style: SeriesStyle): void => {
+    const chart = chartRef.current;
+    if (chart === null) return;
+    try {
+      chart.setSeriesStyle(`${instanceId}:${outputId}`, style);
+      refreshIndicatorState(chart);
+    } catch (error) {
+      setNotice(`Could not update indicator style: ${error instanceof Error ? error.message : String(error)}`);
+    }
+  }, [refreshIndicatorState]);
+
+  const handleObjectAction = useCallback((action: "select" | "toggle-visibility" | "toggle-lock" | "set-color" | "remove", row: ObjectTreeVirtualRow): void => {
+    const chart = chartRef.current;
+    if (chart === null) return;
+    try {
+      if (row.kind === "indicator") {
+        if (action === "toggle-visibility") setIndicatorInstanceVisible(row.id, row.visible === false);
+        else if (action === "remove") removeIndicatorInstance(row.id);
+        return;
+      }
+      const current = chart.getDrawings().find((drawing) => drawing.id === row.id);
+      if (current === undefined) {
+        refreshDrawingSelection(chart);
+        return;
+      }
+      if (action === "select") chart.selectDrawing(row.id);
+      else if (action === "remove") chart.removeDrawing(row.id);
+      else if (action === "toggle-visibility") chart.setDrawingStyle(row.id, { visible: current.style.visible === false });
+      else if (action === "toggle-lock") chart.setDrawingStyle(row.id, { locked: current.style.locked !== true });
+      else if (action === "set-color" && row.color !== undefined && current.style.locked !== true) chart.setDrawingStyle(row.id, { color: row.color });
+      refreshDrawingSelection(chart);
+    } catch (error) {
+      setNotice(`Could not update chart object: ${error instanceof Error ? error.message : String(error)}`);
+    }
+  }, [refreshDrawingSelection, removeIndicatorInstance, setIndicatorInstanceVisible]);
+
+  const saveIndicatorPreset = useCallback((indicator: string, parameters: Record<string, unknown>): void => {
     setIndicatorPresets((current) => ({ ...current, [indicator]: { ...parameters } }));
     setNotice(`${indicator} parameter preset saved locally`);
-  }, [indicatorParameters]);
+  }, []);
 
   const applyIndicatorPreset = useCallback((indicator: string): void => {
     const parameters = indicatorPresets[indicator];
     if (parameters === undefined) return;
     setIndicatorParameters((current) => ({ ...current, [indicator]: { ...parameters } }));
-    const api = indicatorRefsRef.current.get(indicator);
-    try { api?.setParameters({ ...parameters }); } catch (error) { setNotice(`Could not apply ${indicator} preset: ${error instanceof Error ? error.message : String(error)}`); }
     setNotice(`${indicator} parameter preset applied`);
   }, [indicatorPresets]);
 
@@ -1259,7 +1470,8 @@ export default function TerminalClient() {
     setChartReady(true);
     setChartEpoch((current) => current + 1);
     refreshAlerts(chart);
-  }, [refreshAlerts]);
+    refreshIndicatorState(chart);
+  }, [refreshAlerts, refreshIndicatorState]);
 
   const savePanelWorkspace = useCallback((panelId: string, workspace: WorkspaceDocument): void => {
     panelWorkspacesRef.current.set(panelId, workspace);
@@ -1305,14 +1517,15 @@ export default function TerminalClient() {
       { id: "action-volume", label: "Toggle volume pane", detail: "Chart", execute: () => setVolumeVisible((current) => !current) },
       ...TIMEFRAMES.map(([value, label]) => ({ id: `timeframe-${value}`, label: `Switch timeframe to ${value}`, detail: label, execute: () => selectTimeframe(value) })),
       ...(["candles", "ohlc", "hollow", "heikin", "line", "area", "baseline"] as const).map((value) => ({ id: `chart-${value}`, label: `Use ${value} chart`, detail: "Chart style", execute: () => setChartType(value) })),
-      ...INDICATORS.map((item) => ({ id: `indicator-${item.id}`, label: `${enabledIndicators.includes(item.id) ? "Remove" : "Add"} ${item.label}`, detail: `Indicator · ${item.short}`, execute: () => toggleIndicator(item.id) })),
+      ...INDICATORS.map((item) => ({ id: `indicator-add-${item.id}`, label: `${enabledIndicators.includes(item.id) ? "Add another" : "Add"} ${item.label}`, detail: `${item.category} · ${item.short}`, execute: () => toggleIndicator(item.id) })),
+      ...activeIndicatorInstances.map((item) => ({ id: `indicator-remove-${item.id}`, label: `Remove ${indicatorDefinition(item.indicatorId)?.label ?? item.indicatorId}`, detail: `Indicator instance · ${item.id}`, execute: () => removeIndicatorInstance(item.id) })),
       ...DRAWING_TOOLS.filter((item) => item.id !== "cursor").map((item) => ({ id: `drawing-${item.id}`, label: `Activate ${item.label}`, detail: "Drawing tool", execute: () => activateDrawing(item.id) })),
       ...workspaceRecords.map((workspace) => ({ id: `workspace-${workspace.id}`, label: `Switch to ${workspace.name}`, detail: "Workspace", execute: () => switchWorkspace(workspace.id) })),
       ...SYMBOLS.map((item) => ({ id: `symbol-${item.symbol}`, label: `Open ${item.symbol}`, detail: `${item.name} · ${item.exchange}`, execute: () => selectSymbol(item.symbol) })),
     ];
     const query = commandQuery.trim().toLowerCase();
     return query.length === 0 ? commands : commands.filter((command) => `${command.label} ${command.detail}`.toLowerCase().includes(query));
-  }, [activateDrawing, changeLayout, commandQuery, enabledIndicators, resetWorkspace, restoreWorkspace, saveWorkspace, selectSymbol, selectTimeframe, switchWorkspace, toggleIndicator, workspaceRecords]);
+  }, [activateDrawing, activeIndicatorInstances, changeLayout, commandQuery, enabledIndicators, removeIndicatorInstance, resetWorkspace, restoreWorkspace, saveWorkspace, selectSymbol, selectTimeframe, switchWorkspace, toggleIndicator, workspaceRecords]);
 
   const executePaletteCommand = useCallback((command: TerminalPaletteCommand | undefined): void => {
     if (command === undefined) return;
@@ -1404,7 +1617,29 @@ export default function TerminalClient() {
   const renderToolbarTool = (toolId: string): ReactNode => {
     switch (toolId as ToolbarToolId) {
       case "indicators":
-        return <div className={styles.menuAnchor} key={toolId}><button type="button" className={styles.toolbarButton} aria-label="Indicators" aria-expanded={menu === "indicators"} onClick={() => setMenu(menu === "indicators" ? null : "indicators")}><span>◒</span><span>Indicators</span></button>{menu === "indicators" ? <div className={`${styles.popover} ${styles.indicatorPopover}`} role="dialog" aria-label="Indicators menu"><strong>Indicators</strong><small>Search, favorite, and tune parameters</small><label className={styles.searchField}><span>⌕</span><input aria-label="Search indicators" placeholder="Search indicators" value={indicatorQuery} onChange={(event) => setIndicatorQuery(event.target.value)} /></label>{filteredIndicators.map((item) => { const parameters = indicatorParameters[item.id] ?? item.parameters; const period = typeof parameters.period === "number" ? parameters.period : undefined; const favorite = favoriteIndicators.includes(item.id); return <div className={styles.indicatorRow} key={item.id}><button type="button" className={styles.checkRow} aria-pressed={enabledIndicators.includes(item.id)} onClick={() => toggleIndicator(item.id)}><span className={enabledIndicators.includes(item.id) ? styles.checkboxOn : styles.checkbox}>✓</span><span>{item.label}<small>{item.short} · {item.pane === "main" ? "overlay" : "new pane"}</small></span></button><button type="button" className={`${styles.favoriteButton} ${favorite ? styles.favoriteActive : ""}`} aria-label={`${favorite ? "Unfavorite" : "Favorite"} indicator`} title={`${favorite ? "Unfavorite" : "Favorite"} ${item.label}`} onClick={() => setFavoriteIndicators((current) => favorite ? current.filter((id) => id !== item.id) : [...current, item.id])}>★</button>{period !== undefined ? <input className={styles.parameterInput} aria-label={`${item.label} period`} type="number" min={1} max={500} value={period} onChange={(event) => updateIndicatorParameter(item.id, "period", Number(event.target.value))} /> : null}<button type="button" className={styles.presetButton} aria-label="Save indicator preset" title={`Save ${item.label} preset`} onClick={() => saveIndicatorPreset(item.id)}>Save</button>{indicatorPresets[item.id] !== undefined ? <button type="button" className={styles.presetButton} aria-label="Apply indicator preset" title={`Apply ${item.label} preset`} onClick={() => applyIndicatorPreset(item.id)}>Use</button> : null}</div>; })}</div> : null}</div>;
+        return <div className={styles.menuAnchor} key={toolId}>
+          <button type="button" className={styles.toolbarButton} aria-label="Indicators" aria-expanded={menu === "indicators"} onClick={() => setMenu(menu === "indicators" ? null : "indicators")}><span>◒</span><span>Indicators</span></button>
+          {menu === "indicators" ? <div className={`${styles.popover} ${styles.indicatorPopover}`} role="dialog" aria-label="Indicators menu">
+            <TerminalIndicatorExplorer
+              catalog={INDICATORS}
+              instances={activeIndicatorInstances}
+              results={indicatorResults}
+              parameters={indicatorParameters}
+              favorites={favoriteIndicators}
+              recent={recentIndicators}
+              presets={indicatorPresets}
+              onFavorite={(id) => setFavoriteIndicators((current) => current.includes(id) ? current.filter((item) => item !== id) : [...current, id])}
+              onParametersChange={updateIndicatorParameters}
+              onAdd={addIndicator}
+              onRemove={removeIndicatorInstance}
+              onSetParameters={setIndicatorInstanceParameters}
+              onSetVisible={setIndicatorInstanceVisible}
+              onSetOutputStyle={setIndicatorInstanceOutputStyle}
+              onSavePreset={saveIndicatorPreset}
+              onApplyPreset={applyIndicatorPreset}
+            />
+          </div> : null}
+        </div>;
       case "volume":
         return <button type="button" key={toolId} className={`${styles.toolbarButton} ${volumeVisible ? styles.activeButton : ""}`} aria-label="Toggle volume" aria-pressed={volumeVisible} onClick={() => { setVolumeVisible((current) => !current); setNotice(`Volume pane ${volumeVisible ? "hidden" : "visible"}`); }}><span>▥</span><span>Volume</span></button>;
       case "settings":
@@ -1420,14 +1655,10 @@ export default function TerminalClient() {
 
   const visibleToolbarTools = [...favoriteToolbarTools, ...toolbarOrder].filter((tool, index, list) => list.indexOf(tool) === index && TOOLBAR_TOOL_IDS.includes(tool as ToolbarToolId) && !hiddenToolbarTools.includes(tool));
 
-  const crosshairValue = crosshair?.series.find((item) => item.id === "terminal-price")?.value;
-  const crosshairCandle = crosshairValue !== null && crosshairValue !== undefined && "open" in crosshairValue ? crosshairValue : undefined;
-  const chartValue = crosshair?.price ?? displayLast;
-  const chartTime = crosshair?.time === null || crosshair?.time === undefined ? "Live sample" : new Date(crosshair.time).toLocaleString("en-US", { dateStyle: "medium", timeStyle: "short" });
   const currentChangePositive = displayChange >= 0;
 
   return (
-    <main ref={rootRef} className={styles.terminal} data-theme={theme} data-layout={layout} data-density={density} style={{ "--terminal-sidebar-width": `${sidebarOpen ? sidebarWidth : 0}px`, "--terminal-dock-height": `${dockOpen ? dockHeight : 34}px` } as CSSProperties}>
+    <main ref={rootRef} className={styles.terminal} data-theme={theme} data-layout={layout} data-density={density} data-chart-ready={chartReady ? "true" : "false"} data-terminal-shell-render-count={renderMetricsEnabled ? shellRenderCountRef.current : undefined} style={{ "--terminal-sidebar-width": `${sidebarOpen ? sidebarWidth : 0}px`, "--terminal-dock-height": `${dockOpen ? dockHeight : 34}px` } as CSSProperties}>
       <header className={styles.topbar}>
         <a className={styles.brand} href="/" aria-label="OpenKline Terminal home">
           <span className={styles.brandMark}>OK</span>
@@ -1498,18 +1729,17 @@ export default function TerminalClient() {
         <section className={styles.chartWorkspace} aria-label="OpenKline terminal chart workspace" data-terminal-chart>
           <div className={styles.chartHeader}>
             <div className={styles.instrumentHeading}><span className={styles.instrumentIcon}>{info.category === "Equity" ? "▥" : info.category === "FX" ? "◎" : "₿"}</span><div><h1>{symbol} <span>·</span> {timeframe.toUpperCase()}</h1><p>{info.name} <span>·</span> {info.exchange} <span className={styles.demoBadge}>SIMULATED</span></p></div></div>
-            <div className={styles.ohlcLegend} aria-live="polite"><span>O <strong>{formatPrice((crosshairCandle?.open ?? latestCandle?.open ?? displayLast), symbol)}</strong></span><span>H <strong>{formatPrice((crosshairCandle?.high ?? latestCandle?.high ?? displayLast), symbol)}</strong></span><span>L <strong>{formatPrice((crosshairCandle?.low ?? latestCandle?.low ?? displayLast), symbol)}</strong></span><span>C <strong className={currentChangePositive ? styles.upText : styles.downText}>{formatPrice(chartValue, symbol)}</strong></span></div>
+            <TerminalOhlcReadout store={crosshairStore} symbol={symbol} latestCandle={latestCandle} lastPrice={displayLast} positive={currentChangePositive} />
             <div className={`${styles.priceChange} ${currentChangePositive ? styles.upText : styles.downText}`}><strong>{formatPrice(displayLast, symbol)}</strong><span>{currentChangePositive ? "+" : ""}{displayChange.toFixed(2)} ({currentChangePositive ? "+" : ""}{displayPercent.toFixed(2)}%)</span></div>
           </div>
-          <div className={styles.chartCanvasFrame}>{layout === "1" ? <FinancialChart autoSize theme={theme} locale="en-US" timeZone="UTC" pricePrecision={symbol === "EURUSD" ? 4 : 2} interaction={{ wheelZoom: true, pointerPan: true, crosshair: true, keyboardShortcuts: true }} onChartReady={initializeChart} onCrosshairMove={setCrosshair} style={{ height: "100%" }} /> : <TerminalMultiChart panels={panels} activePanelId={activePanelId} theme={theme} chartType={chartType} volumeVisible={volumeVisible} onActivate={activatePanel} onPanelChange={updatePanel} onActiveChart={handleActiveChart} onPanelWorkspace={savePanelWorkspace} restoredWorkspaces={restoredPanelWorkspaces} onNotice={setNotice} />}</div>
-          <div className={styles.chartFooter}><span>{chartTime}</span><span className={styles.footerHint}>{workspaceNotice ?? notice}</span><span>OpenKline canvas · no exchange connection</span></div>
-          {layout !== "1" ? <div className={styles.layoutNotice} role="status"><strong>{layout}-up synchronized layout</strong><span>Crosshair and visible-range synchronization are active. Select a panel to edit its instrument.</span><span className={styles.multiChartSyncBadge}>SYNC ON</span></div> : null}
+          <div className={styles.chartCanvasFrame}>{layout === "1" ? <FinancialChart autoSize theme={theme} locale="en-US" timeZone="UTC" pricePrecision={symbol === "EURUSD" ? 4 : 2} interaction={{ wheelZoom: true, pointerPan: true, crosshair: true, keyboardShortcuts: true }} onChartReady={initializeChart} onCrosshairMove={publishCrosshair} style={{ height: "100%" }} /> : <TerminalMultiChart panels={panels} activePanelId={activePanelId} theme={theme} chartType={chartType} volumeVisible={volumeVisible} onActivate={activatePanel} onPanelChange={updatePanel} onActiveChart={handleActiveChart} onPanelWorkspace={savePanelWorkspace} restoredWorkspaces={restoredPanelWorkspaces} onNotice={setNotice} />}</div>
+          <div className={styles.chartFooter}><TerminalCrosshairTime store={crosshairStore} /><span className={styles.footerHint} role="status" aria-live="polite">{workspaceNotice ?? notice}</span><span>OpenKline canvas · no exchange connection</span></div>
         </section>
 
         {sidebarOpen ? <aside className={styles.rightSidebar} aria-label="Terminal sidebar">
           <button type="button" className={styles.sidebarResizeHandle} aria-label="Resize watchlist sidebar" title="Drag to resize · double-click to reset" onPointerDown={(event) => beginResize("sidebar", event)} onDoubleClick={() => setSidebarWidth(316)} />
           <div className={styles.sidebarTabs} role="tablist" aria-label="Terminal panels">
-            {(["watchlist", "details", "alerts"] as const).map((tab) => <button type="button" role="tab" key={tab} aria-selected={sidebarTab === tab} onClick={() => setSidebarTab(tab)}>{tab === "watchlist" ? "Watchlist" : tab === "details" ? "Details" : `Alerts${alerts.length > 0 ? ` · ${alerts.length}` : ""}`}</button>)}
+            {(["watchlist", "details", "alerts", "objects"] as const).map((tab) => <button type="button" role="tab" key={tab} aria-selected={sidebarTab === tab} onClick={() => setSidebarTab(tab)}>{tab === "watchlist" ? "Watchlist" : tab === "details" ? "Details" : tab === "alerts" ? `Alerts${alerts.length > 0 ? ` · ${alerts.length}` : ""}` : `Objects${objectRows.length > 0 ? ` · ${objectRows.length}` : ""}`}</button>)}
             <button type="button" className={styles.sidebarClose} aria-label="Hide sidebar" title="Hide sidebar" onClick={() => setSidebarOpen(false)}>×</button>
           </div>
           {sidebarTab === "watchlist" ? <div className={styles.sidebarContent}>
@@ -1522,6 +1752,10 @@ export default function TerminalClient() {
           </div> : null}
           {sidebarTab === "details" ? <div className={styles.sidebarContent}><div className={styles.sidebarTitle}><div><h2>{symbol}</h2><p>{info.name}</p></div><span className={styles.marketOpen}>DEMO</span></div><div className={styles.detailPrice}><strong>{formatPrice(displayLast, symbol)}</strong><span className={displayChange >= 0 ? styles.upText : styles.downText}>{displayChange >= 0 ? "+" : ""}{displayChange.toFixed(2)} · {displayPercent.toFixed(2)}%</span></div><dl className={styles.detailGrid}><dt>Exchange</dt><dd>{info.exchange}</dd><dt>Asset class</dt><dd>{info.category}</dd><dt>Interval</dt><dd>{timeframe}</dd><dt>Data source</dt><dd>Local deterministic fixture</dd><dt>Volume</dt><dd>{Math.round(latestCandle?.volume ?? 0).toLocaleString()}</dd><dt>Chart engine</dt><dd>OpenKline Canvas</dd></dl><div className={styles.infoCard}><strong>Terminal controls</strong><p>Use wheel zoom, pointer pan, crosshair, and the left drawing tools directly on the chart.</p></div></div> : null}
           {sidebarTab === "alerts" ? <div className={styles.sidebarContent}><div className={styles.sidebarTitle}><div><h2>Price alerts</h2><p>Local and simulated only</p></div><span className={styles.alertDot}>●</span></div><label className={styles.formLabel}>Price above<input aria-label="Alert threshold" type="number" value={alertThreshold || quote.last * 1.015} onChange={(event) => setAlertThreshold(Number(event.target.value))} /></label><button type="button" className={styles.primaryButton} onClick={createAlert}>Create local alert</button><p className={styles.disclaimer}>Alerts evaluate the deterministic sample stream. No brokerage or notification service is connected.</p><div className={styles.alertRows}>{alerts.length === 0 ? <div className={styles.emptyState}>No alerts for this workspace.</div> : alerts.map((alert) => <div key={alert.id} className={styles.alertRow}><span><strong>{alert.name}</strong><small>{alert.enabled === false ? "Paused" : "Active"} · {alert.frequency ?? "once"}</small></span><button type="button" aria-label={`Toggle ${alert.name}`} onClick={() => toggleAlert(alert.id)}>{alert.enabled === false ? "▶" : "Ⅱ"}</button><button type="button" aria-label={`Delete ${alert.name}`} onClick={() => deleteAlert(alert.id)}>×</button></div>)}</div></div> : null}
+          {sidebarTab === "objects" ? <div className={styles.sidebarContent}>
+            <div className={styles.sidebarTitle}><div><h2>Chart objects</h2><p>Active chart · {objectRows.length} objects</p></div></div>
+            <ObjectTreeVirtualList label="Terminal" className={styles.objectList} rows={objectRows} disabled={replayRef.current !== null} onAction={handleObjectAction} />
+          </div> : null}
         </aside> : <button type="button" className={styles.sidebarReveal} aria-label="Show sidebar" onClick={() => setSidebarOpen(true)}>‹<span>Panels</span></button>}
       </div>
 

@@ -118,6 +118,48 @@ test("indicator updates support append optimization and correction recalculation
   assert.deepEqual(incremental.getResult(), corrected.getResult());
 });
 
+test("custom indicator input and incremental contexts cannot mutate shared candle ownership", () => {
+  const customRegistry = createDefaultIndicatorRegistry();
+  const mutatingDefinition: IndicatorDefinition = {
+    metadata: {
+      id: "MUTATING_CUSTOM",
+      name: "Mutating custom indicator",
+      version: 1,
+      category: "custom",
+      overlay: false,
+      description: "Regression fixture that mutates its runtime inputs.",
+      parameters: [],
+      outputs: [{ id: "value", title: "Value", kind: "line" }],
+    },
+    validateParameters: () => ({}),
+    calculate: (input) => {
+      const points = input.map((candle) => ({ time: candle.time, value: candle.close }));
+      const first = (input as Candle[])[0];
+      if (first !== undefined) first.close = 999;
+      return { indicatorId: "MUTATING_CUSTOM", parameters: {}, outputs: [{ id: "value", title: "Value", kind: "line", points }] };
+    },
+    calculateIncremental: (context) => {
+      const first = (context.previousInput as Candle[])[0];
+      if (first !== undefined) first.close = 888;
+      return undefined;
+    },
+  };
+  customRegistry.register(mutatingDefinition);
+  const source = candles([2, 3]);
+  const first = customRegistry.create("MUTATING_CUSTOM", {});
+  const second = customRegistry.create("MUTATING_CUSTOM", {});
+  first.setInput(source);
+  second.setInput(source);
+  assert.deepEqual(first.getResult().outputs[0]?.points.map((item) => item.value), [2, 3]);
+  assert.deepEqual(second.getResult().outputs[0]?.points.map((item) => item.value), [2, 3]);
+  assert.deepEqual(first.getInput().map((item) => item.close), [2, 3]);
+  assert.deepEqual(second.getInput().map((item) => item.close), [2, 3]);
+
+  first.update({ ...candles([4])[0]!, time: source[1]!.time + 60_000 });
+  assert.deepEqual(first.getInput().map((item) => item.close), [2, 3, 4]);
+  assert.deepEqual(second.getInput().map((item) => item.close), [2, 3]);
+});
+
 test("built-in append updates match full calculations across all stateful indicators", () => {
   const closes = Array.from({ length: 24 }, (_, index) => 100 + Math.sin(index / 2) * 4 + index * 0.2);
   const input = candles(closes.slice(0, 20));
@@ -348,6 +390,20 @@ test("every built-in indicator replaces the latest candle incrementally without 
     updated.dispose();
     reference.dispose();
   }
+});
+
+test("MACD replacement state bootstraps from a large history without rebuilding point-object outputs", () => {
+  const input = candles(Array.from({ length: 2_048 }, (_, index) => 94 + Math.sin(index / 5) * 6 + index * 0.01));
+  const parameters = { fastPeriod: 12, slowPeriod: 26, signalPeriod: 9 };
+  const replacement = { ...input.at(-1)!, close: input.at(-1)!.close + 0.45, high: input.at(-1)!.high + 0.45 };
+  const updated = registry.create("MACD", parameters);
+  updated.setInput(input);
+  updated.update(replacement);
+  const reference = registry.create("MACD", parameters);
+  reference.setInput([...input.slice(0, -1), replacement]);
+  assertIndicatorResultsClose(updated.getResult(), reference.getResult(), "MACD latest replacement state bootstrap");
+  updated.dispose();
+  reference.dispose();
 });
 
 test("shared chart input snapshots keep all built-in append, replacement, and historical correction results exact", () => {

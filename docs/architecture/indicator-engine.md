@@ -27,6 +27,15 @@ source arrays and independently mutated instances remain isolated. Chart-owned
 input views use a separate revision-checked timestamp index and are only used
 by the chart's managed indicator path.
 
+The public `CandleStore.getRangeByTimeView()` and `getTimesView()` names are
+kept for declaration compatibility, but return defensive runtime snapshots.
+The renderer and chart model use module-local internal adapters for borrowed
+zero-copy ranges and timestamp arrays. Public `adoptData()` also protects the
+store from later caller edits; only the chart-owned internal transfer path
+avoids that defensive copy. Custom indicator callbacks receive cloned candle,
+parameter, and result inputs, so a custom calculator cannot mutate another
+instance's shared validated snapshot through a borrowed reference.
+
 `setInput()` validates and replaces the full ordered candle input.
 `update(candle)` replaces or inserts a timestamp. Append-only updates use a
 definition's optional incremental path, including opaque state and a bounded
@@ -123,6 +132,13 @@ window. Some append paths still scan the configured trailing window, so their
 per-append cost can be proportional to period. Large-window tests cover 1,000
 and 10,000 periods; the maximum metadata bound is not a throughput guarantee.
 
+Finite-window built-ins that already have an exact append calculation now
+enable the same calculation for historical suffix replay with a stateless
+initializer. This preserves the unaffected prefix and avoids rebuilding a
+million-point output for a one-candle correction. Recursive indicators keep
+their existing state and propagate corrections through the complete suffix.
+Independent reference tests compare both paths with full recalculation.
+
 ## Million-candle memory profile
 
 Task 11 profiles used Node 24 with `--max-old-space-size=4096` and retained all
@@ -141,10 +157,37 @@ less because immutable validated candle and timestamp representations are
 shared while output streams and instance calculation state stay independent.
 This sum is an attribution comparison across the two isolated workloads, not
 a single observed peak. Output point objects are the largest remaining
-measured category. The profile does not include extra defensive public
-snapshots materialized simultaneously, additional chart projections, or a
-larger number of instances; it does not establish a general memory budget.
-The exact profile script is `scripts/indicator-catalog-memory-profile.mjs`.
+measured category. Task 12 repeated the initial all-29 calculation with about
+3.617 GB retained heap. A separate matched run then kept all 29 instances
+alive during a latest-candle replacement. It completed SMA, EMA, and RSI, but
+the Node process hit its `--max-old-space-size=4096` memory ceiling during the
+MACD replacement before writing a per-instance completion record. The last
+diagnostic sample, after MACD incremental calculation, was 3.683 GB heap and
+4.166 GB RSS. This keeps the initial calculation target met but leaves
+one-million-candle mutation headroom open. MACD alone completed replacement at
+one million candles (about 42 ms, 577 MB retained before and 624 MB after);
+that isolated result does not establish combined headroom.
+
+The same-candle copy-on-write revision is shared among instances. The first
+mutation copies the candle-reference and timestamp arrays once for that shared
+revision, rather than independently cloning every candle object per instance.
+The 42 million public point objects remain the dominant retained category.
+Public snapshot clones materialized simultaneously and browser chart
+projections remain outside the accepted all-29 calculation profile. The
+earlier Task 12 append/replacement/correction timing claims were not reproduced
+by this matched all-instance run and are not treated as verified results. The
+exact scripts are `scripts/indicator-catalog-memory-profile.mjs` and
+`scripts/indicator-catalog-mutation-memory-profile.mjs`.
+
+The actionable next architecture step is a private columnar output store with
+shared immutable timestamps and typed value/null buffers, plus lazy public
+`IndicatorResult` materialization. Renderer projections can consume the
+internal columns directly. Each published public snapshot must still own an
+immutable generation, and mutation/correction equivalence must remain exact.
+This proposal is not implemented; it needs matched memory, throughput, and
+snapshot-retention measurements before adoption.
+The exact scripts are `scripts/indicator-catalog-memory-profile.mjs` and
+`scripts/indicator-catalog-mutation-memory-profile.mjs`.
 
 VWAP requires an explicit `session` value: `none` for a continuous cumulative
 calculation or `utc-day` for UTC calendar-day resets. The engine never infers a

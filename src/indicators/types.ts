@@ -80,7 +80,7 @@ export interface IndicatorDefinition<P extends Record<string, unknown> = Record<
   calculateIncremental?(context: IndicatorIncrementalContext<P>): IndicatorResult | IndicatorIncrementalUpdate | undefined;
   /** If provided, only this trailing window is copied into incremental context. */
   incrementalInputLength?(parameters: P): number;
-  /** Optional opaque state used only by the append-only optimization. */
+  /** Enables exact suffix replay after corrections; stateless windowed definitions may return undefined. */
   initializeIncrementalState?(input: readonly Candle[], parameters: P): unknown;
 }
 

@@ -1,46 +1,4 @@
-import { expect, placeVisibleChartPoint, studioChartCanvas, STUDIO_CHART_CANVAS_SELECTOR, tapStudioControl, test, type Page } from "./studio-test.js";
-
-/**
- * Exercise the product's touch fallback without relying on WebKit's optional
- * Touch/TouchEvent constructors. This is deliberately a synthetic harness
- * event, not a claim of native browser input.
- */
-async function dispatchTouchFallbackPoint(page: Page, x: number, y: number, identifier: number): Promise<void> {
-  await page.evaluate(({ clientX, clientY, touchIdentifier, selector }) => {
-    const canvas = document.querySelector<HTMLCanvasElement>(selector);
-    if (canvas === null) throw new Error("Chart canvas is missing");
-    const touch = Object.freeze({
-      identifier: touchIdentifier,
-      target: canvas,
-      clientX,
-      clientY,
-      screenX: clientX,
-      screenY: clientY,
-      pageX: clientX,
-      pageY: clientY,
-    });
-    const list = (items: readonly unknown[]) => Object.freeze({
-      0: items[0],
-      length: items.length,
-      item: (index: number) => items[index] ?? null,
-      [Symbol.iterator]: function* () { yield* items; },
-    });
-    const start = new Event("touchstart", { bubbles: true, cancelable: true });
-    Object.defineProperties(start, {
-      touches: { configurable: true, value: list([touch]) },
-      targetTouches: { configurable: true, value: list([touch]) },
-      changedTouches: { configurable: true, value: list([touch]) },
-    });
-    canvas.dispatchEvent(start);
-    const end = new Event("touchend", { bubbles: true, cancelable: true });
-    Object.defineProperties(end, {
-      touches: { configurable: true, value: list([]) },
-      targetTouches: { configurable: true, value: list([]) },
-      changedTouches: { configurable: true, value: list([touch]) },
-    });
-    canvas.dispatchEvent(end);
-  }, { clientX: x, clientY: y, touchIdentifier: identifier, selector: STUDIO_CHART_CANVAS_SELECTOR });
-}
+import { dispatchTouchFallbackPoint, expect, placeVisibleChartPoint, studioChartCanvas, STUDIO_CHART_CANVAS_SELECTOR, tapStudioControl, test } from "./studio-test.js";
 
 test("Studio preserves chart type, price scale, indicator, and drawing state through a workspace reload", async ({ page }) => {
   const errors: string[] = [];
@@ -127,6 +85,16 @@ test("Studio preserves chart type, price scale, indicator, and drawing state thr
   await page.getByRole("button", { name: "Fit", exact: true }).click();
   await expect(page.getByLabel("Price scale")).toHaveValue("linear");
   expect(errors).toEqual([]);
+});
+
+test("Studio indicator picker follows the metadata-driven built-in catalog", async ({ page }) => {
+  await page.goto("/");
+  const indicator = page.getByLabel("Indicator", { exact: true });
+  await expect(indicator.locator("option")).toHaveCount(29);
+  await indicator.selectOption("SUPERTREND");
+  await page.getByRole("button", { name: "Add", exact: true }).click();
+  await expect(page.getByText("Indicators (3)", { exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: /Select applied SUPERTREND/ })).toBeVisible();
 });
 
 test("Studio remains operable at a touch-sized viewport", async ({ page }) => {

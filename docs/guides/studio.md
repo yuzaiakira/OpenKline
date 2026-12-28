@@ -49,6 +49,12 @@ settings call the public price-scale API and retain raw financial anchors.
 Fit and Reset use the shared viewport; pointer/wheel interactions remain owned
 by the chart.
 
+The built-in indicator picker reads the default Core registry metadata. It
+groups choices by category and uses each definition's documented defaults and
+overlay placement. Terminal provides the full searchable catalog and instance
+settings workflow; Studio keeps its picker compact so research and workspace
+panels do not crowd out the chart.
+
 Save captures the chart workspace, including visible chart type, price-scale
 configuration, indicators, drawings, and display configuration. Load restores
 through the public workspace contract and synchronizes the active Studio

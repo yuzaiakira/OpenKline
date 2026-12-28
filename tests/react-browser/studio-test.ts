@@ -54,6 +54,44 @@ export function studioChartCanvas(page: Page): Locator {
   return page.locator(STUDIO_CHART_CANVAS_SELECTOR);
 }
 
+/** Dispatch the touch path used by Mobile Safari emulation for chart anchors. */
+export async function dispatchTouchFallbackPoint(page: Page, x: number, y: number, identifier: number): Promise<void> {
+  await page.evaluate(({ clientX, clientY, touchIdentifier, selector }) => {
+    const canvas = document.querySelector<HTMLCanvasElement>(selector);
+    if (canvas === null) throw new Error("Chart canvas is missing");
+    const touch = Object.freeze({
+      identifier: touchIdentifier,
+      target: canvas,
+      clientX,
+      clientY,
+      screenX: clientX,
+      screenY: clientY,
+      pageX: clientX,
+      pageY: clientY,
+    });
+    const list = (items: readonly unknown[]) => Object.freeze({
+      0: items[0],
+      length: items.length,
+      item: (index: number) => items[index] ?? null,
+      [Symbol.iterator]: function* () { yield* items; },
+    });
+    const start = new Event("touchstart", { bubbles: true, cancelable: true });
+    Object.defineProperties(start, {
+      touches: { configurable: true, value: list([touch]) },
+      targetTouches: { configurable: true, value: list([touch]) },
+      changedTouches: { configurable: true, value: list([touch]) },
+    });
+    canvas.dispatchEvent(start);
+    const end = new Event("touchend", { bubbles: true, cancelable: true });
+    Object.defineProperties(end, {
+      touches: { configurable: true, value: list([]) },
+      targetTouches: { configurable: true, value: list([]) },
+      changedTouches: { configurable: true, value: list([touch]) },
+    });
+    canvas.dispatchEvent(end);
+  }, { clientX: x, clientY: y, touchIdentifier: identifier, selector: STUDIO_CHART_CANVAS_SELECTOR });
+}
+
 /**
  * Activate a Studio control with the input modality that WebKit emulation
  * actually delivers. Playwright's locator.click() is correct for desktop and

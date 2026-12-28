@@ -130,7 +130,7 @@ export const ObjectTreeVirtualList = memo(function ObjectTreeVirtualList({ label
           if (button === primary) continue;
           const action = button.dataset.objectVirtualAction;
           const supported = action === "toggle-visibility"
-            ? row.kind !== "indicator"
+            ? true
             : action === "toggle-lock"
               ? row.kind === "drawing"
               : action === "remove"

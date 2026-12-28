@@ -1,4 +1,4 @@
-import { expect, placeVisibleChartPoint, tapStudioControl, test } from "./studio-test.js";
+import { dispatchTouchFallbackPoint, expect, placeVisibleChartPoint, studioChartCanvas, tapStudioControl, test } from "./studio-test.js";
 import { contrastPageHelpers } from "./contrast-utils.js";
 
 /**
@@ -164,13 +164,23 @@ test("1.4.12 WCAG text-spacing overrides keep Object Tree actions readable and o
 
 test("dense Object Tree selected/locked and settings chrome keep AA text contrast under spacing", async ({ page }) => {
   await page.goto("/");
+  await expect(page.locator('[data-studio-active-chart-ready="true"]')).toBeVisible();
   await page.addStyleTag({ content: WCAG_TEXT_SPACING_CSS });
   await page.evaluate(() => document.documentElement.classList.add("openkline-wcag-text-spacing"));
   await tapStudioControl(page, page.getByRole("button", { name: "Trend", exact: true }));
-  await placeVisibleChartPoint(page, 0.3, 0.35);
-  await placeVisibleChartPoint(page, 0.65, 0.5);
+  if (test.info().project.name === "studio-mobile-safari") {
+    const canvas = await studioChartCanvas(page).boundingBox();
+    expect(canvas).not.toBeNull();
+    if (canvas === null) throw new Error("Studio chart canvas is not laid out");
+    await dispatchTouchFallbackPoint(page, canvas.x + canvas.width * 0.32, canvas.y + canvas.height * 0.08, 1);
+    await dispatchTouchFallbackPoint(page, canvas.x + canvas.width * 0.65, canvas.y + canvas.height * 0.12, 2);
+  } else {
+    await placeVisibleChartPoint(page, 0.3, 0.35);
+    await placeVisibleChartPoint(page, 0.65, 0.5);
+  }
   const objectTree = page.getByRole("complementary", { name: "Object tree" });
   await expect(objectTree).toHaveAttribute("data-object-tree-ready", "true");
+  await expect(objectTree.locator('[data-drawing-id="drawing-1"]')).toBeVisible();
   await tapStudioControl(page, objectTree.getByRole("button", { name: "Lock drawing-1", exact: true }));
   await expect(objectTree.locator('[data-drawing-id="drawing-1"]')).toHaveAttribute("data-drawing-locked", "true");
 

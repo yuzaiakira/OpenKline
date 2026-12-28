@@ -29,6 +29,7 @@ export const rateOfChangeDefinition: IndicatorDefinition<RateOfChangeParameters>
   }))),
   calculateIncremental: appendRoc,
   incrementalInputLength: (parameters) => parameters.period,
+  initializeIncrementalState: () => undefined,
 };
 
 export const cciDefinition: IndicatorDefinition<CciParameters> = {
@@ -37,6 +38,7 @@ export const cciDefinition: IndicatorDefinition<CciParameters> = {
   calculate: (input, parameters) => output("CCI", parameterRecord(parameters), "value", "CCI", "line", withTimes(input, calculateCci(input, parameters))),
   calculateIncremental: appendCci,
   incrementalInputLength: (parameters) => Math.max(0, parameters.period - 1),
+  initializeIncrementalState: () => undefined,
 };
 
 export const williamsRDefinition: IndicatorDefinition<RateOfChangeParameters> = {
@@ -54,6 +56,7 @@ export const williamsRDefinition: IndicatorDefinition<RateOfChangeParameters> = 
   },
   calculateIncremental: appendWilliamsR,
   incrementalInputLength: (parameters) => Math.max(0, parameters.period - 1),
+  initializeIncrementalState: () => undefined,
 };
 
 export const obvDefinition: IndicatorDefinition<Record<string, never>> = {
@@ -65,6 +68,7 @@ export const obvDefinition: IndicatorDefinition<Record<string, never>> = {
   calculate: (input) => output("OBV", {}, "value", "OBV", "line", calculateObv(input)),
   calculateIncremental: appendObv,
   incrementalInputLength: () => 1,
+  initializeIncrementalState: () => undefined,
 };
 
 export const mfiDefinition: IndicatorDefinition<RateOfChangeParameters> = {
@@ -73,6 +77,7 @@ export const mfiDefinition: IndicatorDefinition<RateOfChangeParameters> = {
   calculate: (input, parameters) => output("MFI", parameterRecord(parameters), "value", "MFI", "line", withTimes(input, calculateMfi(input, parameters.period))),
   calculateIncremental: appendMfi,
   incrementalInputLength: (parameters) => parameters.period,
+  initializeIncrementalState: () => undefined,
 };
 
 export const adxDefinition: IndicatorDefinition<AdxParameters> = {
@@ -90,6 +95,7 @@ export const donchianChannelsDefinition: IndicatorDefinition<RateOfChangeParamet
   calculate: (input, parameters) => calculateDonchian(input, parameters),
   calculateIncremental: appendDonchian,
   incrementalInputLength: (parameters) => Math.max(0, parameters.period - 1),
+  initializeIncrementalState: () => undefined,
 };
 
 export const keltnerChannelsDefinition: IndicatorDefinition<KeltnerParameters> = {

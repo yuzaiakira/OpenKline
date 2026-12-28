@@ -1,8 +1,11 @@
 import {
   CandleStore,
+  adoptCandleStoreData,
   getCandleStoreMutation,
   getCandleStoreRangeExtremaByTime,
   getCandleStoreRevision,
+  getCandleStoreRangeView,
+  getCandleStoreTimesView,
   getCandleStoreView,
 } from "./candle-store.js";
 import { createHeikinAshiCandle, isCandleSeriesType, toHeikinAshi } from "./candle-series.js";
@@ -142,7 +145,7 @@ export class SeriesCollection {
     const series = this.require(id);
     const preservesAxis = axisIsCoveredByPrimary || this.canAddSeriesTimesWithoutChangingUnion(series, data);
     if (isCandleSeriesType(series.type)) {
-      (series.store as CandleStore).adoptData(data as Candle[]);
+      adoptCandleStoreData(series.store as CandleStore, data as Candle[]);
     } else {
       adoptPointStoreData(series.store as PointStore, data as TimeValuePoint[]);
     }
@@ -170,7 +173,7 @@ export class SeriesCollection {
     if (series.store instanceof CandleStore) {
       if (cutoffTime === null || cutoffTime === Number.MAX_SAFE_INTEGER) return getCandleStoreView(series.store);
       const end = cutoffTime === Number.NEGATIVE_INFINITY ? Number.NEGATIVE_INFINITY : cutoffTime + 1;
-      return series.store.getRangeByTimeView(Number.NEGATIVE_INFINITY, end);
+      return getCandleStoreRangeView(series.store, Number.NEGATIVE_INFINITY, end);
     }
     if (cutoffTime === null || cutoffTime === Number.MAX_SAFE_INTEGER) return getPointStoreView(series.store);
     const end = cutoffTime === Number.NEGATIVE_INFINITY ? Number.NEGATIVE_INFINITY : cutoffTime + 1;
@@ -384,7 +387,7 @@ export class SeriesCollection {
   }
 
   private getTimesView(series: StoredSeries): readonly number[] {
-    return series.store.getTimesView();
+    return series.store instanceof CandleStore ? getCandleStoreTimesView(series.store) : series.store.getTimesView();
   }
 
   private hasSortedTime(values: readonly number[], target: number): boolean {
@@ -405,7 +408,7 @@ export class SeriesCollection {
       ? to
       : Math.min(to, cutoffTime === Number.MAX_SAFE_INTEGER ? Number.POSITIVE_INFINITY : cutoffTime + 1);
     if (series.store instanceof CandleStore) {
-      if (series.type !== "heikin-ashi") return cloneData ? series.store.getRangeByTime(from, effectiveTo) : series.store.getRangeByTimeView(from, effectiveTo);
+      if (series.type !== "heikin-ashi") return cloneData ? series.store.getRangeByTime(from, effectiveTo) : getCandleStoreRangeView(series.store, from, effectiveTo) as Candle[];
       const derived = this.getHeikinAshiData(series, cutoffTime);
       const start = lowerBoundCandle(derived, from);
       const end = lowerBoundCandle(derived, effectiveTo);
@@ -448,7 +451,7 @@ export class SeriesCollection {
     }
     const raw = normalizedCutoff === null
       ? getCandleStoreView(store)
-      : store.getRangeByTimeView(Number.NEGATIVE_INFINITY, normalizedCutoff + 1);
+      : getCandleStoreRangeView(store, Number.NEGATIVE_INFINITY, normalizedCutoff + 1) as Candle[];
     const data = toHeikinAshi(raw);
     this.heikinAshiCache.set(store, { revision, cutoffTime: normalizedCutoff, data });
     return data;

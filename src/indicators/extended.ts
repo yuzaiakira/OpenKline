@@ -63,6 +63,7 @@ export const wmaDefinition: IndicatorDefinition<WindowParameters> = {
   calculate: (input, parameters) => output("WMA", parameterRecord(parameters), "value", "WMA", "line", withTimes(input, weightedValues(input.map((candle) => candle.close), parameters.period))),
   calculateIncremental: appendWindow("WMA", "WMA", (window, index, period) => weightedWindow(window, index, period)),
   incrementalInputLength: (parameters) => parameters.period - 1,
+  initializeIncrementalState: () => undefined,
 };
 
 export const rmaDefinition: IndicatorDefinition<WindowParameters> = {
@@ -103,6 +104,7 @@ export const hmaDefinition: IndicatorDefinition<WindowParameters> = {
     return output("HMA", parameterRecord(context.parameters), "value", "HMA", "line", appendPoint(points, point(context.candle.time, value)));
   },
   incrementalInputLength: (parameters) => parameters.period + Math.floor(Math.sqrt(parameters.period)) - 2,
+  initializeIncrementalState: () => undefined,
 };
 
 export const supertrendDefinition: IndicatorDefinition<SupertrendParameters> = {
@@ -120,6 +122,7 @@ export const aroonDefinition: IndicatorDefinition<WindowParameters> = {
   calculate: (input, parameters) => calculateAroon(input, parameters),
   calculateIncremental: appendAroon,
   incrementalInputLength: (parameters) => parameters.period,
+  initializeIncrementalState: () => undefined,
 };
 
 export const stochasticRsiDefinition: IndicatorDefinition<StochasticRsiParameters> = {
@@ -137,6 +140,7 @@ export const cmoDefinition: IndicatorDefinition<WindowParameters> = {
   calculate: (input, parameters) => output("CMO", parameterRecord(parameters), "value", "CMO", "line", withTimes(input, calculateCmo(input, parameters.period))),
   calculateIncremental: appendCmo,
   incrementalInputLength: (parameters) => parameters.period,
+  initializeIncrementalState: () => undefined,
 };
 
 export const trixDefinition: IndicatorDefinition<WindowParameters> = {
@@ -154,6 +158,7 @@ export const chaikinMoneyFlowDefinition: IndicatorDefinition<WindowParameters> =
   calculate: (input, parameters) => output("CMF", parameterRecord(parameters), "value", "CMF", "line", withTimes(input, calculateCmf(input, parameters.period))),
   calculateIncremental: appendCmf,
   incrementalInputLength: (parameters) => parameters.period - 1,
+  initializeIncrementalState: () => undefined,
 };
 
 export const bollingerBandWidthDefinition: IndicatorDefinition<BollingerWidthParameters> = {
@@ -167,6 +172,7 @@ export const bollingerBandWidthDefinition: IndicatorDefinition<BollingerWidthPar
     return output("BOLLINGER_BAND_WIDTH", parameterRecord(context.parameters), "value", "Band Width (%)", "line", appendPoint(points, point(context.candle.time, value)));
   },
   incrementalInputLength: (parameters) => parameters.period - 1,
+  initializeIncrementalState: () => undefined,
 };
 
 export const extendedIndicatorDefinitions: readonly IndicatorDefinition[] = [

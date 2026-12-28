@@ -21,10 +21,30 @@ test.describe("OpenKline terminal", () => {
     await expect(page.getByRole("heading", { name: "ETH-USD · 4H" })).toBeVisible();
 
     await page.getByRole("button", { name: "Indicators" }).click();
-    const ema = page.getByRole("button", { name: /Exponential Moving Average/ });
-    await expect(ema).toHaveAttribute("aria-pressed", "false");
-    await ema.click();
-    await expect(ema).toHaveAttribute("aria-pressed", "true");
+    const indicatorDialog = page.getByRole("dialog", { name: "Indicators menu" });
+    await expect(indicatorDialog.getByText("29 built-in definitions")).toBeVisible();
+    const search = indicatorDialog.getByRole("textbox", { name: "Search indicators" });
+    await search.fill("Exponential Moving Average");
+    const emaCatalogRow = indicatorDialog.getByRole("listitem").filter({ hasText: /^Exponential Moving Average/ });
+    await expect(emaCatalogRow).toBeVisible();
+    await emaCatalogRow.getByRole("button", { name: /^Exponential Moving Average/ }).click();
+    const emaParameters = indicatorDialog.locator("section[aria-label='Exponential Moving Average settings']");
+    await emaParameters.getByLabel("Exponential Moving Average period").fill("21");
+    await emaCatalogRow.getByRole("button", { name: "Add", exact: true }).click();
+    await emaCatalogRow.getByRole("button", { name: "Add", exact: true }).click();
+    const emaInstances = indicatorDialog.locator("[data-indicator-id='EMA']");
+    await expect(emaInstances).toHaveCount(2);
+    expect(await emaInstances.nth(0).getAttribute("data-indicator-instance")).not.toBe(await emaInstances.nth(1).getAttribute("data-indicator-instance"));
+    await test.step("toggle and remove one EMA instance", async () => {
+      await emaInstances.first().locator("summary").click({ timeout: 4_000 });
+      await emaInstances.first().getByRole("button", { name: "Hide", exact: true }).click({ timeout: 4_000 });
+      await expect(emaInstances.first().getByRole("button", { name: "Show", exact: true })).toBeVisible({ timeout: 4_000 });
+      await emaInstances.first().getByRole("button", { name: "Remove", exact: true }).click({ timeout: 4_000 });
+    });
+    await expect(emaInstances).toHaveCount(1);
+    await expect(indicatorDialog.getByText("29 built-in definitions")).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(indicatorDialog).toBeHidden();
 
     const volume = page.getByRole("button", { name: "Toggle volume" });
     await expect(volume).toHaveAttribute("aria-pressed", "true");
@@ -40,9 +60,13 @@ test.describe("OpenKline terminal", () => {
       await page.getByRole("button", { name: "Show sidebar" }).click();
       await expect(page.getByRole("tab", { name: "Watchlist" })).toBeVisible();
     }
-    if (mobile) await page.getByRole("button", { name: "Indicators" }).tap();
-    else {
-      await page.getByRole("button", { name: "Indicators" }).click();
+    const indicatorButton = page.getByRole("button", { name: "Indicators" });
+    if (mobile) {
+      await indicatorButton.tap();
+      await expect(page.getByRole("dialog", { name: "Indicators menu" })).toBeVisible();
+      await page.keyboard.press("Escape");
+    } else {
+      await indicatorButton.click();
       await page.keyboard.press("Escape");
     }
     await expect(page.getByRole("dialog", { name: "Indicators menu" })).toBeHidden();
@@ -95,6 +119,124 @@ test.describe("OpenKline terminal", () => {
     await expect(page.locator("[class*='toolStatus']")).toHaveText("·");
   });
 
+  test("keeps the active chart Object Tree synchronized with drawing and indicator actions", async ({ page }) => {
+    await page.goto("/terminal");
+    const mobile = test.info().project.name.includes("mobile");
+    if (mobile) {
+      await page.getByRole("button", { name: "Show sidebar" }).click();
+      await expect(page.getByRole("tab", { name: /^Objects/ })).toBeVisible();
+      await page.getByRole("button", { name: "Hide sidebar" }).click();
+    }
+    await page.getByRole("button", { name: "Trend line" }).click();
+    await placeVisibleChartPoint(page, 0.32, 0.3, "[data-terminal-chart] canvas");
+    await placeVisibleChartPoint(page, 0.66, 0.52, "[data-terminal-chart] canvas");
+    if (mobile) await page.getByRole("button", { name: "Show sidebar" }).click();
+    await page.getByRole("tab", { name: /^Objects/ }).click();
+    const list = page.getByRole("region", { name: "Terminal object list" }).locator("[data-object-virtual-list]");
+    const drawing = list.locator("[data-object-virtual-row='drawing']").first();
+    await expect(drawing).toBeVisible();
+    const drawingId = await drawing.getAttribute("data-object-id");
+    expect(drawingId).not.toBeNull();
+    if (drawingId === null) throw new Error("The new drawing was not represented by its stable identity");
+    await drawing.getByRole("button", { name: `Hide ${drawingId}` }).click();
+    await expect(drawing).toHaveAttribute("data-drawing-visible", "false");
+    await drawing.getByRole("button", { name: `Lock ${drawingId}` }).click();
+    await expect(drawing).toHaveAttribute("data-drawing-locked", "true");
+    await drawing.getByRole("button", { name: `Unlock ${drawingId}` }).click();
+    await expect(drawing).toHaveAttribute("data-drawing-locked", "false");
+
+    const sma = list.locator("[data-object-virtual-row='indicator']").filter({ hasText: "Simple Moving Average" }).first();
+    await expect(sma).toBeVisible();
+    await sma.getByRole("button", { name: /Hide Simple Moving Average/ }).click();
+    await expect(sma).toHaveAttribute("data-object-visible", "false");
+    await sma.getByRole("button", { name: /Remove indicator Simple Moving Average/ }).click();
+    await expect(list.locator("[data-object-virtual-row='indicator']").filter({ hasText: "Simple Moving Average" })).toHaveCount(0);
+    await drawing.getByRole("button", { name: `Remove drawing ${drawingId}` }).click();
+    await expect(list.locator(`[data-object-id='${drawingId}']`)).toHaveCount(0);
+  });
+
+  test("keeps the 10,000-symbol synthetic watchlist virtualized and keyboard accessible", async ({ page }) => {
+    await page.goto("/terminal?stressSymbols=10000");
+    if (test.info().project.name.includes("mobile")) await page.getByRole("button", { name: "Show sidebar" }).click();
+    const list = page.locator("[data-terminal-stress-watchlist]");
+    await expect(list).toHaveAttribute("data-stress-count", "10000");
+    await expect.poll(() => list.locator("[data-stress-index]").count()).toBeLessThanOrEqual(30);
+
+    const search = page.getByRole("textbox", { name: "Search watchlist" });
+    await search.fill("SYN09999");
+    const target = list.getByRole("button", { name: /SYN09999/ });
+    await expect(target).toBeVisible();
+    await target.click();
+    await expect(page.getByText("Benchmark symbol SYN09999 selected", { exact: true })).toBeAttached();
+
+    await search.fill("");
+    const first = list.locator('[data-stress-index="0"]');
+    await first.focus();
+    await page.keyboard.press("ArrowDown");
+    await expect(list.locator('[data-stress-index="1"]')).toBeFocused();
+  });
+
+  test("crosshair updates refresh only the readouts, not the Terminal shell", async ({ page }) => {
+    await page.goto("/terminal?renderMetrics=1");
+    const shell = page.locator("main[data-theme][data-layout]");
+    const canvas = page.locator("[data-terminal-chart] canvas");
+    await expect(canvas).toBeVisible();
+    await expect(shell).toHaveAttribute("data-terminal-shell-render-count", /\d+/);
+    await expect(shell).toHaveAttribute("data-chart-ready", "true");
+    await page.waitForFunction(async () => {
+      const root = document.querySelector("main[data-terminal-shell-render-count]");
+      if (root === null) return false;
+      const first = root.getAttribute("data-terminal-shell-render-count");
+      await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+      const second = root.getAttribute("data-terminal-shell-render-count");
+      await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+      return first !== null && first === second && second === root.getAttribute("data-terminal-shell-render-count");
+    });
+    const box = await canvas.boundingBox();
+    expect(box).not.toBeNull();
+    if (box === null) throw new Error("Terminal chart canvas has no layout bounds");
+    const renderCount = await shell.getAttribute("data-terminal-shell-render-count");
+    const readout = page.locator("[class*='chartFooter'] > span:first-child");
+    const moveCrosshair = async (x: number, y: number): Promise<void> => {
+      if (test.info().project.name === "studio-mobile-chrome") {
+        await page.evaluate(({ clientX, clientY }) => {
+          const target = document.querySelector("[data-terminal-chart] canvas");
+          if (target === null) throw new Error("Terminal chart canvas is missing");
+          target.dispatchEvent(new PointerEvent("pointermove", {
+            bubbles: true,
+            cancelable: true,
+            pointerId: 1,
+            pointerType: "touch",
+            isPrimary: true,
+            clientX,
+            clientY,
+            buttons: 0,
+          }));
+        }, { clientX: x, clientY: y });
+      } else if (test.info().project.name === "studio-mobile-safari") {
+        await page.evaluate(({ clientX, clientY }) => {
+          const target = document.querySelector("[data-terminal-chart] canvas");
+          if (target === null) throw new Error("Terminal chart canvas is missing");
+          target.dispatchEvent(new PointerEvent("pointermove", {
+            bubbles: true,
+            cancelable: true,
+            pointerId: 1,
+            pointerType: "touch",
+            isPrimary: true,
+            clientX,
+            clientY,
+            buttons: 0,
+          }));
+        }, { clientX: x, clientY: y });
+      } else await page.mouse.move(x, y);
+    };
+    await moveCrosshair(box.x + box.width * 0.5, box.y + box.height * 0.18);
+    await expect(readout).not.toHaveText("Live sample");
+    await moveCrosshair(box.x + box.width * 0.7, box.y + box.height * 0.24);
+    await expect.poll(() => readout.textContent()).not.toBe("Live sample");
+    await expect(shell).toHaveAttribute("data-terminal-shell-render-count", renderCount ?? "");
+  });
+
   test("renders synchronized 2-up and 4-up chart layouts with per-panel controls", async ({ page }) => {
     await page.goto("/terminal");
     await page.getByRole("button", { name: "Chart layout" }).click();
@@ -103,11 +245,21 @@ test.describe("OpenKline terminal", () => {
     await expect(page.locator("[data-panel-id]")).toHaveCount(2);
     await page.getByLabel("Symbol for chart-2").selectOption("SOL-USD");
     await expect(page.locator("[data-panel-id='chart-2']")).toContainText("SOL-USD");
+    await page.getByRole("button", { name: "Activate chart-2" }).click();
+    await expect(page.getByRole("button", { name: "Activate chart-2" })).toHaveAttribute("aria-pressed", "true");
+    await page.getByRole("button", { name: "Indicators" }).click();
+    const indicators = page.getByRole("dialog", { name: "Indicators menu" });
+    await indicators.getByRole("textbox", { name: "Search indicators" }).fill("Weighted Moving Average");
+    const wma = indicators.getByRole("listitem").filter({ hasText: /^Weighted Moving Average/ });
+    await wma.getByRole("button", { name: "Add", exact: true }).click();
+    await expect(indicators.locator("[data-indicator-id='WMA']")).toHaveCount(1);
+    await page.keyboard.press("Escape");
+    await expect(indicators).toBeHidden();
     await page.getByRole("button", { name: "Chart layout" }).click();
     await page.getByRole("dialog", { name: "Chart layout menu" }).getByRole("button", { name: "4-up synchronized layout" }).click();
     await expect(page.locator("[data-chart-count='4']")).toBeVisible();
     await expect(page.locator("[data-panel-id]")).toHaveCount(4);
-    await expect(page.getByText("SYNC ON")).toBeVisible();
+    await expect(page.locator("[class*='multiChartSyncBadge']")).toHaveCount(4);
   });
 
   test("runs KlineScript in a Worker, produces a real backtest, and controls replay", async ({ page }) => {
@@ -201,9 +353,13 @@ test.describe("OpenKline terminal", () => {
       { name: "terminal-dark-1440x900.png", width: 1440, height: 900, light: false },
       { name: "terminal-dark-1920x1080.png", width: 1920, height: 1080, light: false },
       { name: "terminal-light-1440x900.png", width: 1440, height: 900, light: true },
-      { name: "terminal-tablet-1024x768.png", width: 1024, height: 768, light: false },
+      { name: "terminal-mobile-320x568.png", width: 320, height: 568, light: false },
+      { name: "terminal-mobile-360x800.png", width: 360, height: 800, light: false },
       { name: "terminal-mobile-390x844.png", width: 390, height: 844, light: false },
-      { name: "terminal-mobile-320x844.png", width: 320, height: 844, light: false },
+      { name: "terminal-mobile-430x932.png", width: 430, height: 932, light: false },
+      { name: "terminal-tablet-768x1024.png", width: 768, height: 1024, light: false },
+      { name: "terminal-tablet-1024x768.png", width: 1024, height: 768, light: false },
+      { name: "terminal-desktop-1280x720.png", width: 1280, height: 720, light: false },
     ];
     for (const capture of captures) {
       await page.setViewportSize({ width: capture.width, height: capture.height });
@@ -213,8 +369,120 @@ test.describe("OpenKline terminal", () => {
       if (capture.width <= 560) {
         const overflow = await page.evaluate(() => ({ scrollWidth: document.documentElement.scrollWidth, clientWidth: document.documentElement.clientWidth }));
         expect(overflow.scrollWidth).toBeLessThanOrEqual(overflow.clientWidth + 8);
+        const quoteLayout = await page.locator("[class*='priceChange']").evaluate((element) => {
+          const bounds = element.getBoundingClientRect();
+          const style = getComputedStyle(element);
+          const sizes = Array.from(document.querySelectorAll<HTMLElement>("main, [class*='workspace'], [class*='chartWorkspace'], [class*='chartHeader']")).map((item) => ({ className: item.className, left: item.getBoundingClientRect().left, right: item.getBoundingClientRect().right, width: item.getBoundingClientRect().width }));
+          return { right: bounds.right, viewportWidth: document.documentElement.clientWidth, scrollWidth: element.scrollWidth, clientWidth: element.clientWidth, position: style.position, flexBasis: style.flexBasis, marginRight: style.marginRight, text: element.textContent, sizes };
+        });
+        expect(quoteLayout.right, JSON.stringify(quoteLayout)).toBeLessThanOrEqual(quoteLayout.viewportWidth + 1);
+        expect(quoteLayout.scrollWidth).toBeLessThanOrEqual(quoteLayout.clientWidth + 1);
+        const ohlc = await page.locator("[class*='ohlcLegend']").evaluate((element) => {
+          const bounds = element.getBoundingClientRect();
+          const children = Array.from(element.children).map((child) => child.getBoundingClientRect());
+          return { scrollWidth: element.scrollWidth, clientWidth: element.clientWidth, right: bounds.right, childrenRight: Math.max(...children.map((child) => child.right)), viewportWidth: document.documentElement.clientWidth, fontSize: Number.parseFloat(getComputedStyle(element).fontSize) };
+        });
+        expect(ohlc.scrollWidth, JSON.stringify(ohlc)).toBeLessThanOrEqual(ohlc.clientWidth + 1);
+        expect(ohlc.childrenRight, JSON.stringify(ohlc)).toBeLessThanOrEqual(ohlc.right + 1);
+        if (capture.width <= 360) expect(ohlc.fontSize, JSON.stringify(ohlc)).toBeGreaterThanOrEqual(9);
       }
       await page.screenshot({ path: testInfo.outputPath(capture.name), fullPage: true, animations: "disabled" });
     }
+  });
+
+  test("captures indicator settings, multiple overlays, research panes, and synchronized layout", async ({ page }, testInfo) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto("/terminal");
+    await expect(page.locator("[data-terminal-chart] canvas")).toBeVisible();
+    await page.getByRole("button", { name: "Indicators" }).click();
+    const dialog = page.getByRole("dialog", { name: "Indicators menu" });
+    const search = dialog.getByRole("textbox", { name: "Search indicators" });
+    await search.fill("Weighted Moving Average");
+    const wma = dialog.getByRole("listitem").filter({ hasText: /^Weighted Moving Average/ });
+    await wma.getByRole("button", { name: /^Weighted Moving Average/ }).click();
+    await expect(dialog.getByLabel("Weighted Moving Average period")).toBeVisible();
+    await page.screenshot({ path: testInfo.outputPath("terminal-indicator-settings.png"), animations: "disabled" });
+    const wmaPeriod = dialog.getByLabel("Weighted Moving Average period");
+    await dialog.getByRole("button", { name: "Save preset" }).click();
+    await wmaPeriod.fill("31");
+    await dialog.getByRole("button", { name: "Apply preset" }).click();
+    await expect(wmaPeriod).toHaveValue("20");
+
+    await search.fill("Exponential Moving Average");
+    const ema = dialog.getByRole("listitem").filter({ hasText: /^Exponential Moving Average/ });
+    await ema.getByRole("button", { name: /^Exponential Moving Average/ }).click();
+    const period = dialog.locator("section[aria-label='Exponential Moving Average settings']").getByLabel("Exponential Moving Average period");
+    await period.fill("9");
+    await ema.getByRole("button", { name: "Add", exact: true }).click();
+    await period.fill("21");
+    await ema.getByRole("button", { name: "Add", exact: true }).click();
+    await search.fill("Relative Strength Index");
+    const rsi = dialog.getByRole("listitem").filter({ hasText: /^Relative Strength Index/ });
+    await rsi.getByRole("button", { name: "Add", exact: true }).click();
+    await page.keyboard.press("Escape");
+    await expect(dialog).toBeHidden();
+    await page.screenshot({ path: testInfo.outputPath("terminal-multiple-indicators-and-panes.png"), animations: "disabled" });
+
+    await page.getByRole("button", { name: "Chart layout" }).click();
+    await page.getByRole("dialog", { name: "Chart layout menu" }).getByRole("button", { name: "4-up synchronized layout" }).click();
+    await expect(page.locator("[data-chart-count='4']")).toBeVisible();
+    await expect(page.locator("[data-panel-id]")).toHaveCount(4);
+    await expect(page.locator("[data-panel-id] canvas")).toHaveCount(4);
+    await expect.poll(() => page.locator("[data-panel-id]").evaluateAll((panels) => panels.length === 4 && panels.every((panel) => {
+      const canvas = panel.querySelector("canvas");
+      return panel.getBoundingClientRect().height > 180 && canvas !== null && canvas.getBoundingClientRect().height > 100;
+    }))).toBe(true);
+    await page.screenshot({ path: testInfo.outputPath("terminal-four-chart-layout.png"), animations: "disabled" });
+  });
+
+  test("captures command, workspace, object, settings, and research panel states", async ({ page }, testInfo) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.addInitScript(() => {
+      window.localStorage.removeItem("openkline-terminal-preferences-v1");
+      window.localStorage.removeItem("openkline-terminal-workspace-v2");
+    });
+    await page.goto("/terminal");
+    await expect(page.locator("[data-terminal-chart] canvas")).toBeVisible();
+
+    await page.getByRole("button", { name: "Open command palette" }).click();
+    const palette = page.getByRole("dialog", { name: "Command palette" });
+    await expect(palette).toBeVisible();
+    await page.screenshot({ path: testInfo.outputPath("terminal-command-palette.png"), animations: "disabled" });
+    await page.keyboard.press("Escape");
+
+    await page.getByRole("button", { name: "Open workspaces" }).click();
+    const workspaces = page.getByRole("dialog", { name: "Workspace manager" });
+    await expect(workspaces).toBeVisible();
+    await expect(workspaces.getByText("Local-first · 1 saved")).toBeVisible();
+    await expect(workspaces.getByRole("button").filter({ hasText: "Default workspace" }).first()).toBeVisible();
+    await expect(page.evaluate(() => window.localStorage.getItem("openkline-terminal-preferences-v1"))).resolves.toContain("workspace-default");
+    await page.screenshot({ path: testInfo.outputPath("terminal-workspace-manager.png"), animations: "disabled" });
+    await page.getByRole("button", { name: "Open workspaces" }).click();
+
+    await page.getByRole("tab", { name: /Objects/ }).click();
+    await expect(page.getByRole("heading", { name: "Chart objects" })).toBeVisible();
+    await page.screenshot({ path: testInfo.outputPath("terminal-object-tree.png"), animations: "disabled" });
+
+    await page.getByRole("button", { name: "Chart settings" }).click();
+    await expect(page.getByRole("tab", { name: "Details" })).toHaveAttribute("aria-selected", "true");
+    await page.screenshot({ path: testInfo.outputPath("terminal-chart-settings.png"), animations: "disabled" });
+
+    await page.getByRole("tab", { name: "Market Replay" }).click();
+    await expect(page.getByRole("heading", { name: "Market Replay" })).toBeVisible();
+    await page.screenshot({ path: testInfo.outputPath("terminal-research-replay.png"), animations: "disabled" });
+
+    await page.getByRole("tab", { name: "Paper Trading" }).click();
+    await expect(page.getByRole("heading", { name: "Paper Trading" })).toBeVisible();
+    await page.screenshot({ path: testInfo.outputPath("terminal-research-paper-trading.png"), animations: "disabled" });
+  });
+
+  test("preserves malformed saved preferences instead of replacing them with defaults", async ({ page }) => {
+    await page.addInitScript(() => window.localStorage.setItem("openkline-terminal-preferences-v1", "not-json"));
+    await page.goto("/terminal");
+    await expect(page.locator("[data-terminal-chart] canvas")).toBeVisible();
+    await expect(page.getByRole("status")).toContainText("Saved preferences were ignored");
+    await page.getByRole("button", { name: "Open workspaces" }).click();
+    await expect(page.getByRole("dialog", { name: "Workspace manager" }).getByText("Local-first · 0 saved")).toBeVisible();
+    await expect(page.evaluate(() => window.localStorage.getItem("openkline-terminal-preferences-v1"))).resolves.toBe("not-json");
   });
 });

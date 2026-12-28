@@ -31,3 +31,11 @@ panel without overwriting the original storage value.
 This layer deliberately does not import React, Next.js, Canvas internals, or
 datafeed vendors. It can therefore be tested in Node and reused by another
 host application without creating a second renderer or chart engine.
+
+Terminal uses its own presentation envelope around the same chart-level
+`WorkspaceDocument` values. Its stable panel IDs, active-panel selection, and
+optional crosshair/range sync preferences are application state; indicator,
+drawing, replay, and viewport state stay with their individual charts. The
+Terminal wrapper does not merge chart financial state or claim that fixture
+quotes are provider data. Its UI additions in Task 12 do not change either
+workspace schema.

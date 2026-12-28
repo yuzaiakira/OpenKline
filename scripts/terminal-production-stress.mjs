@@ -5,7 +5,7 @@ import { chromium } from "@playwright/test";
 import { chromiumLaunchOptions } from "./playwright-browser-selection.mjs";
 
 const outputPath = process.env.OPENKLINE_TERMINAL_STRESS_OUTPUT ?? "artifacts/performance-high-scale/terminal-production-stress.json";
-const sizes = [500, 1_000, 2_000];
+const sizes = [500, 1_000, 2_000, 10_000];
 const baseUrl = "http://127.0.0.1:4175";
 const server = spawn("npm", ["--prefix", "examples/nextjs-app-router", "run", "start", "--", "--port", "4175"], { stdio: "ignore", detached: process.platform !== "win32" });
 let browser;
@@ -30,7 +30,7 @@ try {
   const result = {
     schemaVersion: 1,
     generatedAt: new Date().toISOString(),
-    route: "/terminal?stressSymbols=500|1000|2000",
+    route: "/terminal?stressSymbols=500|1000|2000|10000",
     browser: reports.find((report) => report.status === "ok")?.browser ?? null,
     reports,
   };
@@ -60,12 +60,10 @@ async function runCatalogScenario(size, mobile) {
     const started = performance.now();
     await page.goto(`${baseUrl}/terminal?stressSymbols=${size}`, { waitUntil: "domcontentloaded" });
     if (mobile) {
-      // The server-rendered reveal button exists before React hydration; give
-      // the client handlers a frame before exercising the mobile sidebar.
-      await page.waitForTimeout(1_000);
+      await page.locator('main[data-chart-ready="true"]').waitFor();
       const reveal = page.getByRole("button", { name: "Show sidebar" });
       await reveal.waitFor({ state: "visible" });
-      await page.evaluate(() => document.querySelector('button[aria-label="Show sidebar"]')?.click());
+      await reveal.click();
     }
     await page.locator("[data-terminal-stress-watchlist]").waitFor();
     const initialRenderMs = performance.now() - started;
@@ -85,7 +83,7 @@ async function runCatalogScenario(size, mobile) {
       element.scrollTop = element.scrollHeight;
       element.dispatchEvent(new Event("scroll", { bubbles: true }));
     });
-    await page.waitForTimeout(0);
+    await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => resolve())));
     const scrollMs = performance.now() - scrollStarted;
     const selectedRow = page.locator("[data-terminal-stress-watchlist] [data-stress-index]").last();
     const selectionStarted = performance.now();
@@ -93,14 +91,15 @@ async function runCatalogScenario(size, mobile) {
     const selectionMs = performance.now() - selectionStarted;
     const quoteStarted = performance.now();
     const beforeQuoteTick = await page.locator("[data-terminal-stress-watchlist]").getAttribute("data-stress-quote-tick");
-    await page.waitForFunction((before) => document.querySelector("[data-terminal-stress-watchlist]")?.getAttribute("data-stress-quote-tick") !== before, beforeQuoteTick, { timeout: 3_500 }).catch(() => undefined);
+    await page.waitForFunction((before) => document.querySelector("[data-terminal-stress-watchlist]")?.getAttribute("data-stress-quote-tick") !== before, beforeQuoteTick, { timeout: 3_500 });
     const afterQuoteTick = await page.locator("[data-terminal-stress-watchlist]").getAttribute("data-stress-quote-tick");
     const quoteUpdateMs = performance.now() - quoteStarted;
     const workspaceStarted = performance.now();
     await page.getByRole("button", { name: "Save workspace" }).click();
-    await page.waitForTimeout(0);
+    await page.getByText(/Workspace saved locally/).waitFor();
     const persisted = await page.evaluate(() => Object.keys(localStorage).some((key) => key.includes("openkline")));
     await page.getByRole("button", { name: "Restore workspace" }).click();
+    await page.getByText(/Workspace restored/).waitFor();
     const workspaceMs = performance.now() - workspaceStarted;
     const rowCount = await page.locator("[data-terminal-stress-watchlist] [data-stress-index]").count();
     const overflow = await page.evaluate(() => ({ width: document.documentElement.scrollWidth, viewport: window.innerWidth }));

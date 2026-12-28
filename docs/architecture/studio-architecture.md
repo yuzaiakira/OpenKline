@@ -20,6 +20,23 @@ It uses the public chart handle plus `getSeriesInfo()` and
 `setSeriesStyle()` for its object tree. This makes workspace restore safe: the
 tree is rebuilt from public snapshots rather than stale `SeriesApi` handles.
 
+## Indicator catalog and pointer-rate UI state
+
+Studio and Terminal consume `createDefaultIndicatorRegistry().listMetadata()`
+for built-in indicator choices. Their controls read defaults, output names,
+categories, descriptions, and overlay placement from the same definitions
+that the chart engine calculates. Terminal adds a searchable catalog and
+instance controls; Studio keeps a compact category-grouped picker beside its
+existing Explorer and Object Tree. Both delegate calculations and workspace
+ownership to the chart API.
+
+Crosshair events are published through a per-application `ChartCrosshairStore`.
+Only the price/time readouts subscribe to that pointer-rate stream, so hover
+movement does not set Studio or Terminal shell state or rebuild unrelated
+watchlist, settings, workspace, and research controls. The store is local to
+each mounted application. Terminal clears its readout on chart-layout and
+instrument changes; Studio keeps its readout scoped to the mounted chart.
+
 ## Volume analytics ownership
 
 The private Studio's Volume Analytics panel is a consumer of the public
@@ -73,10 +90,13 @@ tooltip values, or workspace data.
 The chart itself remains `autoSize`. CSS moves the chart above side panels at
 narrow widths, keeps touch-sized native controls, and avoids a desktop-only
 fixed toolbar. Buttons have text labels, pressed state for chart presentation,
-labels for selectors, scale settings, and color controls, visible keyboard focus, an `aria-live`
-status region, and the existing chart canvas label. The Studio workflow is
-tested at a 390×844 viewport with Chromium; this is diagnostic mobile-layout
-evidence, not a Mobile Safari compatibility claim.
+labels for selectors, scale settings, and color controls, visible keyboard
+focus, an `aria-live` status region, and the existing chart canvas label. The
+Studio workflow is covered at 390×844 in the pinned multi-browser application
+matrix; this is browser emulation, not a physical-device or screen-reader
+claim. The chart accepts its documented `ltr`/`rtl` direction option, but
+Studio and Terminal do not yet expose a complete localized RTL shell
+preference.
 
 ## Paper trading panel
 

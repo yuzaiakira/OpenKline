@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { CandleStore, CandleValidationError } from "../src/core/candle-store.js";
+import { CandleStore, CandleValidationError, getCandleStoreView } from "../src/core/candle-store.js";
 import { ChartModel } from "../src/core/chart-model.js";
 import { formatTimeTick, normalizePriceScaleOptions, PriceScale, TimeScale } from "../src/core/scales.js";
 import { getPaneScaleRange } from "../src/core/chart-coordinates.js";
@@ -63,6 +63,59 @@ test("CandleStore shares only validated snapshots and isolates later caller muta
   const later = new CandleStore();
   later.setData(source);
   assert.equal(later.getAll()[0]?.close, 100);
+});
+
+test("CandleStore public range, timestamp, and adopted inputs cannot mutate shared owners", () => {
+  const source = candles.map((candle) => ({ ...candle }));
+  const first = new CandleStore();
+  const second = new CandleStore();
+  first.setData(source);
+  second.setData(source);
+
+  const fullRange = first.getRangeByTimeView(Number.NEGATIVE_INFINITY, Number.POSITIVE_INFINITY);
+  fullRange[0]!.close = -1;
+  fullRange.pop();
+  const partialRange = first.getRangeByTimeView(source[1]!.time, source[2]!.time + 1);
+  partialRange[0]!.time = 0;
+  const timestamps = first.getTimesView() as number[];
+  timestamps[0] = 0;
+  timestamps.pop();
+
+  assert.deepEqual(first.getTimes(), source.map((candle) => candle.time));
+  assert.deepEqual(second.getTimes(), source.map((candle) => candle.time));
+  assert.equal(first.getAll()[0]?.close, source[0]?.close);
+  assert.equal(second.getAll()[1]?.time, source[1]?.time);
+  assert.equal(second.getAll().length, source.length);
+
+  const adoptedSource = source.map((candle) => ({ ...candle }));
+  const adopted = new CandleStore();
+  adopted.adoptData(adoptedSource);
+  adoptedSource[0]!.close = -2;
+  assert.equal(adopted.getAll()[0]?.close, source[0]?.close);
+});
+
+test("independent shared stores reuse the same immutable mutation revision", () => {
+  const source = candles.map((candle) => ({ ...candle }));
+  const first = new CandleStore();
+  const second = new CandleStore();
+  first.setData(source);
+  second.setData(source);
+  const append = { time: source.at(-1)!.time + 60_000, open: 101, high: 104, low: 100, close: 103, volume: 15 };
+  first.update(append);
+  second.update(append);
+  assert.strictEqual(getCandleStoreView(first), getCandleStoreView(second));
+
+  const replacement = { ...append, close: 102, high: 103 };
+  first.update(replacement);
+  second.update(replacement);
+  assert.strictEqual(getCandleStoreView(first), getCandleStoreView(second));
+  assert.equal(first.getAll().at(-1)?.close, 102);
+  assert.equal(second.getAll().at(-1)?.close, 102);
+
+  first.update({ ...replacement, close: 101.5, high: 103 });
+  assert.notStrictEqual(getCandleStoreView(first), getCandleStoreView(second));
+  assert.equal(first.getAll().at(-1)?.close, 101.5);
+  assert.equal(second.getAll().at(-1)?.close, 102);
 });
 
 test("scales map between data and pixels in both directions", () => {

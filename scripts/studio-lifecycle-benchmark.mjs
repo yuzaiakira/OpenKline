@@ -33,6 +33,7 @@ const server = spawn(npmBinary, ["run", "start", "--", "--port", String(port)], 
   cwd: projectDirectory,
   stdio: ["ignore", "pipe", "pipe"],
   env: { ...process.env, OPENKLINE_NEXT_DIST: ".next-lifecycle-bench" },
+  detached: process.platform !== "win32",
 });
 let browser;
 
@@ -204,7 +205,17 @@ try {
   if (pageErrors.length > 0) process.exitCode = 1;
 } finally {
   await browser?.close();
-  server.kill("SIGTERM");
+  if (server.pid !== undefined) {
+    if (process.platform === "win32") {
+      server.kill("SIGTERM");
+    } else {
+      try {
+        process.kill(-server.pid, "SIGTERM");
+      } catch {
+        server.kill("SIGTERM");
+      }
+    }
+  }
 }
 
 function summarize(values) {

@@ -286,8 +286,11 @@ The implementation and verification matrix is in
 
 - **Million-candle indicator memory — TARGET MET for the defined calculation
   workload.** The simultaneous all-29, one-million-candle profile completes
-  within `--max-old-space-size=4096` with 3.617 GB retained heap and 4.082 GB
-  peak process RSS. Output point objects dominate the remaining heap. Public
+  within `--max-old-space-size=4096` with 3.617 GB retained heap and 4.140 GB
+  peak process RSS, matching the Task 11 implementation report. The earlier
+  4.082 GB backlog figure has no separate run evidence and was an inconsistent
+  stale value, not a second measured run. Output point objects dominate the
+  remaining heap. Public
   snapshot clones and chart-side projections were not included, so this is not
   a general chart memory guarantee.
 - **Plugin and synchronization ownership — FIXED AND TESTED.** Installation
@@ -313,3 +316,44 @@ The implementation and verification matrix is in
   exports. No stable API or release claim is made.
 - **Commercial and release gates — unchanged.** No package was published and
   no release or commercial redistribution clearance was asserted.
+
+## Task 12 status update
+
+The application work, compatibility matrix, measured limitations, and
+visual-evidence manifest are in
+[`16-task-12-implementation-and-verification.md`](16-task-12-implementation-and-verification.md).
+
+- **29-indicator initial one-million workload — TARGET MET for the defined
+  calculation-only case.** At `--max-old-space-size=4096`, the instances remain
+  alive with 42 million points, about 3.617 GB retained JavaScript heap, and
+  4.140 GB peak process RSS. The previous 4.082 GB backlog value had no
+  separate recorded run and is reconciled as stale; 4.140 GB is the value in
+  the Task 11 benchmark report.
+- **One-million mutation headroom — OPEN.** With all 29 instances alive, a
+  matched latest-replacement run completed SMA, EMA, and RSI, then exhausted
+  the Node heap during MACD replacement. The final diagnostic sample was
+  3.683 GB heap / 4.166 GB RSS after incremental calculation. The same
+  replacement succeeds for MACD alone, so this does not indicate a MACD
+  formula failure. The 42 million output-point objects dominate retained
+  memory; the current shared copy-on-write revision copies candle-reference
+  and timestamp arrays once for a common mutation. Public snapshots and chart
+  projections were not materialized. A columnar internal result representation
+  with lazy defensive public snapshots is the next measured architecture
+  proposal; it has not been implemented.
+- **Studio and Terminal application integration — PARTIAL.** Terminal now
+  exposes the 29 built-ins through a searchable metadata-driven explorer,
+  per-instance settings, output styling, Object Tree actions, and workspace
+  restore. Studio keeps a compact registry-backed picker and existing advanced
+  research workflows. The English application shells do not yet offer a
+  complete RTL presentation control; Widget's direction option remains
+  available through its host configuration.
+- **Mobile and application lifecycle — VERIFIED WITH LIMITS.** Pinned
+  Chromium, Firefox, WebKit, Mobile Chrome, and Mobile Safari emulation
+  matrices passed with their recorded skips. A 10,000-symbol synthetic
+  watchlist kept 30 rows in the DOM and reported no horizontal overflow.
+  Physical mobile devices and screen readers were not available.
+- **Task 13 — NO-GO for broad distribution work.** Keep public packaging
+  unchanged until the one-million mutation-memory path has a safe measured
+  design and the remaining application RTL and device verification boundaries
+  are resolved or explicitly accepted by the owner. No stable Widget API,
+  commercial clearance, or release is claimed.

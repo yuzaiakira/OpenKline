@@ -128,7 +128,8 @@ function seedSeries(chart: Chart, panel: TerminalPanelConfig, chartType: ChartTy
   const state: MultiSeriesState = { series, data: { candles, line: linePoints(candles), volume: volumePoints(candles) }, loaded: new Set() };
   ensurePresentationData(state, chartType, volumeVisible);
   for (const [indicatorId, parameters, pane] of [["SMA", { period: 20 }, "main"], ["RSI", { period: 14 }, "new"]] as const) {
-    try { chart.addIndicator(indicatorId, { id: `${panel.id}-indicator-${indicatorId.toLowerCase()}`, pane, parameters }); } catch { /* Keep a usable chart if an optional registry changes. */ }
+    try { chart.addIndicator(indicatorId, { id: `${panel.id}-indicator-${indicatorId.toLowerCase()}`, pane, parameters }); }
+    catch (error) { console.error(`Optional startup indicator ${indicatorId} failed for ${panel.id}`, error); }
   }
   return state;
 }

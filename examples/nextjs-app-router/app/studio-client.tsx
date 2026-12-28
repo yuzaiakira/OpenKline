@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { FinancialChart } from "@openkline/react";
 import type { FinancialChartHandle } from "@openkline/react";
-import { isCandleSeriesType, isStudioDrawingColorValue, toStudioDrawingColorInput } from "openkline";
+import { createDefaultIndicatorRegistry, isCandleSeriesType, isStudioDrawingColorValue, toStudioDrawingColorInput } from "openkline";
 import type {
   Candle,
   Chart,
@@ -22,6 +22,8 @@ import type {
   WorkspaceDocument,
 } from "openkline";
 import styles from "./studio.module.css";
+import { ChartCrosshairStore } from "./chart-crosshair-store";
+import { useChartCrosshair } from "./chart-crosshair-hook";
 import { KlineScriptStudioEditor } from "./klinescript-studio-editor";
 import { ObjectTreeVirtualList } from "./object-tree-virtual-list";
 
@@ -44,16 +46,10 @@ interface StudioTimeAndSalesRow {
 
 const STORAGE_KEY = "openkline-studio-workspace-v1";
 const symbols = ["BTC-USD", "ETH-USD", "AAPL"] as const;
-const indicatorChoices = [
-  ["SMA", "SMA · 20"],
-  ["EMA", "EMA · 20"],
-  ["RSI", "RSI · 14"],
-  ["MACD", "MACD · 12/26/9"],
-  ["BOLLINGER_BANDS", "Bollinger Bands · 20"],
-  ["ATR", "ATR · 14"],
-  ["STOCHASTIC", "Stochastic · 14/3"],
-  ["VWAP", "VWAP · UTC day"],
-] as const;
+const studioIndicatorRegistry = createDefaultIndicatorRegistry();
+const indicatorChoices = studioIndicatorRegistry.listMetadata()
+  .map((item) => ({ ...item, category: item.category ?? "other" }))
+  .sort((left, right) => left.category.localeCompare(right.category) || left.name.localeCompare(right.name));
 const drawingTools = [
   ["trend-line", "Trend"],
   ["horizontal-line", "Horizontal"],
@@ -159,14 +155,12 @@ function illustrativeDepth(symbol: string, candle: Candle): OrderBookSnapshot {
   };
 }
 
-function indicatorParameters(id: string): Record<string, unknown> {
-  switch (id) {
-    case "MACD": return { fastPeriod: 12, slowPeriod: 26, signalPeriod: 9 };
-    case "BOLLINGER_BANDS": return { period: 20, standardDeviations: 2 };
-    case "STOCHASTIC": return { kPeriod: 14, dPeriod: 3 };
-    case "VWAP": return { session: "utc-day" };
-    default: return { period: 14 };
-  }
+function indicatorParameters(id: string, firstTime: number): Record<string, unknown> {
+  const metadata = studioIndicatorRegistry.getMetadata(id);
+  return Object.fromEntries(metadata.parameters.map((parameter) => [
+    parameter.name,
+    parameter.defaultValue ?? parameter.values?.[0] ?? (parameter.name === "anchorTime" ? firstTime : parameter.min ?? 14),
+  ]));
 }
 
 function textForCrosshair(event: CrosshairMoveEvent | null): string {
@@ -179,8 +173,17 @@ function textForReplay(status: ReplayStatus, timeZone: string): string {
   return new Date(status.currentTimestamp).toLocaleString(undefined, { timeZone });
 }
 
+function StudioStatusLine({ store, notice }: { readonly store: ChartCrosshairStore; readonly notice: string }) {
+  const crosshair = useChartCrosshair(store);
+  return <div className={styles.status} aria-live="polite"><span>{textForCrosshair(crosshair)}</span><span>{notice}</span></div>;
+}
+
 export default function StudioClient() {
   const handleRef = useRef<FinancialChartHandle>(null);
+  const crosshairStoreRef = useRef<ChartCrosshairStore | null>(null);
+  if (crosshairStoreRef.current === null) crosshairStoreRef.current = new ChartCrosshairStore();
+  const crosshairStore = crosshairStoreRef.current;
+  const publishCrosshair = useCallback((event: CrosshairMoveEvent | null): void => crosshairStore.publish(event), [crosshairStore]);
   const replayRef = useRef<ReplayApi | null>(null);
   const replayUnsubscribeRef = useRef<(() => void) | null>(null);
   const serialRef = useRef(1);
@@ -203,9 +206,8 @@ export default function StudioClient() {
   const [alertName, setAlertName] = useState("Close crosses threshold");
   const [alertThreshold, setAlertThreshold] = useState(0);
   const [alertFrequency, setAlertFrequency] = useState<AlertFrequency>("once-per-bar");
-  const [crosshair, setCrosshair] = useState<CrosshairMoveEvent | null>(null);
   const [notice, setNotice] = useState("Ready. The Studio uses deterministic local market data; no vendor credentials are required.");
-  const [indicatorToAdd, setIndicatorToAdd] = useState<(typeof indicatorChoices)[number][0]>("SMA");
+  const [indicatorToAdd, setIndicatorToAdd] = useState("SMA");
   const [scriptOpen, setScriptOpen] = useState(false);
   const [scriptSource, setScriptSource] = useState(defaultScript);
   const [replayStatus, setReplayStatus] = useState<ReplayStatus>(IDLE_REPLAY_STATUS);
@@ -526,10 +528,11 @@ export default function StudioClient() {
     if (target === null) return;
     const id = `studio-${indicatorToAdd.toLowerCase()}-${serialRef.current++}`;
     try {
+      const metadata = studioIndicatorRegistry.getMetadata(indicatorToAdd);
       target.addIndicator(indicatorToAdd, {
         id,
-        pane: indicatorToAdd === "SMA" || indicatorToAdd === "EMA" || indicatorToAdd === "BOLLINGER_BANDS" || indicatorToAdd === "VWAP" ? "main" : "new",
-        parameters: indicatorParameters(indicatorToAdd),
+        pane: metadata.overlay ? "main" : "new",
+        parameters: indicatorParameters(indicatorToAdd, target.getData()[0]?.time ?? 0),
       });
       refreshObjects(target);
       setNotice(`Added ${indicatorToAdd} (${id}).`);
@@ -754,7 +757,7 @@ export default function StudioClient() {
       <section className={styles.workspace}>
         <aside className={styles.sidebar} aria-label="Chart object manager">
           <div className={styles.panelHeading}><h2>Objects</h2><button type="button" disabled={replayActive} onClick={addOverlay}>Add overlay</button></div>
-          <div className={styles.addRow}><label>Indicator<select aria-label="Indicator" value={indicatorToAdd} disabled={replayActive} onChange={(event) => setIndicatorToAdd(event.target.value as typeof indicatorToAdd)}>{indicatorChoices.map(([id, label]) => <option key={id} value={id}>{label}</option>)}</select></label><button type="button" disabled={replayActive} onClick={addIndicator}>Add</button></div>
+          <div className={styles.addRow}><label>Indicator<select aria-label="Indicator" value={indicatorToAdd} disabled={replayActive} onChange={(event) => setIndicatorToAdd(event.target.value)}>{[...new Set(indicatorChoices.map((item) => item.category))].map((category) => <optgroup key={category} label={category.replaceAll("-", " ")}>{indicatorChoices.filter((item) => item.category === category).map((item) => <option key={item.id} value={item.id} title={item.description}>{item.name}</option>)}</optgroup>)}</select></label><button type="button" disabled={replayActive} onClick={addIndicator}>Add</button></div>
           <div className={styles.objectTreeCounts} aria-label="Object counts"><span>Drawings ({objects.drawings.length})</span></div>
           <ObjectTreeVirtualList
             label="Studio"
@@ -795,11 +798,11 @@ export default function StudioClient() {
               pricePrecision={pricePrecision}
               interaction={interaction}
               onChartReady={initializeChart}
-              onCrosshairMove={setCrosshair}
+              onCrosshairMove={publishCrosshair}
               style={{ height: "100%" }}
             />
           </div>
-          <div className={styles.status} aria-live="polite"><span>{textForCrosshair(crosshair)}</span><span>{notice}</span></div>
+          <StudioStatusLine store={crosshairStore} notice={notice} />
         </section>
 
         <aside className={styles.sidebar} aria-label="Chart settings">

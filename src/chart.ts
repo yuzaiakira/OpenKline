@@ -3971,7 +3971,11 @@ export class Chart {
     this.updateViewportCursor(position);
   };
 
-  private readonly handlePointerLeave = (): void => {
+  private readonly handlePointerLeave = (event: PointerEvent): void => {
+    // Touch pointers leave the canvas as part of the normal end-of-gesture
+    // sequence. Keep the last inspected value visible until the next chart
+    // interaction; mouse and pen leave events still clear the crosshair.
+    if (event.pointerType === "touch") return;
     if (this.pointerGesture === null && this.pinchGesture === null) {
       this.renderer.setCursor("default");
       this.crosshair = null;
