@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>OpenKline · Vanilla JavaScript</title>
+    <style>
+      body { margin: 0; padding: 20px; color: #e8edf3; background: #10151b; font: 14px/1.5 system-ui, sans-serif; }
+      main { max-width: 1200px; margin: auto; } nav { display:flex; flex-wrap:wrap; gap:8px; margin-bottom:12px; }
+      button { min-height:40px; padding:0 12px; color:inherit; background:#1b2530; border:1px solid #536171; border-radius:5px; }
+      #chart { width:100%; height:520px; min-height:280px; border:1px solid #3c4653; }
+      #status { min-height:24px; color:#b8c5d3; }
+    </style>
+    <script type="importmap">{"imports":{"openkline":"/node_modules/openkline/dist/src/index.js"}}</script>
+  </head>
+  <body>
+    <main>
+      <h1>OpenKline · Vanilla JavaScript</h1>
+      <nav aria-label="Chart controls">
+        <button id="add-indicator">Add SMA</button><button id="draw">Start trend line</button>
+        <button id="theme">Switch theme</button><button id="resize">Toggle width</button>
+        <button id="destroy">Destroy chart</button><button id="mount">Mount chart</button>
+      </nav>
+      <div id="chart"></div><p id="status" role="status">Starting deterministic local fixture.</p>
+    </main>
+    <script type="module">
+      import { createChart } from "openkline";
+      const host = document.querySelector("#chart");
+      const status = document.querySelector("#status");
+      let chart = null;
+      let theme = "dark";
+      let timer = 0;
+      let unsubscribe = null;
+      let serial = 0;
+      const candles = Array.from({ length: 120 }, (_, index) => {
+        const close = 80 + Math.sin(index / 8) * 7 + index * 0.08;
+        return { time: Date.UTC(2026, 0, 1) + index * 60_000, open: close - .4, high: close + 1.2, low: close - 1.1, close, volume: 500 + index * 3 };
+      });
+      function mount() {
+        if (chart !== null) return;
+        chart = createChart(host, { autoSize: true, theme });
+        chart.setData(candles);
+        unsubscribe = chart.subscribe("crosshairMove", (event) => { status.textContent = event.time === null ? "Crosshair cleared" : `Crosshair ${new Date(event.time).toISOString()} · ${event.price?.toFixed(2) ?? "—"}`; });
+        timer = window.setInterval(() => {
+          const previous = candles.at(-1);
+          if (previous === undefined || chart === null) return;
+          const close = previous.close + Math.sin(++serial / 3) * .16;
+          const next = { ...previous, open: previous.close, close, high: Math.max(previous.high, close), low: Math.min(previous.low, close), volume: (previous.volume ?? 0) + 1 };
+          candles[candles.length - 1] = next;
+          chart.update(next);
+          status.textContent = `Local deterministic update ${serial} · ${close.toFixed(2)}`;
+        }, 1200);
+      }
+      function destroy() {
+        if (chart === null) return;
+        clearInterval(timer); unsubscribe?.(); unsubscribe = null; chart.destroy(); chart = null;
+        status.textContent = "Chart and event subscription released.";
+      }
+      document.querySelector("#add-indicator").addEventListener("click", () => chart?.addIndicator("SMA", { id: "vanilla-sma", parameters: { period: 10 } }));
+      document.querySelector("#draw").addEventListener("click", () => chart?.startDrawing("trend-line"));
+      document.querySelector("#theme").addEventListener("click", () => { theme = theme === "dark" ? "light" : "dark"; chart?.setOptions({ theme }); });
+      document.querySelector("#resize").addEventListener("click", () => { host.style.maxWidth = host.style.maxWidth === "760px" ? "" : "760px"; });
+      document.querySelector("#destroy").addEventListener("click", destroy);
+      document.querySelector("#mount").addEventListener("click", mount);
+      mount();
+    </script>
+  </body>
+</html>

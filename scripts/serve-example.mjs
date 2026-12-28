@@ -11,7 +11,8 @@ const host = "127.0.0.1";
 const buildManifestPath = resolve(root, "dist/.openkline-build.json");
 
 function commandOutput(command, args) {
-  const result = spawnSync(command, args, { cwd: root, encoding: "utf8" });
+  const commandArgs = command === "git" ? ["-c", `safe.directory=${root}`, ...args] : args;
+  const result = spawnSync(command, commandArgs, { cwd: root, encoding: "utf8" });
   if (result.status !== 0) return "unknown";
   return result.stdout.trim();
 }
@@ -29,8 +30,10 @@ function sourceFingerprint() {
   const files = [
     ...sourceFiles(resolve(root, "src")),
     ...sourceFiles(resolve(root, "packages/react/src")),
+    ...sourceFiles(resolve(root, "packages/widget/src")),
     resolve(root, "package.json"),
     resolve(root, "packages/react/package.json"),
+    resolve(root, "packages/widget/package.json"),
   ].sort();
   const hash = createHash("sha256");
   for (const file of files) {

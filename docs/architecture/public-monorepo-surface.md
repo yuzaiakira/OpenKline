@@ -7,10 +7,10 @@ experimental, internal, or excluded from npm archives.
 
 | Surface | Location | Public classification | Initial npm/API status |
 | --- | --- | --- | --- |
-| Core chart and analysis engine | `src/`, including `core`, `renderer`, `indicators`, `drawings`, `datafeed`, `replay`, `workspace`, `klinescript`, and related engines | Supported library source | `openkline`; public contract is the protected 1,048 Core exports |
-| React adapter | `packages/react/` | Supported integration | `@openkline/react`; seven protected exports |
+| Core chart and analysis engine | `src/`, including `core`, `renderer`, `indicators`, `drawings`, `datafeed`, `replay`, `workspace`, `klinescript`, and related engines | Supported library source | `openkline`; public contract is the protected Core root exports |
+| React adapter | `packages/react/` | Supported integration | `@openkline/react`; protected exports, with Core/React/type peers |
 | Studio application and helpers | `src/studio/`, `src/studio-entry.ts`, `examples/nextjs-app-router/`, Studio guides/tests | Public experimental/internal application surface | No alpha Studio package; 101 private helpers remain excluded from Core |
-| Widget | `src/widget/`, `examples/vanilla/widget-*`, widget browser tests | Public experimental/embedded UI surface | No separate alpha package; stability is not implied |
+| Widget | `src/widget/`, `packages/widget/`, `examples/vanilla/widget-*`, integration examples, and Widget browser tests | Public experimental/embedded UI surface | Unpublished `@openkline/widget` candidate forwards the existing implementation through `openkline/experimental/widget`; no stability is implied |
 | Research and execution | `src/research-execution/`, `src/optimization/`, `src/paper-trading/`, `src/portfolio-backtesting/`, related tests/docs | Public experimental/research surface | No separate alpha package; paper trading is simulated and no broker is supplied |
 | Examples | `examples/vanilla/`, `examples/shared/`, Next example | Public examples; external data providers remain the provider's responsibility | Not included in Core/React tarballs |
 | Tests and verification | `tests/`, `scripts/`, `docker/`, `.github/` | Public engineering and CI support | Not runtime API; workflows must be hardened for untrusted PRs |
@@ -19,13 +19,17 @@ experimental, internal, or excluded from npm archives.
 ## Boundaries
 
 - `src/index.ts` is the Core entry point. `packages/react` imports the Core
-  package and React as peers. The root package's `files` list is the packaging
-  boundary and is verified by `package:audit` and `distribution:check`.
+  package and React/type packages as peers. The experimental Widget candidate
+  imports one Core subpath as a peer; it does not bundle Core. The root
+  package's `files` list is the packaging boundary and is verified by
+  `package:audit`, `package:consumer`, and `distribution:check`.
 - Studio is a Next.js consumer/application, not a Core runtime dependency. The
   private Studio entry and helper modules must not leak into the Core archive.
-- Widget and research modules can be inspected, tested, and improved in the
-  public repository, but their experimental status and compatibility limits
-  must be stated in API documentation.
+- The Widget package candidate has one scoped CSS subpath and a declared CSS
+  side effect. Its facade filters testing helpers from the candidate entry.
+  Widget and research modules remain experimental; compatibility limits must
+  be stated in API documentation. The Widget bridge does not add declarations
+  to the protected `src/index.ts` root surface.
 - KlineScript is a restricted synchronous interpreter, not an OS-level
   sandbox. Trusted plugins are in-process code. Hosts handling untrusted users
   need a separately controlled process or Worker boundary.

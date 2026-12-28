@@ -16,3 +16,7 @@ artifacts/
 .next-task10-isolated/
 .next-task10-compat/
 .next-task121*/
+.next-task13*/
+examples/integrations/**/.nuxt/
+examples/integrations/**/.output/
+examples/integrations/**/.angular/

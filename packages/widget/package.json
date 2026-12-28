@@ -1,0 +1,27 @@
+{
+  "name": "@openkline/widget",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Experimental local package candidate for the framework-independent OpenKline Widget.",
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./style.css": "./dist/style.css"
+  },
+  "files": [
+    "dist"
+  ],
+  "sideEffects": [
+    "./dist/style.css"
+  ],
+  "peerDependencies": {
+    "openkline": "^0.1.0"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json && node ./scripts/build-style.mjs",
+    "check": "tsc --noEmit -p tsconfig.json"
+  }
+}

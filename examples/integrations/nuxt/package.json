@@ -1,0 +1,7 @@
+{
+  "name": "openkline-nuxt-local-example",
+  "private": true,
+  "type": "module",
+  "scripts": { "dev": "nuxt dev --host 127.0.0.1 --port 4204", "build": "nuxt build", "preview": "nuxt preview --host 127.0.0.1 --port 4204" },
+  "dependencies": { "openkline": "file:../../..", "nuxt": "4.7.1", "vue": "3.5.48" }
+}

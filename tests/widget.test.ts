@@ -4,6 +4,14 @@ import test from "node:test";
 import { normalizeWidgetLabels } from "../src/widget/controller.js";
 import { normalizeWidgetFeatures } from "../src/widget/controller.js";
 import { chartCountForLayout, parseWidgetComposition } from "../src/widget/composition.js";
+import { WIDGET_CSS } from "../src/widget/styles.js";
+
+test("the distributable Widget stylesheet keeps shared selectors inside the Widget boundary", () => {
+  assert.match(WIDGET_CSS, /\[data-openkline-widget\] \.ok-button/);
+  assert.match(WIDGET_CSS, /\[data-openkline-widget\] \.ui-icon/);
+  assert.doesNotMatch(WIDGET_CSS, /(?:^|})\s*\.ok-button(?:[\s.#:[,]|\s*\{)/m);
+  assert.doesNotMatch(WIDGET_CSS, /(?:^|})\s*\.ui-icon(?:[\s.#:[,]|\s*\{)/m);
+});
 
 test("widget defaults are deterministic and feature visibility is additive", () => {
   assert.deepEqual(normalizeWidgetFeatures(), {

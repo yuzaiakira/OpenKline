@@ -7,8 +7,12 @@ const packageJson = JSON.parse(readFileSync(join(root, "package.json"), "utf8"))
 const required = [
   "dist/src/index.js",
   "dist/src/index.d.ts",
+  "dist/src/widget/package-bridge.js",
+  "dist/src/widget/package-bridge.d.ts",
   "dist/src/klinescript/worker.js",
   "dist/src/screener/worker.js",
+  "dist/src/backtesting/worker.js",
+  "dist/src/portfolio-backtesting/worker.js",
 ];
 const problems = [];
 for (const file of required) if (!existsSync(join(root, file))) problems.push(`missing required artifact: ${file}`);
@@ -22,12 +26,12 @@ const dryRun = JSON.parse(execFileSync("npm", ["pack", "--dry-run", "--json", "-
   env: { ...process.env, NPM_CONFIG_CACHE: process.env.NPM_CONFIG_CACHE ?? "/tmp/openkline-npm-cache" },
 }))[0];
 const files = dryRun.files.map((file) => file.path);
-const privateImplementation = /^(?:dist\/src\/(?:widget|research-execution)(?:\/|$)|dist\/src\/studio-entry\.|dist\/src\/studio\/(?:internal|drawing-ownership|drawing-properties|drawing-toolbar|indicator-explorer|klinescript-studio|mobile-panels|workspace-dirty|workspace-import|workspace-library)\.)/;
+const privateImplementation = /^(?:dist\/src\/research-execution(?:\/|$)|dist\/src\/studio-entry\.|dist\/src\/studio\/(?:internal|drawing-ownership|drawing-properties|drawing-toolbar|indicator-explorer|klinescript-studio|mobile-panels|workspace-dirty|workspace-import|workspace-library)\.)/;
 for (const file of files) {
   if (file.startsWith("examples/") || file.startsWith("src/") || file.startsWith("tests/") || file.startsWith("scripts/")) problems.push(`unintended package path: ${file}`);
   if (privateImplementation.test(file)) problems.push(`private implementation leaked into package: ${file}`);
 }
-for (const file of ["dist/src/index.js", "dist/src/index.d.ts", "dist/src/klinescript/worker.js", "dist/src/screener/worker.js"]) {
+for (const file of required) {
   if (!files.includes(file)) problems.push(`required package file is absent from npm pack output: ${file}`);
 }
 

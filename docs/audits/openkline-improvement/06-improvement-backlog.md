@@ -352,11 +352,9 @@ visual-evidence manifest are in
   matrices passed with their recorded skips. A 10,000-symbol synthetic
   watchlist kept 30 rows in the DOM and reported no horizontal overflow.
   Physical mobile devices and screen readers were not available.
-- **Task 13 — NO-GO for broad distribution work.** Keep public packaging
-  unchanged until the one-million mutation-memory path has a safe measured
-  design and the remaining application RTL and device verification boundaries
-  are resolved or explicitly accepted by the owner. No stable Widget API,
-  commercial clearance, or release is claimed.
+- **Task 13 pre-12.1 recommendation — SUPERSEDED.** The one-million mutation
+  memory objective was resolved by Task 12.1's compact representation. See the
+  Task 13 status below for package-specific verification and release limits.
 
 
 ## Task 12.1 status update
@@ -419,3 +417,41 @@ evidence are recorded in
   compatibility skips, external device/screen-reader limits, and chart
   projection/rendering memory remain explicitly tracked. No package or
   commercial clearance claim is made.
+
+## Task 13 status update
+
+The candidate package boundaries, local framework examples, tarball consumer
+verification, and compatibility results are recorded in
+[`18-task-13-implementation-and-verification.md`](18-task-13-implementation-and-verification.md).
+
+- **Core and React package compatibility — PRESERVED.** Core's protected root
+  exports and zero runtime dependencies remain unchanged. The React adapter
+  keeps its existing exports and now declares the React types peer required by
+  its declarations. Core plus React and React 18/19 consumer checks use local
+  tarballs.
+- **Widget package — EXPERIMENTAL, OWNER REVIEW REQUIRED.** A thin unpublished
+  `@openkline/widget` candidate forwards the existing controller through the
+  additive `openkline/experimental/widget` bridge. Its CSS entry is explicit,
+  scoped, and marked as a side effect. No stable API or registry namespace is
+  claimed.
+- **Framework integrations — IMPLEMENTED LOCALLY.** Vanilla, TypeScript,
+  React, Next.js, Vue, Nuxt, Svelte, and Angular examples have independent
+  manifests and lockfiles. Production builds and the deterministic Chromium
+  lifecycle workflow passed. Separate Vue/Svelte/Angular adapter packages are
+  not justified by these examples.
+- **Worker portability — PARTIAL.** All four Worker files are packaged and
+  KlineScript was executed from an installed tarball in a browser. Backtest,
+  portfolio-backtest, and screener Worker operations from installed archives,
+  plus nested-base-path behavior, still need direct consumer verification.
+- **Browser compatibility — FULL PROJECT SHARDS PASS.** The complete React
+  project matrix passed 489 with one existing WebKit-specific skip and no
+  failures. Core compatibility project shards passed 426 with 66 existing
+  capability/project-specific skips and no failures. The earlier combined
+  runs recorded transient loopback failures. A repository-scoped Git safe
+  directory fixed the build-manifest mismatch in the isolated container.
+- **Task 14 — NO-GO for publication or stable Widget API adoption.** Close the
+  remaining packaged Worker and nested-base-path checks, review candidate
+  declarations and existing licensing gates, and collect any owner approvals
+  before a release recommendation. Browser compatibility project shards are
+  complete with the documented existing skips. No packages were published and
+  no release was created.

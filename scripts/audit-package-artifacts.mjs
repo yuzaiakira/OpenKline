@@ -7,6 +7,7 @@ const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const packages = [
   { directory: root, name: "openkline", allowReadme: true },
   { directory: join(root, "packages", "react"), name: "@openkline/react", allowReadme: false },
+  { directory: join(root, "packages", "widget"), name: "@openkline/widget", allowReadme: false },
 ];
 
 function readManifest(directory) {
@@ -38,7 +39,7 @@ const results = packages.map(({ directory, name, allowReadme }) => {
   const packed = pack(directory);
   const names = packed.files.map((file) => file.path);
   const privateImplementation = name === "openkline"
-    ? /^(?:dist\/src\/(?:widget|research-execution)(?:\/|$)|dist\/src\/studio-entry\.|dist\/src\/studio\/(?:internal|drawing-ownership|drawing-properties|drawing-toolbar|indicator-explorer|klinescript-studio|mobile-panels|workspace-dirty|workspace-import|workspace-library)\.)/
+    ? /^(?:dist\/src\/research-execution(?:\/|$)|dist\/src\/studio-entry\.|dist\/src\/studio\/(?:internal|drawing-ownership|drawing-properties|drawing-toolbar|indicator-explorer|klinescript-studio|mobile-panels|workspace-dirty|workspace-import|workspace-library)\.)/
     : null;
   for (const file of names) {
     const allowed = file === "package.json" || (allowReadme && file === "README.md") || file.startsWith("dist/");
@@ -47,6 +48,25 @@ const results = packages.map(({ directory, name, allowReadme }) => {
       throw new Error(`${name} archive contains a prohibited path: ${file}`);
     }
     if (privateImplementation?.test(file)) throw new Error(`${name} archive contains a private implementation path: ${file}`);
+  }
+  if (name === "openkline" && (manifest.exports?.["./experimental/widget"]?.import !== "./dist/src/widget/package-bridge.js"
+    || manifest.exports?.["./experimental/widget"]?.types !== "./dist/src/widget/package-bridge.d.ts")) {
+    throw new Error("openkline must expose the Widget implementation only through its explicit experimental subpath");
+  }
+  if (name === "openkline") {
+    const widgetModules = new Set(["chart-slot", "composition", "controller", "defaults", "dom", "errors", "focus", "helpers", "package-bridge", "styles", "types"]);
+    for (const file of names.filter((path) => path.startsWith("dist/src/widget/"))) {
+      const basename = file.slice("dist/src/widget/".length).split(".")[0];
+      if (!widgetModules.has(basename)) throw new Error(`openkline archive contains an unneeded Widget module: ${file}`);
+    }
+  }
+  if (name === "@openkline/widget") {
+    if (JSON.stringify(manifest.sideEffects) !== JSON.stringify(["./dist/style.css"])) {
+      throw new Error("Widget package must preserve its required scoped stylesheet as a side effect");
+    }
+    for (const file of ["dist/index.js", "dist/index.d.ts", "dist/style.css"]) {
+      if (!names.includes(file)) throw new Error(`Widget package is missing ${file}`);
+    }
   }
   return {
     name,

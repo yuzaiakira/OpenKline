@@ -93,3 +93,21 @@ documented in `chart-types.md`; implementing those identifiers publicly would
 require owner review of data shapes, renderer capabilities, serialized
 workspace behavior, and the protected API baseline before that baseline could
 be changed.
+
+## Task 13 package candidates
+
+Task 13 keeps the protected Core root API baseline unchanged. It adds one
+package export-map entry, `openkline/experimental/widget`, as an explicit
+bridge for the unpublished `@openkline/widget` candidate. The bridge is not
+re-exported by `src/index.ts`, and the Widget candidate filters internal
+diagnostic helpers from its facade. This is a package-boundary proposal, not
+an approved stable contract. The exact candidate declarations are generated
+in `packages/widget/dist/index.d.ts` and described in
+[`package-architecture.md`](package-architecture.md). Owner review is required
+before describing this subpath or candidate package as stable.
+
+The React package keeps its existing runtime entry and protected export
+surface. Its metadata now declares `@types/react >=18` as a type peer because
+its public declarations import React types. The local consumer fixture compiles
+and renders the package against React 18 and React 19. This does not claim
+support for future untested React majors.

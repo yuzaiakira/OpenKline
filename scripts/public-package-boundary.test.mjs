@@ -45,7 +45,7 @@ test("public root preserves the protected baseline and excludes Studio helpers",
   }
 });
 
-test("core npm archive excludes private application implementations", () => {
+test("core npm archive exposes only the narrow experimental Widget bridge", () => {
   const output = execFileSync("npm", ["pack", "--dry-run", "--json", "--ignore-scripts"], {
     cwd: root,
     encoding: "utf8",
@@ -53,9 +53,15 @@ test("core npm archive excludes private application implementations", () => {
   });
   const packed = JSON.parse(output)[0];
   const files = packed.files.map((file) => file.path);
-  const forbidden = /^(?:dist\/src\/(?:widget|research-execution)(?:\/|$)|dist\/src\/studio-entry\.|dist\/src\/studio\/(?:internal|drawing-ownership|drawing-properties|drawing-toolbar|indicator-explorer|klinescript-studio|mobile-panels|workspace-dirty|workspace-import|workspace-library)\.)/;
+  const forbidden = /^(?:dist\/src\/research-execution(?:\/|$)|dist\/src\/studio-entry\.|dist\/src\/studio\/(?:internal|drawing-ownership|drawing-properties|drawing-toolbar|indicator-explorer|klinescript-studio|mobile-panels|workspace-dirty|workspace-import|workspace-library)\.)/;
   assert.deepEqual(files.filter((file) => forbidden.test(file)), []);
   assert.equal(files.includes("dist/src/index.js"), true);
   assert.equal(files.includes("dist/src/index.d.ts"), true);
   assert.equal(files.includes("dist/src/studio/index.js"), true, "baseline Studio workspace/watchlist compatibility must remain consumable");
+  assert.equal(files.includes("dist/src/widget/package-bridge.js"), true);
+  const manifest = JSON.parse(readFileSync(join(root, "package.json"), "utf8"));
+  assert.deepEqual(manifest.exports["./experimental/widget"], {
+    types: "./dist/src/widget/package-bridge.d.ts",
+    import: "./dist/src/widget/package-bridge.js",
+  });
 });

@@ -7,6 +7,10 @@
     ".": {
       "types": "./dist/src/index.d.ts",
       "import": "./dist/src/index.js"
+    },
+    "./experimental/widget": {
+      "types": "./dist/src/widget/package-bridge.d.ts",
+      "import": "./dist/src/widget/package-bridge.js"
     }
   },
   "files": [
@@ -33,6 +37,17 @@
     "dist/src/types.*",
     "dist/src/volume-analytics.*",
     "dist/src/workspace.*",
+    "dist/src/widget/chart-slot.*",
+    "dist/src/widget/composition.*",
+    "dist/src/widget/controller.*",
+    "dist/src/widget/defaults.*",
+    "dist/src/widget/dom.*",
+    "dist/src/widget/errors.*",
+    "dist/src/widget/focus.*",
+    "dist/src/widget/helpers.*",
+    "dist/src/widget/package-bridge.*",
+    "dist/src/widget/styles.*",
+    "dist/src/widget/types.*",
     "dist/src/alerts",
     "dist/src/backtesting",
     "dist/src/core",
@@ -137,6 +152,8 @@
     "release:check": "node scripts/release-check.mjs",
     "package:check": "node scripts/with-repo-build-lock.mjs npm run package:check:unlocked",
     "package:audit": "npm run build && node scripts/audit-package-artifacts.mjs",
+    "package:consumer": "npm run build && node scripts/package-consumer-check.mjs",
+    "test:framework:examples": "node scripts/framework-example-smoke.mjs",
     "package:portability": "node scripts/with-repo-build-lock.mjs npm run package:portability:unlocked",
     "distribution:check": "node scripts/with-repo-build-lock.mjs npm run distribution:check:unlocked",
     "release:readiness": "node scripts/release-readiness.mjs",

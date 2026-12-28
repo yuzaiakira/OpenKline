@@ -1,5 +1,3 @@
-import { designSystemComponentCss } from "../design-system/components.js";
-import { iconRegistryCss } from "../design-system/icon-registry.js";
 import { designTokensToCss } from "../design-system/tokens.js";
 
 export const STYLE_MARKER = "data-openkline-widget-style";
@@ -460,8 +458,39 @@ ${designTokensToCss("light")}
     grid-template-rows: repeat(auto-fit, minmax(160px, 1fr));
   }
 }
-${designSystemComponentCss}
-${iconRegistryCss}
+/* Keep shared design-system classes inside the owning Widget boundary. */
+[data-openkline-widget] .ok-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--ok-space-2, 8px);
+  min-height: 36px;
+  padding: 0 var(--ok-space-3, 12px);
+  border: 1px solid var(--ok-color-border-strong, #82968a);
+  border-radius: var(--ok-radius-sm, 6px);
+  color: var(--ok-color-text, #15251f);
+  background: var(--ok-color-surface, #fff);
+  font: inherit;
+  cursor: pointer;
+}
+[data-openkline-widget] .ok-button:hover:not(:disabled) { background: var(--ok-color-surface-hover, #eaf2ee); }
+[data-openkline-widget] .ok-button:disabled { opacity: .56; cursor: not-allowed; }
+@media (max-width: 640px) {
+  [data-openkline-widget] button.ok-button,
+  [data-openkline-widget] button.ok-icon-button { min-height: 44px; min-width: 44px; }
+}
+@container openkline-widget (max-width: 640px) {
+  [data-openkline-widget] button.ok-button,
+  [data-openkline-widget] button.ok-icon-button { min-height: 44px; min-width: 44px; }
+}
+[data-openkline-widget] .ui-icon { display: inline-block; flex: 0 0 auto; vertical-align: middle; overflow: visible; }
+[data-openkline-widget] .ui-icon--16 { width: 16px; height: 16px; }
+[data-openkline-widget] .ui-icon--20 { width: 20px; height: 20px; }
+[data-openkline-widget] .ui-icon--24 { width: 24px; height: 24px; }
+[data-openkline-widget] .ui-icon--active,
+[data-openkline-widget] .ui-icon--selected { color: var(--ok-color-accent, #2c8a75); }
+[data-openkline-widget] .ui-icon--disabled { opacity: .42; }
+[data-openkline-widget]:dir(rtl) .ui-icon[data-rtl-flip="true"] { transform: scaleX(-1); }
 `;
 
 export interface AcquireWidgetStylesOptions {

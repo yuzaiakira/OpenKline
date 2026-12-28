@@ -187,3 +187,14 @@ cleanup. Mobile Chrome emulation covers genuine touch hit-testing. WebKit,
 Mobile Safari, physical-device, formal assistive-technology, universal CSP
 certification, public API, legal, and release gates remain open. See
 `docs/reports/phase-16-4-4-cross-browser-accessibility-quality.md`.
+
+## Task 13 package boundary
+
+The unpublished `@openkline/widget` candidate is a thin facade over this
+controller. It consumes the existing implementation through the explicit
+`openkline/experimental/widget` bridge, so the Widget package does not bundle
+a second Core engine. Its `style.css` is an explicit side-effectful entry and
+uses the existing Widget selectors scoped beneath `[data-openkline-widget]`.
+The candidate is not a stable Widget API or package release. See
+[`package-architecture.md`](package-architecture.md) for the exact proposed
+declarations and archive boundary.

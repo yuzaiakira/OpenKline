@@ -25,7 +25,8 @@ function run(command, args) {
 }
 
 function commandOutput(command, args) {
-  return spawnSync(command, args, { cwd: root, encoding: "utf8" }).stdout.trim();
+  const commandArgs = command === "git" ? ["-c", `safe.directory=${root}`, ...args] : args;
+  return spawnSync(command, commandArgs, { cwd: root, encoding: "utf8" }).stdout.trim();
 }
 
 function sourceFingerprint() {
@@ -39,7 +40,8 @@ function sourceFingerprint() {
   };
   collect("src");
   collect("packages/react/src");
-  files.push("package.json", "packages/react/package.json");
+  collect("packages/widget/src");
+  files.push("package.json", "packages/react/package.json", "packages/widget/package.json");
   files.sort();
   const hash = createHash("sha256");
   for (const file of files) {
@@ -63,6 +65,12 @@ run(process.execPath, [
   "-p",
   "packages/react/tsconfig.json",
 ]);
+run(process.execPath, [
+  join(root, "node_modules/typescript/bin/tsc"),
+  "-p",
+  "packages/widget/tsconfig.json",
+]);
+run(process.execPath, [join(root, "packages/widget/scripts/build-style.mjs")]);
 
 writeFileSync(join(root, "dist", ".openkline-build.json"), `${JSON.stringify({
   schemaVersion: 1,

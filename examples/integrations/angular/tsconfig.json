@@ -1,0 +1,4 @@
+{
+  "compilerOptions": { "strict": true, "noImplicitOverride": true, "noPropertyAccessFromIndexSignature": true, "noImplicitReturns": true, "skipLibCheck": false, "target": "ES2022", "module": "preserve", "moduleResolution": "bundler", "preserveSymlinks": true, "useDefineForClassFields": false, "experimentalDecorators": true, "importHelpers": true, "lib": ["ES2022", "DOM"], "types": [] },
+  "angularCompilerOptions": { "strictTemplates": true, "strictInjectionParameters": true, "strictInputAccessModifiers": true }
+}
