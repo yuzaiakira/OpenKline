@@ -2,6 +2,35 @@ import { expect, test } from "@playwright/test";
 import { placeVisibleChartPoint } from "./studio-test.js";
 
 test.describe("OpenKline terminal", () => {
+  test("supports Persian shell direction and trusted plugin ownership on the active chart", async ({ page }, testInfo) => {
+    const mobile = test.info().project.name.includes("mobile");
+    await page.goto("/terminal");
+    await expect(page.locator("[data-terminal-chart] canvas")).toBeVisible();
+    if (mobile) await page.getByRole("button", { name: "Show sidebar" }).click();
+    await page.getByRole("tab", { name: "Details" }).click();
+    await page.getByLabel("Locale").selectOption("fa-IR");
+    await expect(page.locator('[data-application="terminal"]')).toHaveAttribute("dir", "rtl");
+    await page.screenshot({ path: testInfo.outputPath("task121-terminal-persian-rtl.png"), animations: "disabled" });
+    await expect(page.getByRole("tab", { name: "فهرست پیگیری" })).toBeVisible();
+    await page.getByRole("button", { name: "Indicators" }).click();
+    await expect(page.getByLabel("جست‌وجوی اندیکاتور")).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("button", { name: "Indicators" })).toHaveAttribute("aria-expanded", "false");
+
+    const chartBox = await page.locator("[data-terminal-chart-surface]").boundingBox();
+    expect(chartBox).not.toBeNull();
+    await expect(page.locator("[data-terminal-chart-surface]")).toHaveCSS("direction", "ltr");
+    await page.getByRole("tab", { name: "جزئیات" }).click();
+    await page.getByText("افزونه‌ها", { exact: true }).click();
+    await page.getByRole("button", { name: "Install", exact: true }).click();
+    await expect(page.getByText("Installed", { exact: true })).toBeVisible();
+    await expect(page.getByText("example.nextjs.reset", { exact: true })).toBeVisible();
+    await page.getByRole("button", { name: "Run example command" }).click();
+    await expect(page.getByText("Example command completed.", { exact: true })).toBeVisible();
+    await page.getByRole("button", { name: "Remove", exact: true }).click();
+    await expect(page.getByText("No plugin commands on this chart.")).toBeVisible();
+  });
+
   test("renders a populated OpenKline chart and supports core controls", async ({ page }) => {
     await page.goto("/terminal");
     const mobile = test.info().project.name.includes("mobile");

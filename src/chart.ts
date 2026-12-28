@@ -12,6 +12,7 @@ import { createDefaultIndicatorRegistry } from "./indicators/index.js";
 import { shareIndicatorInputView } from "./indicators/engine.js";
 import type { IndicatorPoint } from "./indicators/types.js";
 import { isTrustedBuiltInInstance } from "./indicators/ownership.js";
+import { forEachCompactPoint } from "./indicators/compact-result.js";
 import { DrawingEngine } from "./drawings/engine.js";
 import { resolveDrawingSnap } from "./drawings/snapping.js";
 import { PluginRegistry } from "./extensions/registry.js";
@@ -5705,17 +5706,28 @@ export class Chart {
       this.setIndicatorSeriesBreaks(seriesId, output?.points ?? []);
       if (changedFromTime !== undefined && output !== undefined && isTrustedBuiltInInstance(state.instance)) {
         const tail: Array<{ time: number; value: number }> = [];
-        for (let pointIndex = lowerBoundIndicatorTime(output.points, changedFromTime); pointIndex < output.points.length; pointIndex += 1) {
-          const point = output.points[pointIndex]!;
-          if (point.time >= changedFromTime && point.value !== null) tail.push({ time: point.time, value: point.value });
+        const start = lowerBoundIndicatorTime(output.points, changedFromTime);
+        const compact = forEachCompactPoint(output.points, (time, value) => {
+          if (time >= changedFromTime && value !== null) tail.push({ time, value });
+        }, start);
+        if (!compact) {
+          for (let pointIndex = start; pointIndex < output.points.length; pointIndex += 1) {
+            const point = output.points[pointIndex]!;
+            if (point.time >= changedFromTime && point.value !== null) tail.push({ time: point.time, value: point.value });
+          }
         }
         replaceChartModelOwnedSeriesDataFromTime(this.model, seriesId, changedFromTime, tail, preservePrimaryTimeAxis);
         return;
       }
       const data: Array<{ time: number; value: number }> = [];
       if (output !== undefined) {
-        for (const point of output.points) {
-          if (point.value !== null) data.push({ time: point.time, value: point.value });
+        const compact = forEachCompactPoint(output.points, (time, value) => {
+          if (value !== null) data.push({ time, value });
+        });
+        if (!compact) {
+          for (const point of output.points) {
+            if (point.value !== null) data.push({ time: point.time, value: point.value });
+          }
         }
       }
       if (this.model.getSeriesIds().includes(seriesId)) {
@@ -5727,12 +5739,13 @@ export class Chart {
   private setIndicatorSeriesBreaks(seriesId: string, points: readonly IndicatorPoint[]): void {
     const breaks: number[] = [];
     let missing = false;
-    for (const point of points) {
+    const compact = forEachCompactPoint(points, (time, value) => {
+      if (value === null) missing = true;
+      else { if (missing) breaks.push(time); missing = false; }
+    });
+    if (!compact) for (const point of points) {
       if (point.value === null) missing = true;
-      else {
-        if (missing) breaks.push(point.time);
-        missing = false;
-      }
+      else { if (missing) breaks.push(point.time); missing = false; }
     }
     if (breaks.length === 0) this.indicatorSeriesBreaks.delete(seriesId);
     else this.indicatorSeriesBreaks.set(seriesId, breaks);

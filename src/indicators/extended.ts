@@ -1,4 +1,5 @@
 import type { Candle } from "../types.js";
+import { setInitialPreviousLatestState } from "./initial-state.js";
 import { multiOutput, output, parameterRecord, point, withTimes } from "./math.js";
 import {
   IndicatorValidationError,
@@ -22,6 +23,17 @@ export interface BollingerWidthParameters extends Record<string, unknown> { peri
 
 type AverageState = { count: number; seed: number; value: number | null };
 type TripleAverageState = { first: AverageState; second: AverageState; third: AverageState; previousThird: number | null };
+type QueueNode<T> = { readonly value: T; readonly next: QueueNode<T> | null };
+type PersistentQueue<T> = { readonly front: QueueNode<T> | null; readonly back: QueueNode<T> | null; readonly size: number };
+type WeightedAverageState = { readonly count: number; readonly mean: number; readonly weighted: number; readonly window: PersistentQueue<number> };
+type HullState = { readonly count: number; readonly fast: WeightedAverageState; readonly slow: WeightedAverageState; readonly final: WeightedAverageState };
+type AroonCandidate = { readonly index: number; readonly value: number };
+type PersistentDeque<T> = { readonly front: QueueNode<T> | null; readonly back: QueueNode<T> | null; readonly size: number };
+type AroonState = { readonly count: number; readonly highs: PersistentDeque<AroonCandidate>; readonly lows: PersistentDeque<AroonCandidate> };
+type CmoState = { readonly count: number; readonly previousClose: number | null; readonly changes: PersistentQueue<number>; readonly gains: number; readonly losses: number };
+type CmfContribution = { readonly flow: number; readonly volume: number } | null;
+type CmfState = { readonly count: number; readonly window: PersistentQueue<CmfContribution>; readonly flow: number; readonly volume: number; readonly missing: number };
+type BollingerWidthState = { readonly count: number; readonly window: PersistentQueue<number>; readonly mean: number; readonly m2: number; readonly period: number; readonly standardDeviations: number };
 type SupertrendState = {
   count: number;
   previousClose: number | null;
@@ -61,9 +73,9 @@ export const wmaDefinition: IndicatorDefinition<WindowParameters> = {
   metadata: { id: "WMA", name: "Weighted Moving Average", version: 1, category: "trend", overlay: true, description: "Linearly weighted closing-price average; the newest close receives the greatest weight.", parameters: [integer("period", 20)], outputs: [{ id: "value", title: "WMA", kind: "line" }] },
   validateParameters: (parameters) => ({ period: readInteger(parameters, "period", 20) }),
   calculate: (input, parameters) => output("WMA", parameterRecord(parameters), "value", "WMA", "line", withTimes(input, weightedValues(input.map((candle) => candle.close), parameters.period))),
-  calculateIncremental: appendWindow("WMA", "WMA", (window, index, period) => weightedWindow(window, index, period)),
-  incrementalInputLength: (parameters) => parameters.period - 1,
-  initializeIncrementalState: () => undefined,
+  calculateIncremental: appendWma,
+  incrementalInputLength: () => 0,
+  initializeIncrementalState: initializeWeightedAverage,
 };
 
 export const rmaDefinition: IndicatorDefinition<WindowParameters> = {
@@ -97,14 +109,9 @@ export const hmaDefinition: IndicatorDefinition<WindowParameters> = {
   metadata: { id: "HMA", name: "Hull Moving Average", version: 1, category: "trend", overlay: true, description: "WMA of 2 × WMA(close, floor(period/2)) − WMA(close, period), using floor(sqrt(period)) for the final WMA.", parameters: [integer("period", 20)], outputs: [{ id: "value", title: "HMA", kind: "line" }] },
   validateParameters: (parameters) => ({ period: readInteger(parameters, "period", 20) }),
   calculate: (input, parameters) => output("HMA", parameterRecord(parameters), "value", "HMA", "line", withTimes(input, calculateHull(input, parameters.period))),
-  calculateIncremental: (context) => {
-    const points = context.previousResult.outputs[0]?.points;
-    if (points === undefined) return undefined;
-    const value = hullValue([...context.previousInput, context.candle], context.parameters.period);
-    return output("HMA", parameterRecord(context.parameters), "value", "HMA", "line", appendPoint(points, point(context.candle.time, value)));
-  },
-  incrementalInputLength: (parameters) => parameters.period + Math.floor(Math.sqrt(parameters.period)) - 2,
-  initializeIncrementalState: () => undefined,
+  calculateIncremental: appendHull,
+  incrementalInputLength: () => 0,
+  initializeIncrementalState: initializeHull,
 };
 
 export const supertrendDefinition: IndicatorDefinition<SupertrendParameters> = {
@@ -121,8 +128,8 @@ export const aroonDefinition: IndicatorDefinition<WindowParameters> = {
   validateParameters: (parameters) => ({ period: readInteger(parameters, "period", 25) }),
   calculate: (input, parameters) => calculateAroon(input, parameters),
   calculateIncremental: appendAroon,
-  incrementalInputLength: (parameters) => parameters.period,
-  initializeIncrementalState: () => undefined,
+  incrementalInputLength: () => 0,
+  initializeIncrementalState: initializeAroon,
 };
 
 export const stochasticRsiDefinition: IndicatorDefinition<StochasticRsiParameters> = {
@@ -139,8 +146,8 @@ export const cmoDefinition: IndicatorDefinition<WindowParameters> = {
   validateParameters: (parameters) => ({ period: readInteger(parameters, "period", 14) }),
   calculate: (input, parameters) => output("CMO", parameterRecord(parameters), "value", "CMO", "line", withTimes(input, calculateCmo(input, parameters.period))),
   calculateIncremental: appendCmo,
-  incrementalInputLength: (parameters) => parameters.period,
-  initializeIncrementalState: () => undefined,
+  incrementalInputLength: () => 0,
+  initializeIncrementalState: initializeCmo,
 };
 
 export const trixDefinition: IndicatorDefinition<WindowParameters> = {
@@ -157,22 +164,17 @@ export const chaikinMoneyFlowDefinition: IndicatorDefinition<WindowParameters> =
   validateParameters: (parameters) => ({ period: readInteger(parameters, "period", 20) }),
   calculate: (input, parameters) => output("CMF", parameterRecord(parameters), "value", "CMF", "line", withTimes(input, calculateCmf(input, parameters.period))),
   calculateIncremental: appendCmf,
-  incrementalInputLength: (parameters) => parameters.period - 1,
-  initializeIncrementalState: () => undefined,
+  incrementalInputLength: () => 0,
+  initializeIncrementalState: initializeCmf,
 };
 
 export const bollingerBandWidthDefinition: IndicatorDefinition<BollingerWidthParameters> = {
   metadata: { id: "BOLLINGER_BAND_WIDTH", name: "Bollinger Band Width", version: 1, category: "volatility", overlay: false, description: "100 × (upper band − lower band) / middle band, with population standard deviation and the same period/standard-deviation inputs as Bollinger Bands; zero middle returns null.", parameters: [integer("period", 20), numberParam("standardDeviations", 2, 0)], outputs: [{ id: "value", title: "Band Width (%)", kind: "line" }] },
   validateParameters: (parameters) => ({ period: readInteger(parameters, "period", 20), standardDeviations: readNumber(parameters, "standardDeviations", 2, 0) }),
   calculate: (input, parameters) => output("BOLLINGER_BAND_WIDTH", parameterRecord(parameters), "value", "Band Width (%)", "line", withTimes(input, calculateBollingerWidths(input.map((candle) => candle.close), parameters.period, parameters.standardDeviations))),
-  calculateIncremental: (context) => {
-    const points = context.previousResult.outputs[0]?.points;
-    if (points === undefined) return undefined;
-    const value = bollingerWidth([...context.previousInput, context.candle], context.previousInput.length, context.parameters);
-    return output("BOLLINGER_BAND_WIDTH", parameterRecord(context.parameters), "value", "Band Width (%)", "line", appendPoint(points, point(context.candle.time, value)));
-  },
-  incrementalInputLength: (parameters) => parameters.period - 1,
-  initializeIncrementalState: () => undefined,
+  calculateIncremental: appendBollingerWidth,
+  incrementalInputLength: () => 0,
+  initializeIncrementalState: initializeBollingerWidth,
 };
 
 export const extendedIndicatorDefinitions: readonly IndicatorDefinition[] = [
@@ -276,13 +278,168 @@ function appendTrix(context: IndicatorIncrementalContext<WindowParameters>): Ind
   return { result: output("TRIX", parameterRecord(context.parameters), "value", "TRIX (%)", "line", appendPoint(points, point(context.candle.time, value))), state: next.state };
 }
 
-function weightedWindow(input: readonly Candle[], index: number, period: number): IndicatorValue {
-  if (index < period - 1) return null;
-  const start = index - period + 1;
-  let value = 0;
-  for (let offset = 0; offset < period; offset += 1) value += input[start + offset]!.close * ((offset + 1) / (period * (period + 1) / 2));
-  return finite(value);
+function initializeWeightedAverage(input: readonly Candle[], parameters: WindowParameters): WeightedAverageState {
+  const values = input.map((candle) => candle.close);
+  const state = initializeWeightedNumbers(values, parameters.period);
+  if (input.length > 0) {
+    const previousValues = values.slice(Math.max(0, values.length - 1 - parameters.period), values.length - 1);
+    const previous = initializeWeightedNumbers(previousValues, parameters.period);
+    setInitialPreviousLatestState(state, { ...previous, count: input.length - 1 });
+  }
+  return state;
 }
+
+function initializeWeightedNumbers(values: readonly number[], period: number): WeightedAverageState {
+  let mean = 0;
+  let weighted = 0;
+  const divisor = period * (period + 1) / 2;
+  for (let index = 0; index < values.length; index += 1) {
+    const sample = values[index]!;
+    if (index < period) {
+      mean += (sample - mean) / (index + 1);
+      weighted += sample * ((index + 1) / divisor);
+    } else {
+      const oldest = values[index - period]!;
+      const nextMean = mean + (sample - oldest) / period;
+      weighted += (sample - mean) * (2 / (period + 1));
+      mean = nextMean;
+    }
+  }
+  const firstRetained = Math.max(0, values.length - period);
+  return { count: values.length, mean, weighted, window: queueFromOrdered(values.slice(firstRetained)) };
+}
+
+function appendWma(context: IndicatorIncrementalContext<WindowParameters>): IndicatorIncrementalUpdate | undefined {
+  const points = context.previousResult.outputs[0]?.points;
+  const previous = context.previousState;
+  if (points === undefined || !isWeightedAverageState(previous) || previous.count !== context.previousInputLength) return undefined;
+  const advanced = advanceWeightedAverage(previous, context.candle.close, context.parameters.period);
+  return {
+    result: output("WMA", parameterRecord(context.parameters), "value", "WMA", "line", appendPoint(points, point(context.candle.time, advanced.value))),
+    state: advanced.state,
+  };
+}
+
+function advanceWeightedAverage(previous: WeightedAverageState, sample: number, period: number): { state: WeightedAverageState; value: IndicatorValue } {
+  let mean = previous.mean;
+  let weighted = previous.weighted;
+  let window = previous.window;
+  if (previous.count < period) {
+    mean += (sample - mean) / (previous.count + 1);
+    weighted += sample * ((previous.count + 1) / (period * (period + 1) / 2));
+  } else {
+    const shifted = queueShift(window);
+    if (shifted === undefined) throw new Error("Weighted average state lost its rolling window");
+    window = shifted.queue;
+    const nextMean = mean + (sample - shifted.value) / period;
+    weighted += (sample - mean) * (2 / (period + 1));
+    mean = nextMean;
+  }
+  window = queuePush(window, sample);
+  const state = { count: previous.count + 1, mean, weighted, window };
+  return { state, value: state.count < period ? null : finite(weighted) };
+}
+
+function isWeightedAverageState(value: unknown): value is WeightedAverageState {
+  return typeof value === "object" && value !== null && "count" in value && "mean" in value && "weighted" in value && "window" in value;
+}
+
+function emptyWeightedAverage(): WeightedAverageState { return { count: 0, mean: 0, weighted: 0, window: emptyQueue() }; }
+
+function emptyQueue<T>(): PersistentQueue<T> { return { front: null, back: null, size: 0 }; }
+
+function queueFromOrdered<T>(values: readonly T[]): PersistentQueue<T> {
+  let front: QueueNode<T> | null = null;
+  for (let index = values.length - 1; index >= 0; index -= 1) front = { value: values[index]!, next: front };
+  return { front, back: null, size: values.length };
+}
+
+function queuePush<T>(queue: PersistentQueue<T>, value: T): PersistentQueue<T> {
+  return { front: queue.front, back: { value, next: queue.back }, size: queue.size + 1 };
+}
+
+function queueShift<T>(queue: PersistentQueue<T>): { value: T; queue: PersistentQueue<T> } | undefined {
+  const front = queue.front ?? reverseNodes(queue.back);
+  if (front === null) return undefined;
+  const back = queue.front === null ? null : queue.back;
+  return { value: front.value, queue: { front: front.next, back, size: queue.size - 1 } };
+}
+
+function queueValues<T>(queue: PersistentQueue<T>): T[] {
+  const values: T[] = [];
+  for (let node = queue.front; node !== null; node = node.next) values.push(node.value);
+  const reverseBack: T[] = [];
+  for (let node = queue.back; node !== null; node = node.next) reverseBack.push(node.value);
+  for (let index = reverseBack.length - 1; index >= 0; index -= 1) values.push(reverseBack[index]!);
+  return values;
+}
+
+function reverseNodes<T>(nodes: QueueNode<T> | null): QueueNode<T> | null {
+  let reversed: QueueNode<T> | null = null;
+  for (let node = nodes; node !== null; node = node.next) reversed = { value: node.value, next: reversed };
+  return reversed;
+}
+
+function initializeHull(input: readonly Candle[], parameters: WindowParameters): HullState {
+  const state = buildHullState(input, parameters.period);
+  if (input.length > 0) {
+    const root = Math.max(1, Math.floor(Math.sqrt(parameters.period)));
+    const previousEnd = input.length - 1;
+    const previousStart = Math.max(0, previousEnd - parameters.period - root - 2);
+    const local = buildHullState(input.slice(previousStart, previousEnd), parameters.period);
+    const previous: HullState = {
+      count: previousEnd,
+      fast: { ...local.fast, count: previousEnd },
+      slow: { ...local.slow, count: previousEnd },
+      final: { ...local.final, count: Math.min(root, local.final.count) },
+    };
+    setInitialPreviousLatestState(state, previous);
+  }
+  return state;
+}
+
+function buildHullState(input: readonly Candle[], period: number): HullState {
+  const half = Math.max(1, Math.floor(period / 2));
+  const root = Math.max(1, Math.floor(Math.sqrt(period)));
+  const closes = input.map((candle) => candle.close);
+  const fastValues = weightedValues(closes, half);
+  const slowValues = weightedValues(closes, period);
+  let final = emptyWeightedAverage();
+  for (let index = period - 1; index < input.length; index += 1) {
+    const fast = fastValues[index];
+    const slow = slowValues[index];
+    const difference = fast === null || slow === null || fast === undefined || slow === undefined ? null : finite(2 * fast - slow);
+    final = difference === null ? emptyWeightedAverage() : advanceWeightedAverage(final, difference, root).state;
+  }
+  return {
+    count: input.length,
+    fast: initializeWeightedNumbers(closes, half),
+    slow: initializeWeightedNumbers(closes, period),
+    final,
+  };
+}
+
+function appendHull(context: IndicatorIncrementalContext<WindowParameters>): IndicatorIncrementalUpdate | undefined {
+  const points = context.previousResult.outputs[0]?.points;
+  const previous = context.previousState;
+  if (points === undefined || !isHullState(previous) || previous.count !== context.previousInputLength) return undefined;
+  const period = context.parameters.period;
+  const fast = advanceWeightedAverage(previous.fast, context.candle.close, Math.max(1, Math.floor(period / 2)));
+  const slow = advanceWeightedAverage(previous.slow, context.candle.close, period);
+  const difference = fast.value === null || slow.value === null ? null : finite(2 * fast.value - slow.value);
+  const final = difference === null ? undefined : advanceWeightedAverage(previous.final, difference, Math.max(1, Math.floor(Math.sqrt(period))));
+  const finalState = final?.state ?? emptyWeightedAverage();
+  const state: HullState = { count: previous.count + 1, fast: fast.state, slow: slow.state, final: finalState };
+  return {
+    result: output("HMA", parameterRecord(context.parameters), "value", "HMA", "line", appendPoint(points, point(context.candle.time, final?.value ?? null))),
+    state,
+  };
+}
+
+function isHullState(value: unknown): value is HullState {
+  return typeof value === "object" && value !== null && "count" in value && "fast" in value && "slow" in value && "final" in value;
+}
+
 function weightedValues(values: readonly number[], period: number): IndicatorValue[] {
   const result: IndicatorValue[] = [];
   let mean = 0;
@@ -302,22 +459,6 @@ function weightedValues(values: readonly number[], period: number): IndicatorVal
     result.push(finite(weighted));
   }
   return result;
-}
-function hullValue(input: readonly Candle[], period: number): IndicatorValue {
-  const half = Math.max(1, Math.floor(period / 2));
-  const root = Math.max(1, Math.floor(Math.sqrt(period)));
-  const closes = input.map((candle) => candle.close);
-  const fast = weightedValues(closes, half);
-  const slow = weightedValues(closes, period);
-  const differences: IndicatorValue[] = [];
-  for (let index = period - 1; index < input.length; index += 1) {
-    const fastValue = fast[index];
-    const slowValue = slow[index];
-    differences.push(fastValue === null || slowValue === null || fastValue === undefined || slowValue === undefined
-      ? null
-      : finite(2 * fastValue - slowValue));
-  }
-  return weightedNullableValues(differences, root).at(-1) ?? null;
 }
 function calculateHull(input: readonly Candle[], period: number): IndicatorValue[] {
   const half = Math.max(1, Math.floor(period / 2));
@@ -411,36 +552,117 @@ function calculateAroon(input: readonly Candle[], parameters: WindowParameters):
     { id: "down", title: "Aroon Down", kind: "line", points: down },
   ]);
 }
-function aroonAt(input: readonly Candle[], index: number, period: number): [IndicatorValue, IndicatorValue] {
-  if (index < period) return [null, null];
-  let highAge = 0; let lowAge = 0;
-  for (let age = 1; age <= period; age += 1) {
-    if (input[index - age]!.high > input[index - highAge]!.high) highAge = age;
-    if (input[index - age]!.low < input[index - lowAge]!.low) lowAge = age;
+function initializeAroon(input: readonly Candle[], parameters: WindowParameters): AroonState {
+  const state = buildAroonState(input, parameters.period, 0);
+  if (input.length > 0) {
+    const previousEnd = input.length - 1;
+    const previousStart = Math.max(0, previousEnd - parameters.period - 1);
+    setInitialPreviousLatestState(state, buildAroonState(input.slice(previousStart, previousEnd), parameters.period, previousStart));
   }
-  return [(period - highAge) / period * 100, (period - lowAge) / period * 100];
-}
-function appendAroon(context: IndicatorIncrementalContext<WindowParameters>): IndicatorResult | undefined {
-  const up = context.previousResult.outputs[0]?.points; const down = context.previousResult.outputs[1]?.points;
-  if (up === undefined || down === undefined) return undefined;
-  const combined = [...context.previousInput, context.candle];
-  const [upValue, downValue] = aroonAt(combined, combined.length - 1, context.parameters.period);
-  return multiOutput("AROON", parameterRecord(context.parameters), [
-    { id: "up", title: "Aroon Up", kind: "line", points: appendPoint(up, point(context.candle.time, upValue)) },
-    { id: "down", title: "Aroon Down", kind: "line", points: appendPoint(down, point(context.candle.time, downValue)) },
-  ]);
+  return state;
 }
 
-function cmoValue(input: readonly Candle[], index: number, period: number): IndicatorValue {
-  if (index < period) return null;
-  let gains = 0; let losses = 0;
-  for (let cursor = index - period + 1; cursor <= index; cursor += 1) {
-    const change = input[cursor]!.close - input[cursor - 1]!.close;
-    if (change > 0) gains += change; else losses -= change;
-  }
-  const total = gains + losses;
-  return total === 0 ? 0 : finite((gains - losses) / total * 100);
+function buildAroonState(input: readonly Candle[], period: number, offset: number): AroonState {
+  let state: AroonState = { count: offset, highs: emptyDeque(), lows: emptyDeque() };
+  for (const candle of input) state = advanceAroon(state, candle, period).state;
+  return state;
 }
+
+function appendAroon(context: IndicatorIncrementalContext<WindowParameters>): IndicatorIncrementalUpdate | undefined {
+  const up = context.previousResult.outputs[0]?.points; const down = context.previousResult.outputs[1]?.points;
+  const previous = context.previousState;
+  if (up === undefined || down === undefined || !isAroonState(previous) || previous.count !== context.previousInputLength) return undefined;
+  const advanced = advanceAroon(previous, context.candle, context.parameters.period);
+  return { result: multiOutput("AROON", parameterRecord(context.parameters), [
+    { id: "up", title: "Aroon Up", kind: "line", points: appendPoint(up, point(context.candle.time, advanced.up)) },
+    { id: "down", title: "Aroon Down", kind: "line", points: appendPoint(down, point(context.candle.time, advanced.down)) },
+  ]), state: advanced.state };
+}
+
+function advanceAroon(previous: AroonState, candle: Candle, period: number): { state: AroonState; up: IndicatorValue; down: IndicatorValue } {
+  const index = previous.count;
+  const first = index - period;
+  let highs = expireDeque(previous.highs, (candidate) => candidate.index < first);
+  let lows = expireDeque(previous.lows, (candidate) => candidate.index < first);
+  highs = pushMonotonicDeque(highs, { index, value: candle.high }, (last, next) => last <= next);
+  lows = pushMonotonicDeque(lows, { index, value: candle.low }, (last, next) => last >= next);
+  const state: AroonState = { count: index + 1, highs, lows };
+  if (index < period) return { state, up: null, down: null };
+  const high = dequeFirst(highs);
+  const low = dequeFirst(lows);
+  if (high === undefined || low === undefined) return { state, up: null, down: null };
+  return {
+    state,
+    up: (period - (index - high.index)) / period * 100,
+    down: (period - (index - low.index)) / period * 100,
+  };
+}
+
+function isAroonState(value: unknown): value is AroonState {
+  return typeof value === "object" && value !== null && "count" in value && "highs" in value && "lows" in value;
+}
+
+function emptyDeque<T>(): PersistentDeque<T> { return { front: null, back: null, size: 0 }; }
+
+function dequePushBack<T>(deque: PersistentDeque<T>, value: T): PersistentDeque<T> {
+  return { front: deque.front, back: { value, next: deque.back }, size: deque.size + 1 };
+}
+
+function dequeNormalizeFront<T>(deque: PersistentDeque<T>): PersistentDeque<T> {
+  return deque.front !== null || deque.back === null ? deque : { front: reverseNodes(deque.back), back: null, size: deque.size };
+}
+
+function dequeNormalizeBack<T>(deque: PersistentDeque<T>): PersistentDeque<T> {
+  return deque.back !== null || deque.front === null ? deque : { front: null, back: reverseNodes(deque.front), size: deque.size };
+}
+
+function dequeFirst<T>(deque: PersistentDeque<T>): T | undefined {
+  return dequeNormalizeFront(deque).front?.value;
+}
+
+function dequeLast<T>(deque: PersistentDeque<T>): { value: T; deque: PersistentDeque<T> } | undefined {
+  const normalized = dequeNormalizeBack(deque);
+  return normalized.back === null ? undefined : { value: normalized.back.value, deque: normalized };
+}
+
+function dequePopBack<T>(deque: PersistentDeque<T>): { value: T; deque: PersistentDeque<T> } | undefined {
+  const normalized = dequeNormalizeBack(deque);
+  if (normalized.back === null) return undefined;
+  return { value: normalized.back.value, deque: { ...normalized, back: normalized.back.next, size: normalized.size - 1 } };
+}
+
+function dequePopFront<T>(deque: PersistentDeque<T>): { value: T; deque: PersistentDeque<T> } | undefined {
+  const normalized = dequeNormalizeFront(deque);
+  if (normalized.front === null) return undefined;
+  return { value: normalized.front.value, deque: { ...normalized, front: normalized.front.next, size: normalized.size - 1 } };
+}
+
+function expireDeque(deque: PersistentDeque<AroonCandidate>, isExpired: (candidate: AroonCandidate) => boolean): PersistentDeque<AroonCandidate> {
+  let current = dequeNormalizeFront(deque);
+  let first = dequeFirst(current);
+  while (first !== undefined && isExpired(first)) {
+    const shifted = dequePopFront(current);
+    if (shifted === undefined) break;
+    current = dequeNormalizeFront(shifted.deque);
+    first = dequeFirst(current);
+  }
+  return current;
+}
+
+function pushMonotonicDeque(deque: PersistentDeque<AroonCandidate>, next: AroonCandidate, removeTail: (last: number, next: number) => boolean): PersistentDeque<AroonCandidate> {
+  let current = deque;
+  let last = dequeLast(current);
+  if (last !== undefined) current = last.deque;
+  while (last !== undefined && removeTail(last.value.value, next.value)) {
+    const popped = dequePopBack(last.deque);
+    if (popped === undefined) break;
+    current = popped.deque;
+    last = dequeLast(current);
+    if (last !== undefined) current = last.deque;
+  }
+  return dequePushBack(current, next);
+}
+
 function calculateCmo(input: readonly Candle[], period: number): IndicatorValue[] {
   const values: IndicatorValue[] = new Array(input.length).fill(null);
   let gains = 0; let losses = 0;
@@ -466,26 +688,61 @@ function calculateCmo(input: readonly Candle[], period: number): IndicatorValue[
   }
   return values;
 }
-function appendCmo(context: IndicatorIncrementalContext<WindowParameters>): IndicatorResult | undefined {
+function appendCmo(context: IndicatorIncrementalContext<WindowParameters>): IndicatorIncrementalUpdate | undefined {
   const points = context.previousResult.outputs[0]?.points;
-  if (points === undefined) return undefined;
-  const combined = [...context.previousInput, context.candle];
-  return output("CMO", parameterRecord(context.parameters), "value", "CMO", "line", appendPoint(points, point(context.candle.time, cmoValue(combined, combined.length - 1, context.parameters.period))));
+  const previous = context.previousState;
+  if (points === undefined || !isCmoState(previous) || previous.count !== context.previousInputLength) return undefined;
+  const period = context.parameters.period;
+  let changes = previous.changes;
+  let gains = previous.gains;
+  let losses = previous.losses;
+  if (previous.previousClose !== null) {
+    if (changes.size >= period) {
+      const expired = queueShift(changes);
+      if (expired === undefined) return undefined;
+      changes = expired.queue;
+      if (expired.value > 0) gains -= expired.value;
+      else losses += expired.value;
+    }
+    const change = context.candle.close - previous.previousClose;
+    changes = queuePush(changes, change);
+    if (change > 0) gains += change; else losses -= change;
+    if (!Number.isFinite(gains) || !Number.isFinite(losses)) ({ gains, losses } = sumChanges(queueValues(changes)));
+  }
+  const index = previous.count;
+  const total = gains + losses;
+  const value = index < period || !Number.isFinite(total) ? null : total === 0 ? 0 : finite((gains - losses) / total * 100);
+  const state: CmoState = { count: index + 1, previousClose: context.candle.close, changes, gains, losses };
+  return { result: output("CMO", parameterRecord(context.parameters), "value", "CMO", "line", appendPoint(points, point(context.candle.time, value))), state };
 }
 
-function cmfValue(input: readonly Candle[], index: number, period: number): IndicatorValue {
-  if (index < period - 1) return null;
-  let flow = 0; let volume = 0;
-  for (let cursor = index - period + 1; cursor <= index; cursor += 1) {
-    const candle = input[cursor]!;
-    if (candle.volume === undefined) return null;
-    const range = candle.high - candle.low;
-    const multiplier = range === 0 ? 0 : ((candle.close - candle.low) - (candle.high - candle.close)) / range;
-    flow += multiplier * candle.volume;
-    volume += candle.volume;
+function initializeCmo(input: readonly Candle[], parameters: WindowParameters): CmoState {
+  const state = buildCmoState(input, parameters.period);
+  if (input.length > 0) {
+    const previousEnd = input.length - 1;
+    const previousStart = Math.max(0, previousEnd - parameters.period - 1);
+    setInitialPreviousLatestState(state, { ...buildCmoState(input.slice(previousStart, previousEnd), parameters.period), count: previousEnd });
   }
-  return volume === 0 ? null : finite(flow / volume);
+  return state;
 }
+
+function buildCmoState(input: readonly Candle[], period: number): CmoState {
+  const start = Math.max(1, input.length - period);
+  const changes = input.length < 2 ? [] : input.slice(start).map((candle, index) => candle.close - input[start + index - 1]!.close);
+  const sums = sumChanges(changes);
+  return { count: input.length, previousClose: input.at(-1)?.close ?? null, changes: queueFromOrdered(changes), ...sums };
+}
+
+function sumChanges(changes: readonly number[]): { gains: number; losses: number } {
+  let gains = 0; let losses = 0;
+  for (const change of changes) if (change > 0) gains += change; else losses -= change;
+  return { gains, losses };
+}
+
+function isCmoState(value: unknown): value is CmoState {
+  return typeof value === "object" && value !== null && "count" in value && "previousClose" in value && "changes" in value && "gains" in value && "losses" in value;
+}
+
 function calculateCmf(input: readonly Candle[], period: number): IndicatorValue[] {
   const values: IndicatorValue[] = new Array(input.length).fill(null);
   let flow = 0; let volume = 0; let missing = 0;
@@ -519,18 +776,61 @@ function moneyFlowContribution(candle: Candle): { flow: number; volume: number }
   const multiplier = range === 0 ? 0 : ((candle.close - candle.low) - (candle.high - candle.close)) / range;
   return { flow: multiplier * candle.volume, volume: candle.volume };
 }
-function appendCmf(context: IndicatorIncrementalContext<WindowParameters>): IndicatorResult | undefined {
+function appendCmf(context: IndicatorIncrementalContext<WindowParameters>): IndicatorIncrementalUpdate | undefined {
   const points = context.previousResult.outputs[0]?.points;
-  if (points === undefined) return undefined;
-  const combined = [...context.previousInput, context.candle];
-  return output("CMF", parameterRecord(context.parameters), "value", "CMF", "line", appendPoint(points, point(context.candle.time, cmfValue(combined, combined.length - 1, context.parameters.period))));
+  const previous = context.previousState;
+  if (points === undefined || !isCmfState(previous) || previous.count !== context.previousInputLength) return undefined;
+  let window = previous.window;
+  let flow = previous.flow;
+  let volume = previous.volume;
+  let missing = previous.missing;
+  if (window.size >= context.parameters.period) {
+    const expired = queueShift(window);
+    if (expired === undefined) return undefined;
+    window = expired.queue;
+    if (expired.value === null) missing -= 1;
+    else { flow -= expired.value.flow; volume -= expired.value.volume; }
+  }
+  const contribution = moneyFlowContribution(context.candle);
+  if (contribution === null) missing += 1;
+  else { flow += contribution.flow; volume += contribution.volume; }
+  window = queuePush(window, contribution);
+  if (!Number.isFinite(flow) || !Number.isFinite(volume)) ({ flow, volume, missing } = sumMoneyFlow(queueValues(window)));
+  const value = previous.count + 1 < context.parameters.period || missing > 0 || !Number.isFinite(flow) || !Number.isFinite(volume) || volume === 0
+    ? null
+    : finite(flow / volume);
+  const state: CmfState = { count: previous.count + 1, window, flow, volume, missing };
+  return { result: output("CMF", parameterRecord(context.parameters), "value", "CMF", "line", appendPoint(points, point(context.candle.time, value))), state };
 }
 
-function bollingerWidth(input: readonly Candle[], index: number, parameters: BollingerWidthParameters): IndicatorValue {
-  const start = Math.max(0, index - parameters.period + 1);
-  const values = input.slice(start, index + 1).map((candle) => candle.close);
-  if (values.length < parameters.period) return null;
-  return calculateBollingerWidths(values, parameters.period, parameters.standardDeviations).at(-1) ?? null;
+function initializeCmf(input: readonly Candle[], parameters: WindowParameters): CmfState {
+  const state = buildCmfState(input, parameters.period);
+  if (input.length > 0) {
+    const previousEnd = input.length - 1;
+    const previousStart = Math.max(0, previousEnd - parameters.period);
+    setInitialPreviousLatestState(state, { ...buildCmfState(input.slice(previousStart, previousEnd), parameters.period), count: previousEnd });
+  }
+  return state;
+}
+
+function buildCmfState(input: readonly Candle[], period: number): CmfState {
+  const start = Math.max(0, input.length - period);
+  const window = queueFromOrdered(input.slice(start).map(moneyFlowContribution));
+  const sums = sumMoneyFlow(queueValues(window));
+  return { count: input.length, window, ...sums };
+}
+
+function sumMoneyFlow(values: readonly CmfContribution[]): { flow: number; volume: number; missing: number } {
+  let flow = 0; let volume = 0; let missing = 0;
+  for (const value of values) {
+    if (value === null) missing += 1;
+    else { flow += value.flow; volume += value.volume; }
+  }
+  return { flow, volume, missing };
+}
+
+function isCmfState(value: unknown): value is CmfState {
+  return typeof value === "object" && value !== null && "count" in value && "window" in value && "flow" in value && "volume" in value && "missing" in value;
 }
 
 function calculateBollingerWidths(input: readonly number[], period: number, standardDeviations: number): IndicatorValue[] {
@@ -558,6 +858,75 @@ function calculateBollingerWidths(input: readonly number[], period: number, stan
     }
   }
   return values;
+}
+
+function initializeBollingerWidth(input: readonly Candle[], parameters: BollingerWidthParameters): BollingerWidthState {
+  const state = buildBollingerWidthState(input, parameters);
+  if (input.length > 0) {
+    const previousEnd = input.length - 1;
+    const previousStart = Math.max(0, previousEnd - parameters.period);
+    setInitialPreviousLatestState(state, { ...buildBollingerWidthState(input.slice(previousStart, previousEnd), parameters), count: previousEnd });
+  }
+  return state;
+}
+
+function buildBollingerWidthState(input: readonly Candle[], parameters: BollingerWidthParameters): BollingerWidthState {
+  const period = parameters.period;
+  const window = queueFromOrdered(input.slice(Math.max(0, input.length - period)).map((candle) => candle.close));
+  let count = 0; let mean = 0; let m2 = 0;
+  for (let index = 0; index < input.length; index += 1) {
+    const sample = input[index]!.close;
+    if (count === period) {
+      const expired = input[index - period]!.close;
+      const nextCount = count - 1;
+      const nextMean = nextCount === 0 ? 0 : mean + (mean - expired) / nextCount;
+      m2 -= (expired - mean) * (expired - nextMean);
+      mean = nextMean;
+      count = nextCount;
+    }
+    count += 1;
+    const delta = sample - mean;
+    const nextMean = mean + delta / count;
+    m2 += delta * (sample - nextMean);
+    mean = nextMean;
+  }
+  return { count: input.length, window, mean, m2, period, standardDeviations: parameters.standardDeviations };
+}
+
+function appendBollingerWidth(context: IndicatorIncrementalContext<BollingerWidthParameters>): IndicatorIncrementalUpdate | undefined {
+  const points = context.previousResult.outputs[0]?.points;
+  const previous = context.previousState;
+  if (points === undefined || !isBollingerWidthState(previous) || previous.count !== context.previousInputLength) return undefined;
+  let count = previous.window.size;
+  let mean = previous.mean;
+  let m2 = previous.m2;
+  let window = previous.window;
+  if (count === context.parameters.period) {
+    const shifted = queueShift(window);
+    if (shifted === undefined) return undefined;
+    window = shifted.queue;
+    const nextCount = count - 1;
+    const nextMean = nextCount === 0 ? 0 : mean + (mean - shifted.value) / nextCount;
+    m2 -= (shifted.value - mean) * (shifted.value - nextMean);
+    mean = nextMean;
+    count = nextCount;
+  }
+  const sample = context.candle.close;
+  window = queuePush(window, sample);
+  count += 1;
+  const delta = sample - mean;
+  const nextMean = mean + delta / count;
+  m2 += delta * (sample - nextMean);
+  mean = nextMean;
+  const value = count === context.parameters.period && mean !== 0 && Number.isFinite(mean) && Number.isFinite(m2) && m2 >= 0
+    ? finite(2 * context.parameters.standardDeviations * Math.sqrt(m2 / context.parameters.period) / Math.abs(mean) * 100)
+    : null;
+  const state: BollingerWidthState = { count: previous.count + 1, window, mean, m2, period: context.parameters.period, standardDeviations: context.parameters.standardDeviations };
+  return { result: output("BOLLINGER_BAND_WIDTH", parameterRecord(context.parameters), "value", "Band Width (%)", "line", appendPoint(points, point(context.candle.time, value))), state };
+}
+
+function isBollingerWidthState(value: unknown): value is BollingerWidthState {
+  return typeof value === "object" && value !== null && "count" in value && "window" in value && "mean" in value && "m2" in value;
 }
 
 function calculateSupertrend(input: readonly Candle[], parameters: SupertrendParameters): IndicatorResult {
@@ -724,15 +1093,6 @@ function appendStochasticRsi(context: IndicatorIncrementalContext<StochasticRsiP
   return { result: multiOutput("STOCH_RSI", parameterRecord(context.parameters), [{ id: "k", title: "%K", kind: "line", points: appendPoint(k, point(context.candle.time, next.k)) }, { id: "d", title: "%D", kind: "line", points: appendPoint(d, point(context.candle.time, next.d)) }]), state: next.state };
 }
 function isStochasticRsiState(value: unknown): value is StochasticRsiState { return typeof value === "object" && value !== null && "count" in value && "rsiMaximum" in value && "rawWindow" in value && "dWindow" in value; }
-
-function appendWindow(id: "WMA", title: string, calculate: (input: readonly Candle[], index: number, period: number) => IndicatorValue) {
-  return (context: IndicatorIncrementalContext<WindowParameters>): IndicatorResult | undefined => {
-    const points = context.previousResult.outputs[0]?.points;
-    if (points === undefined) return undefined;
-    const input = [...context.previousInput, context.candle];
-    return output(id, parameterRecord(context.parameters), "value", title, "line", appendPoint(points, point(context.candle.time, calculate(input, input.length - 1, context.parameters.period))));
-  };
-}
 
 function readInteger(parameters: unknown, name: string, defaultValue: number): number {
   const value = isRecord(parameters) && parameters[name] !== undefined ? parameters[name] : defaultValue;

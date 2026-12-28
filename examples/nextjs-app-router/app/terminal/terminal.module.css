@@ -403,6 +403,34 @@
 .commandResults button { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 9px 10px; border: 0; border-radius: 5px; background: transparent; color: var(--terminal-text); text-align: left; }
 .commandResults button:hover,
 .commandSelected { background: var(--terminal-accent-soft) !important; }
+
+.terminal[dir="rtl"] .workspace { grid-template-columns: var(--terminal-sidebar-width) minmax(0, 1fr) 44px; }
+.terminal[dir="rtl"] .drawingToolbar { border-right: 0; border-left: 1px solid var(--terminal-border); }
+.terminal[dir="rtl"] .chartCanvasFrame { direction: ltr; }
+.terminal[dir="rtl"] .rightSidebar { border-left: 0; border-right: 1px solid var(--terminal-border); }
+.terminal[dir="rtl"] .sidebarResizeHandle { left: auto; right: -3px; }
+.terminal[dir="rtl"] .drawingFavoritesPopover,
+.terminal[dir="rtl"] .drawingPropertiesPopover { left: auto; right: 48px; }
+.terminal[dir="rtl"] .drawingPickerPopover { left: auto; right: calc(100% + 7px); }
+.terminal[dir="rtl"] .drawingPickerRow > button:first-child,
+.terminal[dir="rtl"] .commandResults button { text-align: start; }
+.terminal[dir="rtl"] .watchlistRow,
+.terminal[dir="rtl"] .watchlistHead,
+.terminal[dir="rtl"] .detailPrice,
+.terminal[dir="rtl"] .ohlcLegend,
+.terminal[dir="rtl"] .priceChange { direction: ltr; unicode-bidi: isolate; }
+.terminal[dir="rtl"] .watchlistRow > span:last-child,
+.terminal[dir="rtl"] .detailGrid dd { text-align: end; }
+
+@media (max-width: 820px) {
+  .terminal[dir="rtl"] .workspace { grid-template-columns: 40px minmax(0, 1fr); }
+  .terminal[dir="rtl"] .rightSidebar { left: 0; right: auto; box-shadow: 15px 0 30px rgba(0, 0, 0, .28); }
+}
+
+@media (max-width: 560px) {
+  .terminal[dir="rtl"] .indicatorPopover { left: 8px; right: 8px; }
+  .terminal[dir="rtl"] .priceChange { margin-left: 0; margin-right: auto; }
+}
 .commandResults button small { color: var(--terminal-muted); font-size: 9px; white-space: nowrap; }
 
 .terminalDialogBackdrop { position: fixed; inset: 0; z-index: 120; display: grid; place-items: start center; padding: 15vh 12px 24px; background: rgba(4, 7, 12, .62); backdrop-filter: blur(2px); }

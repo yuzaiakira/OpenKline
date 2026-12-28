@@ -58,3 +58,18 @@ For the application boundary, see
 [`Studio architecture`](../architecture/studio-architecture.md),
 [`multi-chart workspace`](../architecture/multi-chart-workspace.md), and the
 existing [chart workspace guide](workspace-persistence.md).
+
+
+## Persian interface direction and trusted plugins
+
+Open the Details panel and choose Persian under Language and format to switch
+the Terminal shell to RTL. The control is stored under a separate versioned
+local preference key and does not rewrite Terminal workspace version 1 or the
+chart's saved financial direction. Technical symbols, price values, times, and
+percent changes remain isolated LTR runs.
+
+The Details panel also contains a trusted plugin manager. It installs only
+first-party definitions that the host already bundles, shows per-chart status
+and commands, and reports installation/removal errors. In a multi-chart layout
+the manager targets the active chart. Workspace documents store plugin state,
+but imports do not load executable code.

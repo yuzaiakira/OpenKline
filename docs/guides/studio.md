@@ -71,3 +71,17 @@ For real vendor integration, implement a public `Datafeed` adapter in the host
 application and retain its authentication outside the core. See
 [the datafeed API](../api/datafeed.md) and
 [Studio architecture](../architecture/studio-architecture.md).
+
+
+## Persian interface direction and trusted plugins
+
+Choose Persian in the Locale setting to mirror the Studio application shell and
+translate its primary controls. The chart surface keeps its own direction and
+chronological data order. English indicator IDs, symbols, and numeric market
+values remain readable inside the RTL shell.
+
+The Settings panel exposes a trusted plugin section backed by the active Chart
+PluginRegistry. It lists the bundled example plugin, shows its status and
+registered command, and allows install, command execution, and removal. Plugin
+ownership stays with the active chart; imported workspace data never supplies
+code.

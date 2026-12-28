@@ -51,6 +51,8 @@ const DEFAULT_STATE = {
   chartType: "candles",
   comparisonSymbol: null,
   theme: "dark",
+  uiDirection: "ltr",
+  chartDirection: "ltr",
   sidebarPanel: "watchlist",
   sidebarOpen: true,
   sidebarWidth: 348,
@@ -139,6 +141,8 @@ function loadState() {
     if (!SYMBOLS.some((item) => item.symbol === next.symbol)) next.symbol = DEFAULT_STATE.symbol;
     if (!TIMEFRAMES.some((item) => item.id === next.timeframe)) next.timeframe = DEFAULT_STATE.timeframe;
     if (!CHART_TYPES.some((item) => item.id === next.chartType)) next.chartType = DEFAULT_STATE.chartType;
+    if (next.uiDirection !== "ltr" && next.uiDirection !== "rtl") next.uiDirection = DEFAULT_STATE.uiDirection;
+    if (next.chartDirection !== "ltr" && next.chartDirection !== "rtl") next.chartDirection = DEFAULT_STATE.chartDirection;
     if (!["linear", "logarithmic", "percentage", "indexed"].includes(next.scaleMode)) next.scaleMode = DEFAULT_STATE.scaleMode;
     next.scaleInvert = next.scaleInvert === true;
     next.scalePriceChartOnly = next.scalePriceChartOnly === true;
@@ -649,6 +653,7 @@ function initializeChart(savedChart) {
     autoSize: true,
     timeZone: state.timezone,
     pricePrecision: state.precision,
+    direction: state.chartDirection,
     priceScale: { axisPosition: "right", axisTickCount: 8 },
     interaction: { wheelZoom: true, pointerPan: true, crosshair: true, keyboardShortcuts: true },
   });
@@ -1887,6 +1892,8 @@ function openSettingsDialog() {
   $("#settings-timezone").value = state.timezone;
   $("#settings-scale-invert").checked = state.scaleInvert;
   $("#settings-scale-price-only").checked = state.scalePriceChartOnly;
+  $("#settings-ui-direction").value = state.uiDirection;
+  $("#settings-chart-direction").value = state.chartDirection;
   renderExperimentalChartPreviews();
   renderChartSettingsPanels();
   $("#settings-dialog").showModal();
@@ -1904,8 +1911,12 @@ function applySettings() {
   state.timezone = $("#settings-timezone").value;
   state.scaleInvert = $("#settings-scale-invert").checked;
   state.scalePriceChartOnly = $("#settings-scale-price-only").checked;
+  state.uiDirection = $("#settings-ui-direction").value === "rtl" ? "rtl" : "ltr";
+  state.chartDirection = $("#settings-chart-direction").value === "rtl" ? "rtl" : "ltr";
+  appShell.dir = state.uiDirection;
+  chartHost.dir = "ltr";
   if (runtime.chart !== null) {
-    runtime.chart.setOptions({ theme: buildChartTheme(), pricePrecision: state.precision, timeZone: state.timezone });
+    runtime.chart.setOptions({ theme: buildChartTheme(), pricePrecision: state.precision, timeZone: state.timezone, direction: state.chartDirection });
     applyChartType();
     applyScaleToChart();
   }
@@ -2230,6 +2241,8 @@ function bootstrap() {
   tokenStyle.textContent = designSystemTokenCss + designSystemComponentCss + iconRegistryCss;
   document.head.append(tokenStyle);
   installDesignTheme(document.documentElement, state.theme);
+  appShell.dir = state.uiDirection;
+  chartHost.dir = "ltr";
   applySidebarWidth();
   const diagnostics = $("#dev-diagnostic");
   if (diagnostics instanceof HTMLElement && new URLSearchParams(window.location.search).get("diagnostics") !== "1") diagnostics.hidden = true;

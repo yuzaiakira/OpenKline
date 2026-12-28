@@ -97,6 +97,28 @@ test("Studio indicator picker follows the metadata-driven built-in catalog", asy
   await expect(page.getByRole("button", { name: /Select applied SUPERTREND/ })).toBeVisible();
 });
 
+test("Studio provides Persian shell direction while keeping chart time direction intact and manages trusted plugins", async ({ page }, testInfo) => {
+  await page.goto("/");
+  await expect(studioChartCanvas(page)).toHaveCount(1);
+  const locale = page.locator('[data-application="studio"] select[aria-label="Locale"]');
+  await expect(locale).toHaveValue("en-US");
+  await locale.selectOption("fa-IR");
+  await expect(page.locator('[data-application="studio"]')).toHaveAttribute("dir", "rtl", { timeout: 5_000 });
+  await page.screenshot({ path: testInfo.outputPath("task121-studio-persian-rtl.png"), animations: "disabled" });
+  await expect(page.getByRole("button", { name: "برازش", exact: true })).toBeVisible();
+  await expect(page.getByLabel("جست‌وجوی اندیکاتور")).toBeVisible();
+  await expect(page.getByLabel("جایگاه")).toBeVisible();
+  await expect(page.locator("[data-studio-chart-surface]")).toHaveCSS("direction", "ltr");
+  const pluginManager = page.locator('[data-plugin-management="true"]');
+  await expect(pluginManager.locator("summary")).toHaveText("افزونه‌ها");
+  await pluginManager.locator("summary").click();
+  await page.getByRole("button", { name: "Install", exact: true }).click();
+  await expect(page.getByText("Installed", { exact: true })).toBeVisible();
+  await expect(page.getByText("example.nextjs.reset", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Remove", exact: true }).click();
+  await expect(page.getByText("No plugin commands on this chart.")).toBeVisible();
+});
+
 test("Studio remains operable at a touch-sized viewport", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/");

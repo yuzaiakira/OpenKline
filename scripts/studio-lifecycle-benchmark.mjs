@@ -18,13 +18,14 @@ const port = 4176;
 const baseURL = `http://127.0.0.1:${port}`;
 const projectDirectory = fileURLToPath(new URL("../examples/nextjs-app-router/", import.meta.url));
 const npmBinary = process.env.npm_node_execpath ? "npm" : "npm";
+const nextDist = process.env.OPENKLINE_STUDIO_BENCH_DIST ?? ".next-lifecycle-bench";
 const layoutCycles = Number(process.env.OPENKLINE_STUDIO_LIFECYCLE_CYCLES ?? 6);
 const restoreIterations = Number(process.env.OPENKLINE_STUDIO_RESTORE_ITERS ?? 5);
 
 const build = spawn(npmBinary, ["run", "build"], {
   cwd: projectDirectory,
   stdio: ["ignore", "pipe", "pipe"],
-  env: { ...process.env, OPENKLINE_NEXT_DIST: ".next-lifecycle-bench" },
+  env: { ...process.env, OPENKLINE_NEXT_DIST: nextDist },
 });
 const buildStatus = await waitForChild(build, 180_000, "Next production build");
 if (buildStatus !== 0) throw new Error(`Next production build failed with status ${buildStatus}`);
@@ -32,7 +33,7 @@ if (buildStatus !== 0) throw new Error(`Next production build failed with status
 const server = spawn(npmBinary, ["run", "start", "--", "--port", String(port)], {
   cwd: projectDirectory,
   stdio: ["ignore", "pipe", "pipe"],
-  env: { ...process.env, OPENKLINE_NEXT_DIST: ".next-lifecycle-bench" },
+  env: { ...process.env, OPENKLINE_NEXT_DIST: nextDist },
   detached: process.platform !== "win32",
 });
 let browser;

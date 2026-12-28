@@ -274,3 +274,22 @@ measure synchronous work, action-to-next-rAF and available heap proxies
 separately. No completed paint or GPU completion measurement was available;
 the hybrid path did not expose a valid asynchronous timer-query sample in
 this run.
+
+
+## Compact indicator projection
+
+Built-in indicator outputs use private segmented Float64 value storage, a null
+bitmap, and a shared timestamp column for aligned revisions. The chart model
+uses a private numeric iterator for full and suffix projection, avoiding a
+throwaway JavaScript `IndicatorPoint` object for every calculation value. It
+still owns its own exact series points and time index. Custom and plugin
+indicators follow the existing object result path. Crosshair-only invalidation
+does not project indicator series again; append and correction behavior remains
+revision-driven. Projection does not change analytical outputs or renderer LOD.
+
+The compact representation reduced the matched all-29 1m calculation and
+mutation profile from about 3.617 GB retained JavaScript heap / 4.140 GB peak
+RSS to about 338 MB heap / 2.521 GB maximum peak RSS across the captured
+99-case matrix. Browser Canvas2D/WebGL2
+projection, upload, and completed-presentation timings are still separate
+measurements; this Node profile is not evidence of GPU memory or frame time.

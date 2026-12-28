@@ -2,6 +2,7 @@
 
 import { useMemo, useState } from "react";
 import type { IndicatorMetadata, IndicatorParameterDefinition, IndicatorResult, SeriesStyle, WorkspaceIndicator } from "openkline";
+import { applicationParameterLabel, applicationText, type ApplicationLocale } from "../application-locale";
 import styles from "./terminal.module.css";
 
 export interface TerminalIndicatorCatalogItem {
@@ -16,6 +17,7 @@ export interface TerminalIndicatorCatalogItem {
 }
 
 interface TerminalIndicatorExplorerProps {
+  readonly locale: ApplicationLocale;
   readonly catalog: readonly TerminalIndicatorCatalogItem[];
   readonly instances: readonly WorkspaceIndicator[];
   readonly results: Readonly<Record<string, IndicatorResult>>;
@@ -36,12 +38,6 @@ interface TerminalIndicatorExplorerProps {
 
 function fieldValue(value: unknown): string {
   return typeof value === "string" || typeof value === "number" ? String(value) : "";
-}
-
-function parameterLabel(name: string): string {
-  const spaced = name.replace(/([a-z0-9])([A-Z])/g, "$1 $2").replaceAll("_", " ");
-  const capitalized = spaced.charAt(0).toUpperCase() + spaced.slice(1);
-  return capitalized.replace(/\b(Rsi|Vwap|Roc|Cmo|Cmf|Trix|Cci|Adx|Macd|Hma|Wma|Rma|Dema|Tema|Atr)\b/g, (term) => term.toUpperCase());
 }
 
 function parameterInput(
@@ -92,18 +88,18 @@ export function TerminalIndicatorExplorer(props: TerminalIndicatorExplorerProps)
 
   return <div className={styles.indicatorExplorer}>
     <div className={styles.indicatorExplorerHeader}>
-      <div><strong>Indicators</strong><small>{props.catalog.length} built-in definitions · active {props.instances.length}</small></div>
-      <button type="button" className={styles.favoriteButton} aria-pressed={favoritesOnly} onClick={() => setFavoritesOnly((value) => !value)}>{favoritesOnly ? "★ Favorites" : "☆ Favorites"}</button>
+      <div><strong>{applicationText(props.locale, "indicators")}</strong><small>{props.catalog.length} built-in definitions · active {props.instances.length}</small></div>
+      <button type="button" className={styles.favoriteButton} aria-pressed={favoritesOnly} onClick={() => setFavoritesOnly((value) => !value)}>{favoritesOnly ? "★ " : "☆ "}{applicationText(props.locale, "favoritesOnly")}</button>
     </div>
     <div className={styles.indicatorExplorerFilters}>
-      <label className={styles.searchField}><span>⌕</span><input aria-label="Search indicators" placeholder="Search by name or description" value={query} onChange={(event) => setQuery(event.target.value)} /></label>
-      <label className={styles.visuallyHidden} htmlFor="terminal-indicator-category">Indicator category</label>
-      <select id="terminal-indicator-category" aria-label="Indicator category" value={category} onChange={(event) => setCategory(event.target.value)}>
-        <option value="all">All categories</option>
+      <label className={styles.searchField}><span>⌕</span><input aria-label={applicationText(props.locale, "searchIndicators")} placeholder={applicationText(props.locale, "searchIndicators")} value={query} onChange={(event) => setQuery(event.target.value)} /></label>
+      <label className={styles.visuallyHidden} htmlFor="terminal-indicator-category">{applicationText(props.locale, "allCategories")}</label>
+      <select id="terminal-indicator-category" aria-label={applicationText(props.locale, "allCategories")} value={category} onChange={(event) => setCategory(event.target.value)}>
+        <option value="all">{applicationText(props.locale, "allCategories")}</option>
         {categories.map((item) => <option key={item} value={item}>{item}</option>)}
       </select>
     </div>
-    <div className={styles.indicatorCatalogList} role="list" aria-label="Indicator catalog">
+    <div className={styles.indicatorCatalogList} role="list" aria-label={applicationText(props.locale, "indicators")}>
       {filtered.map((item) => {
         const isFavorite = props.favorites.includes(item.id);
         return <div className={`${styles.indicatorCatalogRow} ${selected?.id === item.id ? styles.indicatorCatalogSelected : ""}`} role="listitem" key={item.id}>
@@ -118,32 +114,32 @@ export function TerminalIndicatorExplorer(props: TerminalIndicatorExplorerProps)
           }}>Add</button>
         </div>;
       })}
-      {filtered.length === 0 ? <div className={styles.emptyState}>No indicators match this search.</div> : null}
+      {filtered.length === 0 ? <div className={styles.emptyState}>{applicationText(props.locale, "noResults")}</div> : null}
     </div>
     {selected !== undefined ? <section className={styles.indicatorSelectedSettings} aria-label={`${selected.label} settings`}>
       <div className={styles.indicatorSelectedTitle}><div><strong>{selected.label}</strong><p>{selected.description}</p></div><span>{selected.metadata.outputs.map((output) => output.title).join(" · ")}</span></div>
       <div className={styles.indicatorParameterGrid}>
         {selected.metadata.parameters.map((parameter) => {
           const values = props.parameters[selected.id] ?? selected.parameters;
-          const label = parameterLabel(parameter.name);
+          const label = applicationParameterLabel(props.locale, parameter.name);
           return <label className={styles.formLabel} key={parameter.name}>{label}
             {parameterInput(parameter, values[parameter.name], (value) => props.onParametersChange(selected.id, { ...values, [parameter.name]: value }), `${selected.label} ${label}`)}
           </label>;
         })}
-        <label className={styles.formLabel}>Placement<select aria-label={`${selected.label} placement`} value={pane[selected.id] ?? selected.pane} onChange={(event) => setPane((current) => ({ ...current, [selected.id]: event.target.value }))}>
-          <option value={selected.pane}>{selected.pane === "main" ? "Price pane" : "New pane"}</option>
-          <option value={selected.pane === "main" ? "new" : "main"}>{selected.pane === "main" ? "New pane" : "Price pane"}</option>
+        <label className={styles.formLabel}>{applicationText(props.locale, "placement")}<select aria-label={`${selected.label} ${applicationText(props.locale, "placement")}`} value={pane[selected.id] ?? selected.pane} onChange={(event) => setPane((current) => ({ ...current, [selected.id]: event.target.value }))}>
+          <option value={selected.pane}>{selected.pane === "main" ? applicationText(props.locale, "pricePane") : applicationText(props.locale, "newPane")}</option>
+          <option value={selected.pane === "main" ? "new" : "main"}>{selected.pane === "main" ? applicationText(props.locale, "newPane") : applicationText(props.locale, "pricePane")}</option>
         </select></label>
       </div>
       <div className={styles.indicatorSettingsActions}>
-        <button type="button" className={styles.secondaryButton} onClick={() => props.onSavePreset(selected.id, { ...(props.parameters[selected.id] ?? selected.parameters) })}>Save preset</button>
-        {props.presets[selected.id] !== undefined ? <button type="button" className={styles.secondaryButton} onClick={() => props.onApplyPreset(selected.id)}>Apply preset</button> : null}
+        <button type="button" className={styles.secondaryButton} onClick={() => props.onSavePreset(selected.id, { ...(props.parameters[selected.id] ?? selected.parameters) })}>{applicationText(props.locale, "savePreset")}</button>
+        {props.presets[selected.id] !== undefined ? <button type="button" className={styles.secondaryButton} onClick={() => props.onApplyPreset(selected.id)}>{applicationText(props.locale, "applyPreset")}</button> : null}
       </div>
       {error !== null ? <p className={styles.indicatorError} role="alert">{error}</p> : null}
     </section> : null}
     <section className={styles.activeIndicatorList} aria-label="Applied indicator instances">
-      <h3>Applied to active chart</h3>
-      {props.instances.length === 0 ? <p className={styles.emptyState}>No indicators are applied to this chart.</p> : props.instances.map((instance) => {
+      <h3>{applicationText(props.locale, "appliedToActiveChart")}</h3>
+      {props.instances.length === 0 ? <p className={styles.emptyState}>{applicationText(props.locale, "noIndicators")}</p> : props.instances.map((instance) => {
         const definition = props.catalog.find((item) => item.id === instance.indicatorId);
         const result = props.results[instance.id];
         const values = instance.parameters as Record<string, unknown>;
@@ -158,19 +154,19 @@ export function TerminalIndicatorExplorer(props: TerminalIndicatorExplorerProps)
             <button type="button" className={styles.secondaryButton} onClick={() => {
               const next = !visible;
               props.onSetVisible(instance.id, next);
-            }}>{visible ? "Hide" : "Show"}</button>
-            <button type="button" className={styles.secondaryButton} onClick={() => props.onRemove(instance.id)}>Remove</button>
+            }}>{applicationText(props.locale, visible ? "hide" : "show")}</button>
+            <button type="button" className={styles.secondaryButton} onClick={() => props.onRemove(instance.id)}>{applicationText(props.locale, "remove")}</button>
           </div>
           {definition !== undefined ? <div className={styles.indicatorParameterGrid}>
-            {definition.metadata.parameters.map((parameter) => <label className={styles.formLabel} key={parameter.name}>{parameterLabel(parameter.name)}
+            {definition.metadata.parameters.map((parameter) => <label className={styles.formLabel} key={parameter.name}>{applicationParameterLabel(props.locale, parameter.name)}
               {parameterInput(parameter, values[parameter.name], (value) => {
                 const next = { ...values, [parameter.name]: value };
                 setError(props.onSetParameters(instance.id, next) ?? null);
-              }, `${definition.label} ${parameterLabel(parameter.name)}`)}
+              }, `${definition.label} ${applicationParameterLabel(props.locale, parameter.name)}`)}
             </label>)}
             {outputRows.map((output) => {
               const style = instance.outputStyles[output.id] ?? {};
-              return <label className={styles.formLabel} key={output.id}>{output.title} color<input type="color" aria-label={`${definition.label} ${output.title} color`} value={typeof style.color === "string" ? style.color : "#5b8cff"} onChange={(event) => props.onSetOutputStyle(instance.id, output.id, { ...style, color: event.target.value })} /></label>;
+              return <label className={styles.formLabel} key={output.id}>{output.title} {applicationText(props.locale, "outputColor")}<input type="color" aria-label={`${definition.label} ${output.title} ${applicationText(props.locale, "outputColor")}`} value={typeof style.color === "string" ? style.color : "#5b8cff"} onChange={(event) => props.onSetOutputStyle(instance.id, output.id, { ...style, color: event.target.value })} /></label>;
             })}
           </div> : null}
         </details>;

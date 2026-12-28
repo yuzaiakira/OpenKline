@@ -109,3 +109,18 @@ notice all carry simulated/no-real-money messaging. The panel is responsive
 and uses native labels, status regions, a real form, and table captions so it
 remains operable at narrow widths. The current example keeps paper state in
 memory; durable hosts should use the versioned persistence API explicitly.
+
+
+## Application direction and plugin boundary
+
+Studio and Terminal keep their presentation locale in the application shell.
+`dir=rtl` controls labels, menus, tool rails, sidebars, and drawers. The chart
+component keeps its own chart options and timestamp ordering, so shell direction
+does not reverse historical data. App copy lives in the examples' small
+first-party `application-locale.ts` dictionary; Core has no localization
+runtime dependency.
+
+The Settings panels call the existing `Chart.installPlugin`,
+`getPlugins`, `getCommands`, and `uninstallPlugin` contracts. Only trusted
+plugin definitions already imported by the host application are available.
+There is no workspace-driven code loading or remote plugin resolution.

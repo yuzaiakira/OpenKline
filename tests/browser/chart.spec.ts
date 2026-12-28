@@ -676,6 +676,7 @@ test("primary SeriesApi updates keep adjusted indicators on the displayed domain
 
 test("corporate-action split adjustment remains causal through replay seek and restoration", async ({ page }) => {
   await page.goto("/examples/vanilla/index.html");
+  await page.waitForFunction(() => (globalThis as { __openklineChart?: unknown }).__openklineChart !== undefined);
   const result = await page.evaluate(() => {
     type Candle = { time: number; open: number; high: number; low: number; close: number; volume?: number };
     type Replay = { start(): void; seekToBar(index: number): void; exit(): void };

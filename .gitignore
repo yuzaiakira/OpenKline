@@ -15,3 +15,4 @@ artifacts/
 .next-playwright-compat/
 .next-task10-isolated/
 .next-task10-compat/
+.next-task121*/

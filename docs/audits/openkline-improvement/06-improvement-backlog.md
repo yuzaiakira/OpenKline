@@ -357,3 +357,65 @@ visual-evidence manifest are in
   design and the remaining application RTL and device verification boundaries
   are resolved or explicitly accepted by the owner. No stable Widget API,
   commercial clearance, or release is claimed.
+
+
+## Task 12.1 status update
+
+The implementation, controlled mutation matrix, browser results, and visual
+evidence are recorded in
+[`17-task-12-1-implementation-and-verification.md`](17-task-12-1-implementation-and-verification.md).
+
+- **One-million all-29 mutation headroom — RESOLVED for the measured Node
+  calculation and mutation scenarios.** The matched all-29 workload retains
+  42 million output points at about 338 MB JS heap + 356 MB external memory;
+  maximum peak RSS was 2.521 GB across the captured 99-case matrix, during
+  parameter replacement.
+  `arrayBuffers` is part of external memory, not an additional total. This
+  result does not guarantee that retaining many full public snapshots or
+  projecting every output into multiple chart instances fits the same budget.
+- **Mutation OOM diagnosis — PREVIOUS FAILURE NOT REPRODUCED.** Minimally
+  instrumented all-29 replacement, append, historical correction, insertion,
+  and mixed scenarios completed. A matched verbose latest-replacement run
+  completed in 526 ms with 2.080 GB peak RSS; its minimally instrumented run
+  took 572 ms and reached 2.095 GB. Verbose output keeps the final instance's
+  compact point views live through the disposal sample, leaving 18.1 MB
+  external memory versus 2.0 MB in the minimally instrumented profile. This
+  does not support blaming instrumentation for the old OOM. The failure came
+  from the object-heavy retained result set leaving too little headroom for
+  mutation allocations; current compact runs no longer reproduce it. The Task
+  12 MACD-specific failure is not evidence of a MACD numerical defect. Raw
+  final matrices are retained outside the repository at
+  `/home/akira/.cache/openkline-task12.1/matrix-final-all.jsonl` and
+  `/home/akira/.cache/openkline-task12.1/matrix-final-expanded29-1m-verbose-replacement.jsonl`.
+- **Renderer integration — IMPROVED, broader render objectives OPEN.** Chart
+  projection reads compact built-in columns without allocating an intermediate
+  point object per stored result. Canvas2D correction/append, WebGL upload,
+  drawing-heavy frame, and dense navigation objectives retain their original
+  measurements and remain separately tracked.
+- **Studio and Terminal lifecycle — VERIFIED WITH RESIDUAL OBSERVATION.** The
+  50-cycle Studio retainer run reports a 0.024 MB/cycle post-restore heap
+  slope, zero idle-control slope, and stable panel/canvas counts. Full page
+  teardown returned 4,001 DOM nodes and 679 listeners to 4 nodes and 0
+  listeners. A smaller positive panel-lifecycle slope remains tracked; this
+  evidence is not a zero-leak claim. Terminal production stress passed for
+  10,000 synthetic instruments with 17 mounted rows and no horizontal
+  overflow.
+- **Browser compatibility — PARTIAL, NO NEW PRODUCT FAILURE CONFIRMED.** The
+  final React Chromium/Firefox/Mobile Chrome run had 293 passes and one
+  Chromium loopback `ERR_NETWORK_CHANGED`; the exact paper-trading test passed
+  in isolation. Core Chromium had one renderer-lab mount-readiness timeout;
+  that case passed alone. Core Firefox and Mobile Chrome suites passed with
+  their recorded skips. WebKit/Mobile Safari could not launch because host
+  `libicu74` and `libflite1` are unavailable. A clean consecutive complete
+  browser matrix is not claimed.
+- **Studio, Terminal, and Workbench RTL / trusted plugin panels — IMPLEMENTED.**
+  Persian changes Studio and Terminal application-shell direction and primary
+  copy; Workbench separately configures interface and chart time direction.
+  Chart direction remains independent from text direction. Plugin panels use
+  only host-bundled first-party definitions and target the active chart. No
+  workspace schema or public export changes are made.
+- **Task 13 — GO for owner-reviewed distribution boundary work, not release.**
+  The all-29 mutation OOM is closed for the measured matrix. Browser failures,
+  compatibility skips, external device/screen-reader limits, and chart
+  projection/rendering memory remain explicitly tracked. No package or
+  commercial clearance claim is made.

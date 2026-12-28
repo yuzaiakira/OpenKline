@@ -158,36 +158,24 @@ shared while output streams and instance calculation state stay independent.
 This sum is an attribution comparison across the two isolated workloads, not
 a single observed peak. Output point objects are the largest remaining
 measured category. Task 12 repeated the initial all-29 calculation with about
-3.617 GB retained heap. A separate matched run then kept all 29 instances
+3.617 GB retained heap. Before Task 12.1, a separate matched run kept all 29 instances
 alive during a latest-candle replacement. It completed SMA, EMA, and RSI, but
 the Node process hit its `--max-old-space-size=4096` memory ceiling during the
 MACD replacement before writing a per-instance completion record. The last
 diagnostic sample, after MACD incremental calculation, was 3.683 GB heap and
-4.166 GB RSS. This keeps the initial calculation target met but leaves
-one-million-candle mutation headroom open. MACD alone completed replacement at
+4.166 GB RSS. MACD alone completed replacement at
 one million candles (about 42 ms, 577 MB retained before and 624 MB after);
 that isolated result does not establish combined headroom.
 
-The same-candle copy-on-write revision is shared among instances. The first
-mutation copies the candle-reference and timestamp arrays once for that shared
-revision, rather than independently cloning every candle object per instance.
-The 42 million public point objects remain the dominant retained category.
-Public snapshot clones materialized simultaneously and browser chart
-projections remain outside the accepted all-29 calculation profile. The
-earlier Task 12 append/replacement/correction timing claims were not reproduced
-by this matched all-instance run and are not treated as verified results. The
-exact scripts are `scripts/indicator-catalog-memory-profile.mjs` and
-`scripts/indicator-catalog-mutation-memory-profile.mjs`.
+Task 12.1 implemented private segmented output storage and lazy public
+`IndicatorResult` materialization, described below. The earlier object-based
+Task 12 measurement remains the matched baseline. Current all-29 mutation
+profiles keep every instance alive; public snapshots are materialized one at
+a time, and chart-side projections remain a separate browser workload. Exact
+scripts are `scripts/indicator-catalog-memory-profile.mjs`,
+`scripts/indicator-catalog-mutation-memory-profile.mjs`, and
+`scripts/indicator-catalog-mutation-memory-matrix.mjs`.
 
-The actionable next architecture step is a private columnar output store with
-shared immutable timestamps and typed value/null buffers, plus lazy public
-`IndicatorResult` materialization. Renderer projections can consume the
-internal columns directly. Each published public snapshot must still own an
-immutable generation, and mutation/correction equivalence must remain exact.
-This proposal is not implemented; it needs matched memory, throughput, and
-snapshot-retention measurements before adoption.
-The exact scripts are `scripts/indicator-catalog-memory-profile.mjs` and
-`scripts/indicator-catalog-mutation-memory-profile.mjs`.
 
 VWAP requires an explicit `session` value: `none` for a continuous cumulative
 calculation or `utc-day` for UTC calendar-day resets. The engine never infers a
@@ -236,3 +224,36 @@ Primary definitions also expose a stable metadata category (`trend`,
 future plugin UIs. Category metadata is descriptive; it does not alter
 calculation, scale, or lifecycle behavior. A custom definition can use
 `category: "custom"` and the same output/band contracts.
+
+## Compact built-in result ownership
+
+Trusted built-in instances store output points in private 16,384-point
+segments. Each segment uses Float64 timestamps and values plus a validity
+bitmap for explicit `null` values. Output arrays aligned to the same validated
+candle revision share a WeakMap-owned timestamp column. Append and latest
+replacement update the final segment; corrections truncate and replay the
+exact affected suffix. Segments are released with the owning instance, and the
+WeakMap does not keep input revisions alive.
+
+The internal view preserves indexed access, `length`, iteration, `map`, and
+`slice` behavior for existing engine consumers. Public `getResult()` still
+materializes a defensive object snapshot on demand. Custom, plugin, and
+KlineScript definitions retain their existing object-based result contract
+and defensive ownership path. No typed-array representation is exported.
+
+For chart projection, the renderer-side model reads built-in time/value pairs
+directly from the compact view, creating only its own displayed series points;
+it does not create an intermediate `IndicatorPoint` object per calculation
+point. Crosshair lookup and scale extrema continue to use exact values, while
+display LOD remains separate from indicator calculation.
+
+On Node v24.22.1, the matched 1,000,000-candle, 29-instance workload retained
+42,000,000 output points. Before compaction, the Task 12 run retained 3.617 GB
+of JavaScript heap and reached 4.140 GB peak RSS. In the captured Task 12.1
+99-case matrix, the initial all-29 sample retained 338.4 MB heap and 356.3 MB
+external memory. Its 354.8 MB `arrayBuffers` reading is already included in
+external memory. The matrix's maximum peak RSS was 2.521 GB during combined
+parameter replacement; the maximum observed heap sample was 593.6 MB while one
+public snapshot was alive. Public snapshots are materialized one instance at a
+time, so this does not establish that retaining 29 full snapshots is cheap.
+Browser projection and renderer measurements remain separate.

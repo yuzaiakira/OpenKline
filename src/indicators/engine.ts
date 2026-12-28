@@ -1,6 +1,8 @@
 import { CandleStore, adoptCandleStoreData, getCandleStoreMutation, getCandleStoreView } from "../core/candle-store.js";
 import type { Candle } from "../types.js";
 import { setTrustedBuiltInInstance, usesTrustedBuiltInCalculator } from "./ownership.js";
+import { compactBuiltInResult, rebindCompactResultTimeline } from "./compact-result.js";
+import { getInitialPreviousLatestState } from "./initial-state.js";
 import {
   IndicatorLifecycleError,
   type IndicatorDefinition,
@@ -114,12 +116,15 @@ class ManagedIndicator implements IndicatorInstance {
     const isLatestReplacement = lastTime !== undefined
       && candle.time === lastTime
       && (!this.usesSharedInput || inputLength === previousInputLength);
+    if ((isAppend || isLatestReplacement) && usesTrustedBuiltInCalculator(this.definition)) {
+      rebindCompactResultTimeline(this.result, getCandleStoreView(this.store));
+    }
     if ((isAppend || isLatestReplacement) && this.definition.calculateIncremental !== undefined) {
       let incrementalInputLength = previousInputLength;
       let previousState = this.incrementalState;
       if (isLatestReplacement) {
         incrementalInputLength = Math.max(0, previousInputLength - 1);
-        previousState = this.incrementalStateBeforeLatest;
+        previousState = this.incrementalStateBeforeLatest ?? getInitialPreviousLatestState(this.incrementalState);
         if (previousState === undefined && this.definition.initializeIncrementalState !== undefined) {
           const source = getCandleStoreView(this.store).slice(0, incrementalInputLength);
           const trusted = usesTrustedBuiltInCalculator(this.definition);
@@ -150,7 +155,7 @@ class ManagedIndicator implements IndicatorInstance {
         const rawUpdate = isIncrementalUpdate(incremental) ? incremental : { result: incremental };
         const update = trusted ? rawUpdate : { ...rawUpdate, result: cloneResult(rawUpdate.result) };
         validateIncrementalResult(update.result, this.definition.metadata, previousOutputLengths, "state" in update);
-        this.result = update.result;
+        this.result = trusted ? compactBuiltInResult(update.result, getCandleStoreView(this.store)) : update.result;
         if ("state" in update) this.incrementalState = update.state;
         if (isLatestReplacement && previousState !== undefined) this.incrementalStateBeforeLatest = previousState;
         this.recordProcessedInput();
@@ -173,7 +178,7 @@ class ManagedIndicator implements IndicatorInstance {
     }
     const trusted = usesTrustedBuiltInCalculator(this.definition);
     const calculated = this.definition.calculate(trusted ? nextInput : cloneCandles(nextInput), trusted ? this.parameters : cloneParameters(this.parameters));
-    this.result = trusted ? calculated : cloneResult(calculated);
+    this.result = trusted ? compactBuiltInResult(calculated, nextInput) : cloneResult(calculated);
     setTrustedBuiltInInstance(this, trusted);
     validateResult(this.result, this.definition.metadata);
     this.incrementalState = this.definition.initializeIncrementalState?.(trusted ? nextInput : cloneCandles(nextInput), trusted ? this.parameters : cloneParameters(this.parameters));
@@ -220,11 +225,11 @@ class ManagedIndicator implements IndicatorInstance {
     const input = getCandleStoreView(this.store);
     const trusted = usesTrustedBuiltInCalculator(this.definition);
     const calculated = this.definition.calculate(trusted ? input : cloneCandles(input), trusted ? this.parameters : cloneParameters(this.parameters));
-    this.result = trusted ? calculated : cloneResult(calculated);
+    this.result = trusted ? compactBuiltInResult(calculated, input) : cloneResult(calculated);
     setTrustedBuiltInInstance(this, trusted);
     validateResult(this.result, this.definition.metadata);
     this.incrementalState = this.definition.initializeIncrementalState?.(trusted ? input : cloneCandles(input), trusted ? this.parameters : cloneParameters(this.parameters));
-    this.incrementalStateBeforeLatest = undefined;
+    this.incrementalStateBeforeLatest = getInitialPreviousLatestState(this.incrementalState);
     this.correctionCheckpoint = undefined;
   }
 
@@ -250,6 +255,7 @@ class ManagedIndicator implements IndicatorInstance {
         ? checkpoint.stateAfter
         : this.definition.initializeIncrementalState?.(input.slice(0, changedIndex), this.parameters);
     let result = truncateResultFromTime(this.result, changedTime);
+    rebindCompactResultTimeline(result, input);
     const stateBeforeChanged = state;
     let stateBeforeLatest: unknown;
     const requestedLength = this.definition.incrementalInputLength?.(this.parameters);

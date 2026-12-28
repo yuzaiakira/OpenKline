@@ -26,6 +26,8 @@ import { ChartCrosshairStore } from "./chart-crosshair-store";
 import { useChartCrosshair } from "./chart-crosshair-hook";
 import { KlineScriptStudioEditor } from "./klinescript-studio-editor";
 import { ObjectTreeVirtualList } from "./object-tree-virtual-list";
+import { applicationDirection, applicationText } from "./application-locale";
+import { TrustedPluginPanel } from "./trusted-plugin-panel";
 
 type Timeframe = "5m" | "1h" | "4h" | "1D";
 type Presentation = "candles" | "ohlc" | "hollow" | "heikin-ashi" | "line" | "area" | "baseline";
@@ -197,6 +199,8 @@ export default function StudioClient() {
   const [marginBottom, setMarginBottom] = useState(0.08);
   const [theme, setTheme] = useState<"dark" | "light">("dark");
   const [locale, setLocale] = useState("en-US");
+  const applicationLocale = locale === "fa-IR" ? "fa-IR" : "en-US";
+  const text = (key: Parameters<typeof applicationText>[1]): string => applicationText(applicationLocale, key);
   const [timeZone, setTimeZone] = useState("UTC");
   const [pricePrecision, setPricePrecision] = useState(2);
   const [interaction, setInteraction] = useState({ wheelZoom: true, pointerPan: true, crosshair: true, keyboardShortcuts: true });
@@ -673,37 +677,37 @@ export default function StudioClient() {
   };
 
   return (
-    <main className={styles.studio} data-theme="dark">
+    <main className={styles.studio} data-theme="dark" dir={applicationDirection(applicationLocale)} lang={locale}>
       <header className={styles.topbar}>
         <div className={styles.brand}><span aria-hidden="true">◈</span><strong>OpenKline Studio</strong><small>Phase 6 local workspace</small></div>
-        <label>Symbol
+        <label>{text("symbol")}
           <select value={symbol} disabled={replayActive} onChange={(event) => { const next = event.target.value as (typeof symbols)[number]; setSymbol(next); replaceMarketData(next, timeframe); }}>
             {symbols.map((item) => <option key={item}>{item}</option>)}
           </select>
         </label>
-        <label>Timeframe
+        <label>{text("timeframe")}
           <select value={timeframe} disabled={replayActive} onChange={(event) => { const next = event.target.value as Timeframe; setTimeframe(next); replaceMarketData(symbol, next); }}>
             {(["5m", "1h", "4h", "1D"] as const).map((item) => <option key={item}>{item}</option>)}
           </select>
         </label>
         <div className={styles.topActions}>
-          <button type="button" onClick={saveWorkspace} disabled={replayActive}>Save</button>
-          <button type="button" onClick={loadWorkspace} disabled={replayActive}>Load</button>
-          <button type="button" onClick={exportWorkspace} disabled={replayActive}>Export</button>
+          <button type="button" onClick={saveWorkspace} disabled={replayActive}>{text("save")}</button>
+          <button type="button" onClick={loadWorkspace} disabled={replayActive}>{text("load")}</button>
+          <button type="button" onClick={exportWorkspace} disabled={replayActive}>{text("export")}</button>
           <button type="button" onClick={() => setScriptOpen((open) => !open)} disabled={replayActive} aria-expanded={scriptOpen}>KlineScript</button>
         </div>
       </header>
 
-      <section className={styles.toolbar} aria-label="Chart tools">
-        <div className={styles.toolGroup} aria-label="Chart type">
+      <section className={styles.toolbar} aria-label={text("chartTools")}>
+        <div className={styles.toolGroup} aria-label={text("chartType")}>
           {presentationChoices.map(([kind, label]) => <button key={kind} type="button" aria-pressed={presentation === kind} onClick={() => applyPresentation(kind)}>{label}</button>)}
-          <button type="button" onClick={() => chart()?.fitContent()}>Fit</button>
-          <button type="button" onClick={() => chart()?.resetView()}>Reset</button>
+          <button type="button" onClick={() => chart()?.fitContent()}>{text("fit")}</button>
+          <button type="button" onClick={() => chart()?.resetView()}>{text("reset")}</button>
         </div>
-        <div className={styles.toolGroup} aria-label="Drawing tools">
+        <div className={styles.toolGroup} aria-label={text("drawingTools")}>
           {drawingTools.map(([type, label]) => <button key={type} type="button" disabled={replayActive} onClick={() => activateDrawing(type)}>{label}</button>)}
-          <button type="button" disabled={replayActive} onClick={() => { const changed = chart()?.undoDrawing(); refreshObjects(); if (changed) setNotice("Drawing undo applied."); }}>Undo</button>
-          <button type="button" disabled={replayActive} onClick={() => { const changed = chart()?.redoDrawing(); refreshObjects(); if (changed) setNotice("Drawing redo applied."); }}>Redo</button>
+          <button type="button" disabled={replayActive} onClick={() => { const changed = chart()?.undoDrawing(); refreshObjects(); if (changed) setNotice("Drawing undo applied."); }}>{text("undo")}</button>
+          <button type="button" disabled={replayActive} onClick={() => { const changed = chart()?.redoDrawing(); refreshObjects(); if (changed) setNotice("Drawing redo applied."); }}>{text("redo")}</button>
         </div>
       </section>
 
@@ -807,6 +811,10 @@ export default function StudioClient() {
 
         <aside className={styles.sidebar} aria-label="Chart settings">
           <div className={styles.panelHeading}><h2>Settings</h2></div>
+          <details>
+            <summary>{text("plugins")}</summary>
+            <TrustedPluginPanel chart={chart()} generation={objects.indicators.length + objects.drawings.length} />
+          </details>
           <details className={styles.alertPanel} open>
             <summary>Alerts ({alerts.length})</summary>
             <div className={styles.alertForm}>
@@ -850,8 +858,8 @@ export default function StudioClient() {
               {timeAndSales.length === 0 ? <small>No illustrative trades are loaded.</small> : <ul className={styles.timeAndSalesList}>{timeAndSales.slice().reverse().map((trade) => <li key={trade.id}><time>{new Date(trade.time).toLocaleTimeString()}</time><span>{trade.price}</span><span>{trade.quantity}</span><strong className={trade.aggressorSide === "buy" ? styles.orderFlowBuy : trade.aggressorSide === "sell" ? styles.orderFlowSell : styles.orderFlowUnknown}>{trade.aggressorSide}</strong></li>)}</ul>}
             </details>
           </details>
-          <label>Theme<select value={theme} onChange={(event) => updateTheme(event.target.value as "dark" | "light")}><option value="dark">Dark</option><option value="light">Light</option></select></label>
-          <label>Locale<select value={locale} onChange={(event) => { const next = event.target.value; chart()?.setOptions({ locale: next }); setLocale(next); }}><option value="en-US">English (US)</option><option value="de-DE">Deutsch</option><option value="fa-IR">فارسی</option></select></label>
+          <label>{text("theme")}<select value={theme} onChange={(event) => updateTheme(event.target.value as "dark" | "light")}><option value="dark">{text("dark")}</option><option value="light">{text("light")}</option></select></label>
+          <label>{text("locale")}<select value={locale} onChange={(event) => { const next = event.target.value; chart()?.setOptions({ locale: next }); setLocale(next); }}><option value="en-US">English (US)</option><option value="de-DE">Deutsch</option><option value="fa-IR">فارسی</option></select></label>
           <label>Timezone<select value={timeZone} onChange={(event) => { const next = event.target.value; chart()?.setOptions({ timeZone: next }); setTimeZone(next); }}><option value="UTC">UTC</option><option value="America/New_York">New York</option><option value="Asia/Tehran">Tehran</option></select></label>
           <label>Precision<select value={pricePrecision} onChange={(event) => { const next = Number(event.target.value); chart()?.setOptions({ pricePrecision: next }); setPricePrecision(next); }}><option value={0}>0</option><option value={2}>2</option><option value={4}>4</option><option value={6}>6</option></select></label>
           <fieldset><legend>Price scale</legend>

@@ -17,7 +17,7 @@ declare global {
         serializeWorkspace(): { indicators: Array<{ id: string; indicatorId: string; paneId: string; parameters: Record<string, unknown>; outputStyles: Record<string, { color?: string; visible?: boolean }> }> };
         restoreWorkspace(document: unknown): unknown;
       };
-      readonly state: { readonly gridOpacity: number; readonly chartType: string };
+      readonly state: { readonly gridOpacity: number; readonly chartType: string; readonly uiDirection: "ltr" | "rtl"; readonly chartDirection: "ltr" | "rtl" };
       readonly candles: readonly { time: number; close: number }[];
     };
     readonly __openklineChartWorkbenchChart: any;
@@ -54,6 +54,30 @@ test.describe("independently designed OpenKline example", () => {
       lineVisible: window.__openklineDemo.chart.getSeriesInfo().find((series) => series.id === "workbench-line")?.style.visible,
       candlesVisible: window.__openklineDemo.chart.getSeriesInfo().find((series) => series.id === "workbench-price")?.style.visible,
     }))).toEqual({ chartType: "line", lineVisible: true, candlesVisible: false });
+  });
+
+  test("mirrors the Workbench shell independently from chart time direction", async ({ page }) => {
+    await page.goto(route, { waitUntil: "networkidle" });
+    await page.locator("#settings-button").click();
+    await page.locator('[data-chart-settings-tab="appearance"]').click();
+    await page.locator("#settings-ui-direction").selectOption("rtl");
+    await page.locator("#settings-chart-direction").selectOption("ltr");
+    await page.locator("#apply-settings").click();
+    const mobile = await page.evaluate(() => window.matchMedia("(max-width: 820px)").matches);
+    if (mobile) {
+      await page.locator("#sidebar-toggle-button").click();
+      await expect(page.locator(".right-sidebar")).toHaveClass(/mobile-open/);
+    }
+
+    await expect(page.locator("#app-shell")).toHaveAttribute("dir", "rtl");
+    await expect(page.locator("#chart-host")).toHaveCSS("direction", "ltr");
+    expect(await page.evaluate(() => window.__openklineDemo.state)).toMatchObject({ uiDirection: "rtl", chartDirection: "ltr" });
+    const rail = await page.locator(".left-rail").boundingBox();
+    const sidebar = await page.locator(".right-sidebar").boundingBox();
+    expect(rail).not.toBeNull();
+    expect(sidebar).not.toBeNull();
+    expect(rail!.x).toBeGreaterThan(sidebar!.x);
+    await page.screenshot({ path: test.info().outputPath("task121-workbench-rtl-shell.png"), animations: "disabled" });
   });
 
   test("configures an independent indicator and manages its visibility from Object Tree", async ({ page }) => {

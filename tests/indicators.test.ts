@@ -555,6 +555,93 @@ test("built-in indicator output remains privately owned while public results are
   assert.equal(instance.getResult().outputs[0]?.points[2]?.value, 13);
 });
 
+test("compact built-in result views preserve array compatibility and previously returned snapshots", () => {
+  const input = candles([10, 12, 14, 15]);
+  const instance = registry.create("SMA", { period: 2 });
+  instance.setInput(input);
+  const internalPoints = instance.getResultReference?.().outputs[0]?.points;
+  assert.ok(internalPoints);
+  assert.equal(Array.isArray(internalPoints), true);
+  assert.deepEqual(internalPoints.map((item) => item.value), [null, 11, 13, 14.5]);
+
+  const afterInitial = instance.getResult();
+  const appended = { ...input.at(-1)!, time: input.at(-1)!.time + 60_000, close: 18, high: 19 };
+  instance.update(appended);
+  const afterAppend = instance.getResult();
+  assert.deepEqual(afterInitial.outputs[0]?.points.map((item) => item.value), [null, 11, 13, 14.5]);
+
+  const replacement = { ...appended, close: 16, high: 17 };
+  instance.update(replacement);
+  const afterReplacement = instance.getResult();
+  assert.deepEqual(afterAppend.outputs[0]?.points.map((item) => item.value), [null, 11, 13, 14.5, 16.5]);
+
+  const historical = { ...input[1]!, close: 20, high: 21 };
+  instance.update(historical);
+  assert.deepEqual(afterReplacement.outputs[0]?.points.map((item) => item.value), [null, 11, 13, 14.5, 15.5]);
+
+  instance.setParameters({ period: 3 });
+  assert.deepEqual(afterInitial.outputs[0]?.points.map((item) => item.value), [null, 11, 13, 14.5]);
+  const second = registry.create("SMA", { period: 2 });
+  second.setInput(input);
+  assert.equal(second.getResult().outputs[0]?.points.length, 4);
+  instance.dispose();
+  assert.deepEqual(afterReplacement.outputs[0]?.points.map((item) => item.value), [null, 11, 13, 14.5, 15.5]);
+  second.dispose();
+});
+
+test("compact built-in storage stays equivalent across append, replacement, correction, and insertion for all 29 built-ins", () => {
+  const initial = candles(Array.from({ length: 48 }, (_, index) => 85 + Math.sin(index / 3) * 5 + index * 0.17));
+  const append = { ...initial.at(-1)!, time: initial.at(-1)!.time + 60_000, close: initial.at(-1)!.close + 0.4, high: initial.at(-1)!.high + 0.4 };
+  const correction = { ...initial[17]!, close: initial[17]!.close - 0.6, low: initial[17]!.low - 0.6 };
+  const insertion = { ...initial[26]!, time: initial[26]!.time + 30_000, close: initial[26]!.close + 0.2 };
+
+  const definitions = registry.listMetadata();
+  assert.equal(definitions.length, 29);
+  for (const metadata of definitions) {
+    const parameters = Object.fromEntries(metadata.parameters.map((parameter) => [
+      parameter.name,
+      parameter.defaultValue ?? parameter.values?.[0] ?? parameter.min ?? 0,
+    ]));
+    const instance = registry.create(metadata.id, parameters);
+    let current = [...initial];
+    instance.setInput(current);
+    const appendSnapshot = instance.getResult();
+    const appendSnapshotJson = JSON.stringify(appendSnapshot);
+
+    current.push(append);
+    instance.update(append);
+    let reference = registry.create(metadata.id, parameters);
+    reference.setInput(current);
+    assertIndicatorResultsClose(instance.getResult(), reference.getResult(), `${metadata.id} append`);
+    assert.equal(JSON.stringify(appendSnapshot), appendSnapshotJson, `${metadata.id} append kept its prior snapshot unchanged`);
+    reference.dispose();
+
+    const replacement = { ...append, close: append.close - 0.25, high: append.high };
+    current[current.length - 1] = replacement;
+    instance.update(replacement);
+    reference = registry.create(metadata.id, parameters);
+    reference.setInput(current);
+    assertIndicatorResultsClose(instance.getResult(), reference.getResult(), `${metadata.id} replacement`);
+    reference.dispose();
+
+    current[17] = correction;
+    instance.update(correction);
+    reference = registry.create(metadata.id, parameters);
+    reference.setInput(current);
+    assertIndicatorResultsClose(instance.getResult(), reference.getResult(), `${metadata.id} historical correction`);
+    reference.dispose();
+
+    current.push(insertion);
+    current.sort((left, right) => left.time - right.time);
+    instance.update(insertion);
+    reference = registry.create(metadata.id, parameters);
+    reference.setInput(current);
+    assertIndicatorResultsClose(instance.getResult(), reference.getResult(), `${metadata.id} historical insertion`);
+    reference.dispose();
+    instance.dispose();
+  }
+});
+
 test("a modified built-in definition does not inherit trusted internal result ownership", () => {
   let externallyOwned: IndicatorResult | undefined;
   const modified = {
