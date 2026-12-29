@@ -50,29 +50,52 @@ data and selected type. The `CandleSeriesType` union and shared candle-series
 utilities provide an extension boundary for later candle-based types without
 changing viewport or price-scale ownership.
 
-## Proposed time-aligned chart styles (experimental preview only)
+## Experimental time-aligned chart styles
 
-The Chart Workbench shows deterministic examples for Step Line and High-Low
-Range in its settings dialog. They are previews, not selectable renderer series
-types and are not serialized into workspaces.
+Time-aligned experimental presentation modes now use the shared Canvas2D and
+WebGL2 renderers through the unpublished `openkline/experimental/chart-styles`
+entry. The root `SeriesType` union and Workspace version remain unchanged. The
+Workbench exposes Step Line and High-Low; the Playground catalog additionally
+exposes Line with Markers, High-Low-Close, Price Columns, and Equivolume.
 
-- **Step Line** uses each input point's timestamp and value. Between source
-  timestamps, the previous value is held horizontally; at the next timestamp,
-  the path changes vertically. Autoscaling uses the original point values,
-  crosshair lookup returns the original timestamp/value, and gaps must break
-  the path. LOD may omit redundant screen-column vertices but must preserve a
-  column's first/last value and every path break.
-- **High-Low Range** uses one raw candle at each timestamp and paints its high
-  to low range. Open and close do not affect the glyph. Autoscaling uses the
-  candle high and low, crosshair reports the source OHLCV candle, and LOD must
-  preserve each pixel column's high/low envelope.
+- **Step Line** uses close points at original timestamps. The prior close is
+  held horizontally until the next point. Autoscaling, crosshair lookup, gaps,
+  and LOD continue to use source points.
+- **Line with Markers** adds display-only point markers to the normal line.
+- **High-Low** draws the source candle's high-to-low stem and omits open/close
+  ticks. **High-Low-Close** adds a right-side close tick. Both keep raw OHLCV
+  for crosshair and tooltip reads and use source high/low for autoscaling.
+- **Price Columns** paints a filled high-to-low column with source direction
+  coloring while retaining time alignment.
+- **Equivolume preview** scales width proportionally to source volume relative
+  to the visible range's mean defined volume. Missing and zero volume produce
+  no column. Horizontal position still follows time and its width scale is
+  view-dependent, so it is a relative-volume preview rather than a fully
+  volume-reflowed Equivolume axis. Variable-width hit testing and non-uniform
+  navigation remain unimplemented.
 
-The proposed additive API is `SeriesType` values `"step-line"` and
-`"high-low-range"`, using `LinePoint[]` and `Candle[]` respectively. The
-renderer capability declaration, public exports, workspace parser, workspace
-round-trip tests and consumer declaration fixtures would all need the same
-additive contract. This API has not been approved; the stable public union and
-workspace version remain unchanged.
+LOD remains display-only and preserves each pixel column's close and high/low
+envelope. Renderer modes stay outside public `SeriesStyle` values and clear
+when a normal style is applied. These modes are not Core Workspace series
+types. Workbench persists its view only in its own local example settings;
+Playground stores experimental selections in its separate version-2 local
+configuration. Standard Workspace documents do not yet serialize these styles.
+
+## Experimental price-derived calculation layer
+
+`openkline/experimental/financial-transformations` provides deterministic
+calculation and explicit source mappings for Renko, Kagi, Line Break, Point
+and Figure, and Range Bars. It is not a second renderer. Results use stable
+ordinals and original source times; they do not mutate candles or invent
+timestamps. Append, replacement, insertion, settings changes, and historical
+correction currently rebuild from source history exactly. Output caps throw
+instead of silently truncating. See
+[Financial transformation rules](./financial-transformations.md).
+
+These derived elements are not connected to the shared time/price coordinate
+system, crosshair, drawing anchors, replay UI, Workspace schema, or chart
+renderer. They remain experimental calculation outputs and must not become
+implicit indicator or execution inputs.
 
 ## Future synthetic-price architecture
 

@@ -2,8 +2,10 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { PriceScale, TimeScale } from "../src/core/scales.js";
 import { appendPaneSeriesGeometry, WebGlGeometryWriter } from "../src/renderer/webgl/webgl2-series-geometry.js";
+import { getSeriesSnapshotExperimentalMode, SeriesCollection } from "../src/core/series-store.js";
+import { withExperimentalRenderMode } from "../src/internal/experimental-series-style.js";
 import type { SeriesSnapshot } from "../src/core/series-store.js";
-import type { ChartTheme, Candle, SeriesPoint } from "../src/types.js";
+import type { ChartTheme, Candle, LinePoint, SeriesPoint } from "../src/types.js";
 
 const theme: ChartTheme = {
   background: "#ffffff", text: "#222222", grid: "#d8d8d8", border: "#aaaaaa",
@@ -77,4 +79,52 @@ test("GPU line and band geometry preserve indicator gaps instead of connecting a
   const bandWriter = new WebGlGeometryWriter();
   appendPaneSeriesGeometry(bandWriter, [upperBand, lowerBand], timeScale, priceScale, pane, theme, new Map([["upper", [times[2]!]], ["lower", [times[2]!]]]));
   assert.equal(bandWriter.vertexCount, 36, "two band quads and four boundary segments stop and resume at the same timestamp boundary");
+});
+
+test("GPU experimental chart modes use shared mapped data and emit distinct geometry", () => {
+  const candles: Candle[] = [
+    { time: 1_700_000_000_000, open: 10, high: 13, low: 8, close: 12, volume: 100 },
+    { time: 1_700_000_060_000, open: 12, high: 14, low: 10, close: 11, volume: 300 },
+  ];
+  const collection = new SeriesCollection();
+  const price = collection.add("candlestick", { id: "preview-price", style: { upColor: theme.upCandle, downColor: theme.downCandle } });
+  collection.setData(price, candles);
+  const times = candles.map((item) => item.time);
+  const pane = { id: "main", left: 40, right: 440, top: 20, bottom: 220 };
+  const timeScale = new TimeScale(times, { start: pane.left, end: pane.right });
+  const priceScale = new PriceScale(7, 15, { start: pane.top, end: pane.bottom });
+  const counts = new Map<string, number>();
+  for (const mode of ["standard", "high-low", "high-low-close", "price-columns", "equivolume"] as const) {
+    collection.setStyle(price, withExperimentalRenderMode({}, mode));
+    const snapshot = collection.get(price);
+    const writer = new WebGlGeometryWriter();
+    appendPaneSeriesGeometry(writer, [snapshot], timeScale, priceScale, pane, theme);
+    counts.set(mode, writer.vertexCount);
+    assert.equal(getSeriesSnapshotExperimentalMode(snapshot), mode);
+    assert.equal("__openklineExperimentalMode" in snapshot.style, false);
+  }
+  assert.notEqual(counts.get("standard"), counts.get("high-low"));
+  assert.equal(counts.get("high-low"), counts.get("price-columns"));
+  assert.notEqual(counts.get("high-low"), counts.get("high-low-close"));
+  assert.deepEqual(collection.get(price).data, candles);
+});
+
+test("GPU Step Line and marker modes preserve the same source points", () => {
+  const collection = new SeriesCollection();
+  const line = collection.add("line", { id: "preview-line", style: { color: "#336699", lineWidth: 2 } });
+  const points: LinePoint[] = [{ time: 10, value: 10 }, { time: 20, value: 14 }, { time: 30, value: 11 }];
+  collection.setData(line, points);
+  const pane = { id: "main", left: 40, right: 440, top: 20, bottom: 220 };
+  const timeScale = new TimeScale(points.map((point) => point.time), { start: pane.left, end: pane.right });
+  const priceScale = new PriceScale(8, 16, { start: pane.top, end: pane.bottom });
+  const vertices = new Map<string, number>();
+  for (const mode of ["standard", "step-line", "line-markers"] as const) {
+    collection.setStyle(line, withExperimentalRenderMode({ color: "#336699", lineWidth: 2 }, mode));
+    const writer = new WebGlGeometryWriter();
+    appendPaneSeriesGeometry(writer, [collection.get(line)], timeScale, priceScale, pane, theme);
+    vertices.set(mode, writer.vertexCount);
+  }
+  assert.ok(vertices.get("step-line")! > vertices.get("standard")!);
+  assert.ok(vertices.get("line-markers")! > vertices.get("standard")!);
+  assert.deepEqual(collection.get(line).data, points);
 });

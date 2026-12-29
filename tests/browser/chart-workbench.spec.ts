@@ -56,6 +56,79 @@ test.describe("independently designed OpenKline example", () => {
     }))).toEqual({ chartType: "line", lineVisible: true, candlesVisible: false });
   });
 
+  test("renders the engine-backed experimental Step Line and High-Low styles without changing raw data", async ({ page }) => {
+    await page.goto(route, { waitUntil: "networkidle" });
+    const rawBefore = await page.evaluate(() => window.__openklineChartWorkbenchChart.getData());
+    await page.locator("#chart-type-button").click();
+    await page.locator('[data-menu-chart-type="step-line"]').click();
+    await expect.poll(() => page.evaluate(() => ({
+      chartType: window.__openklineDemo.state.chartType,
+      visible: window.__openklineChartWorkbenchChart.getSeriesInfo().find((series: any) => series.id === "workbench-line")?.style.visible,
+    }))).toEqual({ chartType: "step-line", visible: true });
+    const stepStyle = await page.evaluate(() => window.__openklineChartWorkbenchChart.getSeriesInfo().find((series: any) => series.id === "workbench-line")?.style);
+    expect(stepStyle).not.toHaveProperty("__openklineExperimentalMode");
+    await page.screenshot({ path: test.info().outputPath("task15-step-line.png"), animations: "disabled" });
+    await page.locator("#chart-type-button").click();
+    await page.locator('[data-menu-chart-type="high-low"]').click();
+    await expect.poll(() => page.evaluate(() => ({
+      chartType: window.__openklineDemo.state.chartType,
+      visible: window.__openklineChartWorkbenchChart.getSeriesInfo().find((series: any) => series.id === "workbench-price")?.style.visible,
+    }))).toEqual({ chartType: "high-low", visible: true });
+    const rawAfter = await page.evaluate(() => window.__openklineChartWorkbenchChart.getData());
+    expect(rawAfter).toEqual(rawBefore);
+    await expect(page.locator("#chart-host canvas")).toHaveCount(1);
+    await page.screenshot({ path: test.info().outputPath("task15-high-low.png"), animations: "disabled" });
+  });
+
+  test("experimental style switching owns only the active projection and disposes it", async ({ page }) => {
+    await page.goto(route, { waitUntil: "networkidle" });
+    const result = await page.evaluate(async () => {
+      const chart = window.__openklineDemo.chart as any;
+      const source = chart.getData();
+      const baselineSeriesCount = chart.getSeriesIds().length;
+      const styleModuleUrl = new URL("/dist/src/experimental/chart-styles.js", window.location.origin).href;
+      const { createExperimentalChartStyleController } = await import(styleModuleUrl);
+      const controller = createExperimentalChartStyleController(chart, source, { idPrefix: "browser-style-lifecycle" });
+      controller.setStyle("line");
+      const afterLine = chart.getSeriesIds().length;
+      controller.setStyle("area");
+      const afterArea = chart.getSeriesIds().length;
+      controller.setStyle("high-low");
+      const afterCandleMode = chart.getSeriesIds().length;
+      controller.dispose();
+      return { baselineSeriesCount, afterLine, afterArea, afterCandleMode, afterDispose: chart.getSeriesIds().length, sourceUnchanged: JSON.stringify(chart.getData()) === JSON.stringify(source) };
+    });
+    expect(result.afterLine).toBe(result.baselineSeriesCount + 1);
+    expect(result.afterArea).toBe(result.baselineSeriesCount + 1);
+    expect(result.afterCandleMode).toBe(result.baselineSeriesCount);
+    expect(result.afterDispose).toBe(result.baselineSeriesCount);
+    expect(result.sourceUnchanged).toBe(true);
+  });
+
+  for (const dpr of [1, 1.25, 1.5, 2, 3]) test(`keeps candle backing-store geometry stable at DPR ${dpr}`, async ({ browser }) => {
+    const port = process.env.OPENKLINE_TEST_PORT ?? "4173";
+    const context = await browser.newContext({ baseURL: `http://127.0.0.1:${port}`, viewport: { width: 1440, height: 900 }, deviceScaleFactor: dpr });
+    const page = await context.newPage();
+    const errors: string[] = [];
+    page.on("pageerror", (error) => errors.push(error.message));
+    await page.goto(route, { waitUntil: "networkidle" });
+    await expect(page.locator("#chart-host canvas")).toHaveCount(1);
+    const dimensions = await page.locator("#chart-host canvas").evaluate((canvas: HTMLCanvasElement) => ({
+      cssWidth: canvas.getBoundingClientRect().width,
+      cssHeight: canvas.getBoundingClientRect().height,
+      width: canvas.width,
+      height: canvas.height,
+    }));
+    expect(dimensions.width).toBe(Math.round(dimensions.cssWidth * dpr));
+    expect(dimensions.height).toBe(Math.round(dimensions.cssHeight * dpr));
+    await page.locator("#chart-type-button").click();
+    await page.locator('[data-menu-chart-type="step-line"]').click();
+    await expect.poll(() => page.evaluate(() => window.__openklineDemo.state.chartType)).toBe("step-line");
+    await page.screenshot({ path: test.info().outputPath(`task15-step-line-dpr-${String(dpr).replace(".", "-")}.png`), animations: "disabled" });
+    expect(errors).toEqual([]);
+    await context.close();
+  });
+
   test("mirrors the Workbench shell independently from chart time direction", async ({ page }) => {
     await page.goto(route, { waitUntil: "networkidle" });
     await page.locator("#settings-button").click();
@@ -149,8 +222,10 @@ test.describe("independently designed OpenKline example", () => {
     await object.getByRole("button", { name: /Remove/ }).click();
     await expect.poll(() => page.evaluate(() => window.__openklineDemo.chart.serializeWorkspace().indicators.some((item: any) => item.indicatorId === "HMA"))).toBe(false);
     await page.locator("#settings-button").click();
-    await expect(page.locator("#experimental-chart-previews")).toBeVisible();
-    await page.screenshot({ path: test.info().outputPath(`task10-experimental-chart-previews-${test.info().project.name}.png`), fullPage: false, animations: "disabled" });
+    await expect(page.locator("#settings-chart-type")).toBeVisible();
+    await expect(page.locator('#settings-chart-type option[value="step-line"]')).toHaveText("Step Line · experimental");
+    await expect(page.locator('#settings-chart-type option[value="high-low"]')).toHaveText("High-Low · experimental");
+    await page.screenshot({ path: test.info().outputPath(`task15-chart-style-settings-${test.info().project.name}.png`), fullPage: false, animations: "disabled" });
   });
 
   test("floating menus stay inside the viewport on narrow mobile layouts", async ({ page }) => {

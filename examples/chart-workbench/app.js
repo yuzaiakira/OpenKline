@@ -1,4 +1,5 @@
 import { builtInIndicatorDefinitions, createChart } from "../../dist/src/index.js";
+import { withExperimentalRenderMode } from "../../dist/src/internal/experimental-series-style.js";
 import { chartThemeForMode, designSystemTokenCss, installDesignTheme } from "../../dist/src/design-system/tokens.js";
 import { designSystemComponentCss } from "../../dist/src/design-system/components.js";
 import { VirtualList } from "../../dist/src/design-system/virtual-list.js";
@@ -504,11 +505,11 @@ function applyScaleToChart() {
 function applyChartType() {
   if (runtime.chart === null) return;
   const visible = {
-    price: state.chartType === "candles",
+    price: state.chartType === "candles" || state.chartType === "high-low",
     ohlc: state.chartType === "ohlc",
     hollow: state.chartType === "hollow",
     heikin: state.chartType === "heikin",
-    line: state.chartType === "line",
+    line: state.chartType === "line" || state.chartType === "step-line",
     area: state.chartType === "area",
     baseline: state.chartType === "baseline",
   };
@@ -517,6 +518,8 @@ function applyChartType() {
     visible: isVisible,
     ...(key === "price" || key === "ohlc" || key === "hollow" || key === "heikin" ? { upColor: colors.up, downColor: colors.down, hollowUpColor: colors.up } : {}),
   }));
+  runtime.chart.setSeriesStyle(SERIES.price, withExperimentalRenderMode({ visible: visible.price, upColor: colors.up, downColor: colors.down, hollowUpColor: colors.up }, state.chartType === "high-low" ? "high-low" : "standard"));
+  runtime.chart.setSeriesStyle(SERIES.line, withExperimentalRenderMode({ visible: visible.line, color: "#4c9ffe", lineWidth: 2 }, state.chartType === "step-line" ? "step-line" : "standard"));
   runtime.chart.setSeriesStyle(SERIES.volume, { visible: state.volumeVisible });
   runtime.chart.setSeriesStyle("workbench-comparison", { visible: state.comparisonSymbol !== null, color: "#d2a84e", lineWidth: 2 });
   const descriptor = activeChartType();
@@ -1864,19 +1867,6 @@ function renderChartSettingsPanels() {
   });
 }
 
-function renderExperimentalChartPreviews() {
-  const host = $("#experimental-chart-previews");
-  if (host === null) return;
-  const closes = [42, 45, 43, 48, 46, 51, 49, 54];
-  const highs = [44, 47, 45, 50, 48, 53, 51, 56];
-  const lows = [40, 42, 41, 46, 44, 48, 47, 51];
-  const x = (index) => 12 + index * 30;
-  const y = (price) => 72 - ((price - 40) / 16) * 56;
-  const step = `M ${x(0)} ${y(closes[0])} ${closes.slice(1).map((value, index) => `H ${x(index + 1)} V ${y(value)}`).join(" ")}`;
-  const range = highs.map((high, index) => `M ${x(index)} ${y(high)} V ${y(lows[index])} M ${x(index) - 4} ${y(high)} H ${x(index) + 4} M ${x(index) - 4} ${y(lows[index])} H ${x(index) + 4}`).join(" ");
-  host.innerHTML = `<article class="experimental-style-card"><strong>Step Line</strong><svg viewBox="0 0 240 80" role="img" aria-label="Step Line preview: close holds until the next timestamp"><path class="preview-grid" d="M 8 16 H 232 M 8 40 H 232 M 8 64 H 232" /><path class="preview-line" d="${step}" /></svg><small>Close stays level between source timestamps.</small></article><article class="experimental-style-card"><strong>High-Low Range</strong><svg viewBox="0 0 240 80" role="img" aria-label="High-Low Range preview: one range stem per source candle"><path class="preview-grid" d="M 8 16 H 232 M 8 40 H 232 M 8 64 H 232" /><path class="preview-range" d="${range}" /></svg><small>Each timestamp keeps its source high and low.</small></article>`;
-}
-
 function openSettingsDialog() {
   const info = currentSymbol();
   runtime.chartSettingsTab = "symbol";
@@ -1894,7 +1884,6 @@ function openSettingsDialog() {
   $("#settings-scale-price-only").checked = state.scalePriceChartOnly;
   $("#settings-ui-direction").value = state.uiDirection;
   $("#settings-chart-direction").value = state.chartDirection;
-  renderExperimentalChartPreviews();
   renderChartSettingsPanels();
   $("#settings-dialog").showModal();
 }

@@ -1,7 +1,7 @@
 import type { PriceScale, TimeScale } from "../../core/scales.js";
 import type { PaneBounds } from "../../core/chart-coordinates.js";
 import type { SeriesSnapshot } from "../../core/series-store.js";
-import { getSeriesSnapshotSource } from "../../core/series-store.js";
+import { getSeriesSnapshotExperimentalMode, getSeriesSnapshotSource } from "../../core/series-store.js";
 import type { Candle, ChartTheme, SeriesPoint } from "../../types.js";
 import { prepareCandleRenderPoints, preparePointBandRenderPairs, preparePointRenderPoints, type CandleLodSource, type PointLodSource, type PointRenderPoint } from "../candle-lod.js";
 
@@ -97,9 +97,9 @@ export function appendPaneSeriesGeometry(
   for (const item of series) {
     if (item.style.visible === false) continue;
     if (item.type === "candlestick" || item.type === "heikin-ashi" || item.type === "ohlc" || item.type === "hollow-candlestick") {
-      appendCandles(writer, item, timeScale, scale, pane, theme);
+      appendCandles(writer, item, timeScale, scale, pane, theme, getSeriesSnapshotExperimentalMode(item));
     } else if (item.type === "line" || item.type === "area") {
-      appendLineSeries(writer, item, timeScale, scale, pane, theme, seriesBreaks.get(item.id));
+      appendLineSeries(writer, item, timeScale, scale, pane, theme, seriesBreaks.get(item.id), getSeriesSnapshotExperimentalMode(item));
     } else if (item.type === "baseline") {
       appendBaseline(writer, item, timeScale, scale, pane, theme);
     } else {
@@ -108,11 +108,15 @@ export function appendPaneSeriesGeometry(
   }
 }
 
-function appendCandles(writer: WebGlGeometryWriter, item: SeriesSnapshot, timeScale: TimeScale, scale: PriceScale, pane: PaneBounds, theme: ChartTheme): void {
+function appendCandles(writer: WebGlGeometryWriter, item: SeriesSnapshot, timeScale: TimeScale, scale: PriceScale, pane: PaneBounds, theme: ChartTheme, mode: ReturnType<typeof getSeriesSnapshotExperimentalMode>): void {
   const candles = item.data as readonly Candle[];
   const points = prepareCandleRenderPoints(candles, timeScale, pane, true, getSeriesSnapshotSource(item) as unknown as CandleLodSource | undefined);
   const xs = points.map((point) => point.x);
   const bodyWidth = bodyWidthFor(xs);
+  let volumeTotal = 0;
+  let volumeCount = 0;
+  if (mode === "equivolume") for (const point of points) if (point.candle.volume !== undefined) { volumeTotal += point.candle.volume; volumeCount += 1; }
+  const volumeReference = volumeCount > 0 ? volumeTotal / volumeCount : 0;
   const tickWidth = Math.max(1, bodyWidth / 2);
   const lineWidth = item.type === "ohlc" || item.type === "hollow-candlestick" ? boundedWidth(item.style.lineWidth ?? 1) : 1;
   for (const point of points) {
@@ -130,7 +134,15 @@ function appendCandles(writer: WebGlGeometryWriter, item: SeriesSnapshot, timeSc
         : up ? item.style.upColor ?? theme.upCandle : item.style.downColor ?? theme.downCandle;
     const top = Math.min(open, close);
     const bottom = Math.max(top + 1, Math.max(open, close));
-    if (item.type === "ohlc") {
+    if (mode === "high-low" || mode === "high-low-close") {
+      writer.addSegment(point.x, high, point.x, low, lineWidth, color);
+      if (mode === "high-low-close") writer.addSegment(point.x, close, point.x + tickWidth, close, lineWidth, color);
+    } else if (mode === "price-columns" || mode === "equivolume") {
+      if (mode === "equivolume" && ((candle.volume ?? 0) <= 0 || volumeReference <= 0)) continue;
+      const ratio = volumeReference > 0 ? (candle.volume ?? 0) / volumeReference : 0;
+      const width = mode === "equivolume" ? Math.min(pane.right - pane.left, bodyWidth * ratio) : bodyWidth;
+      writer.addRect(point.x - width / 2, Math.min(high, low), point.x + width / 2, Math.max(high + 1, low), color);
+    } else if (item.type === "ohlc") {
       writer.addSegment(point.x, high, point.x, low, lineWidth, color);
       writer.addSegment(point.x - tickWidth, open, point.x, open, lineWidth, color);
       writer.addSegment(point.x, close, point.x + tickWidth, close, lineWidth, color);
@@ -147,7 +159,7 @@ function appendCandles(writer: WebGlGeometryWriter, item: SeriesSnapshot, timeSc
   }
 }
 
-function appendLineSeries(writer: WebGlGeometryWriter, item: SeriesSnapshot, timeScale: TimeScale, scale: PriceScale, pane: PaneBounds, theme: ChartTheme, breakTimes: readonly number[] = []): void {
+function appendLineSeries(writer: WebGlGeometryWriter, item: SeriesSnapshot, timeScale: TimeScale, scale: PriceScale, pane: PaneBounds, theme: ChartTheme, breakTimes: readonly number[] = [], mode: ReturnType<typeof getSeriesSnapshotExperimentalMode> = "standard"): void {
   const rawPoints = item.data as readonly Exclude<SeriesPoint, Candle>[];
   const segments = splitAtTimes(rawPoints, new Set(breakTimes));
   const color = item.style.color ?? theme.upCandle;
@@ -165,7 +177,7 @@ function appendLineSeries(writer: WebGlGeometryWriter, item: SeriesSnapshot, tim
         writer.addQuad(first.x, yForSeriesValue(scale, first.point.value, item.scaleReferencePrice), second.x, yForSeriesValue(scale, second.point.value, item.scaleReferencePrice), second.x, baseline, first.x, baseline, fill, 0.2);
       }
     }
-    appendLine(writer, points, scale, item.scaleReferencePrice, color, lineWidth);
+    appendLine(writer, points, scale, item.scaleReferencePrice, color, lineWidth, new Set(), mode);
   }
 }
 
@@ -277,14 +289,21 @@ function appendBandGeometry(writer: WebGlGeometryWriter, series: readonly Series
   }
 }
 
-function appendLine(writer: WebGlGeometryWriter, points: readonly PointRenderPoint<Exclude<SeriesPoint, Candle>>[], scale: PriceScale, reference: number | undefined, color: string, width: number, breakTimes: ReadonlySet<number> = new Set()): void {
+function appendLine(writer: WebGlGeometryWriter, points: readonly PointRenderPoint<Exclude<SeriesPoint, Candle>>[], scale: PriceScale, reference: number | undefined, color: string, width: number, breakTimes: ReadonlySet<number> = new Set(), mode: ReturnType<typeof getSeriesSnapshotExperimentalMode> = "standard"): void {
   let previous: PointRenderPoint<Exclude<SeriesPoint, Candle>> | undefined;
   for (const item of points) {
     const point = item.point;
     const x = item.x;
     const y = yForSeriesValue(scale, point.value, reference);
     if (!Number.isFinite(x) || !Number.isFinite(y)) { previous = undefined; continue; }
-    if (previous !== undefined && !breakTimes.has(point.time)) writer.addSegment(previous.x, yForSeriesValue(scale, previous.point.value, reference), x, y, width, color);
+    if (previous !== undefined && !breakTimes.has(point.time)) {
+      const previousY = yForSeriesValue(scale, previous.point.value, reference);
+      if (mode === "step-line") {
+        writer.addSegment(previous.x, previousY, x, previousY, width, color);
+        writer.addSegment(x, previousY, x, y, width, color);
+      } else writer.addSegment(previous.x, previousY, x, y, width, color);
+    }
+    if (mode === "line-markers") writer.addRect(x - 2, y - 2, x + 2, y + 2, color);
     previous = item;
   }
 }

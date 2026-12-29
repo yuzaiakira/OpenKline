@@ -41,6 +41,8 @@ export const CHART_TYPES = [
   { id: "line", label: "Line", icon: "chartLine" },
   { id: "area", label: "Area", icon: "chartArea" },
   { id: "baseline", label: "Baseline", icon: "chartBaseline" },
+  { id: "step-line", label: "Step Line · experimental", icon: "chartLine" },
+  { id: "high-low", label: "High-Low · experimental", icon: "chartBars" },
 ];
 
 const DAY = 86_400_000;

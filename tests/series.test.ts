@@ -4,10 +4,23 @@ import { ChartModel } from "../src/core/chart-model.js";
 import { toHeikinAshi } from "../src/core/candle-series.js";
 import { appendPointStoreStyleTransitionIndices, PointStore, PointValidationError, replacePointStoreFromTime } from "../src/core/point-store.js";
 import { CandleStore, getCandleStoreRangeExtremaByTime } from "../src/core/candle-store.js";
-import { getSeriesCollectionDataView, getSeriesCollectionTimePointsView, getSeriesSnapshotRange, getSeriesSnapshotSource, replaceSeriesCollectionDataFromTime, setSeriesCollectionData, updateSeriesCollectionPoint, SeriesCollection } from "../src/core/series-store.js";
+import { getSeriesCollectionDataView, getSeriesCollectionTimePointsView, getSeriesSnapshotExperimentalMode, getSeriesSnapshotRange, getSeriesSnapshotSource, replaceSeriesCollectionDataFromTime, setSeriesCollectionData, updateSeriesCollectionPoint, SeriesCollection } from "../src/core/series-store.js";
+import { withExperimentalRenderMode } from "../src/internal/experimental-series-style.js";
 import { getPaneBounds, getPaneScaleRange } from "../src/core/chart-coordinates.js";
 import { prepareCandleRenderPoints, preparePointBandRenderPairs, preparePointRenderPoints, type CandleLodSource, type PointLodSource } from "../src/renderer/candle-lod.js";
 import { TimeScale } from "../src/core/scales.js";
+
+test("experimental renderer modes stay private and clear when standard styles are applied", () => {
+  const collection = new SeriesCollection();
+  const id = collection.add("line", { id: "preview-line", style: { color: "#123456" } });
+  collection.setData(id, [{ time: 1, value: 10 }, { time: 2, value: 12 }]);
+  collection.setStyle(id, withExperimentalRenderMode({ color: "#123456" }, "step-line"));
+  const step = collection.get(id);
+  assert.equal(getSeriesSnapshotExperimentalMode(step), "step-line");
+  assert.equal("__openklineExperimentalMode" in step.style, false);
+  collection.setStyle(id, { color: "#654321" });
+  assert.equal(getSeriesSnapshotExperimentalMode(collection.get(id)), "standard");
+});
 
 test("ChartModel shares one viewport across candle, line, area, and volume series", () => {
   const model = new ChartModel();

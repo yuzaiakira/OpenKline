@@ -49,8 +49,12 @@ export interface SeriesSnapshotSource {
   readonly lastMutation: Readonly<{ revision: number; index: number; kind: "reset" | "append" | "replace" | "insert" }>;
 }
 
+/** Private renderer mode used by unpublished experimental chart-style adapters. */
+export type InternalExperimentalRenderMode = "standard" | "step-line" | "line-markers" | "high-low" | "high-low-close" | "price-columns" | "equivolume";
+
 const snapshotSources = new WeakMap<SeriesSnapshot, SeriesSnapshotSource>();
 const snapshotRanges = new WeakMap<SeriesSnapshot, { readonly min: number; readonly max: number }>();
+const snapshotExperimentalModes = new WeakMap<SeriesSnapshot, InternalExperimentalRenderMode>();
 
 /** @internal Backing-store revision information for renderer-owned caches. */
 export function getSeriesSnapshotSource(snapshot: SeriesSnapshot): SeriesSnapshotSource | undefined {
@@ -62,6 +66,11 @@ export function getSeriesSnapshotRange(snapshot: SeriesSnapshot): { readonly min
   return snapshotRanges.get(snapshot);
 }
 
+/** @internal Renderer hint remains out of public style and workspace documents. */
+export function getSeriesSnapshotExperimentalMode(snapshot: SeriesSnapshot): InternalExperimentalRenderMode {
+  return snapshotExperimentalModes.get(snapshot) ?? "standard";
+}
+
 interface StoredSeries {
   id: string;
   type: SeriesType;
@@ -70,6 +79,7 @@ interface StoredSeries {
   style: SeriesStyle;
   band?: SeriesBand;
   scaleReferencePrice?: number;
+  experimentalRenderMode?: InternalExperimentalRenderMode;
   store: CandleStore | PointStore;
 }
 
@@ -218,7 +228,12 @@ export class SeriesCollection {
 
   public setStyle(id: string, style: SeriesStyle): void {
     const series = this.require(id);
-    series.style = { ...series.style, ...style };
+    const experimentalMode = (style as SeriesStyle & { readonly __openklineExperimentalMode?: unknown }).__openklineExperimentalMode;
+    if (experimentalMode === undefined || experimentalMode === "standard") delete series.experimentalRenderMode;
+    else if (isExperimentalRenderMode(experimentalMode)) series.experimentalRenderMode = experimentalMode;
+    const nextStyle = { ...style } as SeriesStyle & { __openklineExperimentalMode?: unknown };
+    delete nextStyle.__openklineExperimentalMode;
+    series.style = { ...series.style, ...nextStyle };
   }
 
   public setScaleReferencePrice(id: string, referencePrice: number | undefined): void {
@@ -372,6 +387,7 @@ export class SeriesCollection {
       data,
     };
     if (range !== undefined) snapshotRanges.set(snapshot, range);
+    if (series.experimentalRenderMode !== undefined) snapshotExperimentalModes.set(snapshot, series.experimentalRenderMode);
     const store = series.store;
     const dataSource = store instanceof CandleStore && series.type === "heikin-ashi"
       ? this.getHeikinAshiData(series, cutoffTime)
@@ -461,6 +477,10 @@ export class SeriesCollection {
     this.timesCache = null;
     this.timesSetCache = null;
   }
+}
+
+function isExperimentalRenderMode(value: unknown): value is InternalExperimentalRenderMode {
+  return value === "standard" || value === "step-line" || value === "line-markers" || value === "high-low" || value === "high-low-close" || value === "price-columns" || value === "equivolume";
 }
 
 interface SeriesCollectionInternal {

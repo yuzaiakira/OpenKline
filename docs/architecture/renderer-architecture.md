@@ -293,3 +293,34 @@ RSS to about 338 MB heap / 2.521 GB maximum peak RSS across the captured
 99-case matrix. Browser Canvas2D/WebGL2
 projection, upload, and completed-presentation timings are still separate
 measurements; this Node profile is not evidence of GPU memory or frame time.
+
+## Task 15 high-DPI and experimental style geometry
+
+Canvas2D candle and line strokes use physical-device-pixel alignment helpers.
+Stroke thickness and rectangle edges are converted to backing-store pixels
+before drawing; analytical prices and timestamps are not rounded. Browser
+coverage checks backing-store dimensions at DPR 1, 1.25, 1.5, 2, and 3. This
+checks coordinate scale and the chart shell, not every monitor's rasterizer.
+
+Experimental time-aligned Step Line, Line with Markers, High-Low,
+High-Low-Close, Price Columns, and Equivolume use private per-series renderer
+mode metadata. Canvas2D and WebGL2 geometry consume the same source points or
+raw OHLCV snapshots and the same mapped coordinates. The mode is held outside
+the public style object and is absent from the protected SeriesType and
+Workspace contracts. Workbench and the local Playground expose selected
+styles. Full widget and Terminal style management, workspace persistence, and
+visual parity approval remain open.
+
+WebGL2 currently builds native geometry for the experimental modes; the unit
+suite exercises geometry semantics while browser renderer-lab tests cover the
+shared renderer, fallback, context loss, and restoration. A dedicated real
+WebGL2 visual matrix for each new mode has not been completed. Canvas2D is the
+default and remains the verified visual path. Equivolume is a time-aligned
+preview whose width is relative to visible defined volume, not a fully
+volume-reflowed horizontal coordinate system.
+
+Renko, Kagi, Line Break, Point and Figure, and Range Bars are calculation-only
+experimental transformations with source-range mappings. Their derived
+elements do not enter this renderer, the shared time/price coordinates,
+crosshair, drawing anchors, replay, or Workspace. They must not be presented
+as rendered chart types until those interaction and causality contracts exist.

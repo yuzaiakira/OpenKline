@@ -225,16 +225,12 @@
             <section class="chart-settings-panel" data-chart-settings-panel="symbol" role="tabpanel">
               <div class="settings-panel-heading"><div><strong id="settings-symbol-label">AAPL</strong><span id="settings-symbol-meta">Sample Equity A · SAMPLE</span></div><span class="settings-panel-badge">LOCAL</span></div>
               <div class="settings-grid">
-                <label>Chart type<select id="settings-chart-type"><option value="candles">Candles</option><option value="ohlc">Bars</option><option value="hollow">Hollow candles</option><option value="heikin">Heikin Ashi</option><option value="line">Line</option><option value="area">Area</option><option value="baseline">Baseline</option></select></label>
-                <section class="experimental-style-previews" aria-label="Experimental chart style previews">
-                  <div class="experimental-style-heading"><strong>Experimental previews</strong><small>Time-aligned concepts; not selectable chart types</small></div>
-                  <div id="experimental-chart-previews" class="experimental-style-grid"></div>
-                </section>
+                <label>Chart type<select id="settings-chart-type"><option value="candles">Candles</option><option value="ohlc">Bars</option><option value="hollow">Hollow candles</option><option value="heikin">Heikin Ashi</option><option value="line">Line</option><option value="area">Area</option><option value="baseline">Baseline</option><option value="step-line">Step Line · experimental</option><option value="high-low">High-Low · experimental</option></select></label>
                 <label>Volume<input type="checkbox" id="settings-volume-visible" /></label>
                 <label>Up candle color<input type="color" id="up-color" value="#26a69a" /></label>
                 <label>Down candle color<input type="color" id="down-color" value="#ef5350" /></label>
               </div>
-              <p class="settings-panel-note">Candle and volume changes apply to the active chart without changing the source fixture.</p>
+              <p class="settings-panel-note">Step Line holds each close until the next candle. High-Low shows the source range. Changes affect the active chart and keep its OHLCV data.</p>
             </section>
             <section class="chart-settings-panel" data-chart-settings-panel="status" role="tabpanel" hidden>
               <div class="settings-panel-heading"><div><strong>Status line</strong><span>Compact chart readouts</span></div></div>

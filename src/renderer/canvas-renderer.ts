@@ -2,7 +2,7 @@ import type { SeriesSnapshot } from "../core/series-store.js";
 import type { PriceScale, TimeScale } from "../core/scales.js";
 import type { AxisLabelFormat, ChartTheme, Candle, SeriesPoint } from "../types.js";
 import { prepareCandleRenderPoints, preparePointBandRenderPairs, preparePointRenderPoints, type CandleLodSource, type CandleRenderPoint, type PointLodSource, type PointRenderPoint } from "./candle-lod.js";
-import { getSeriesSnapshotSource } from "../core/series-store.js";
+import { getSeriesSnapshotExperimentalMode, getSeriesSnapshotSource } from "../core/series-store.js";
 import type { PaneBounds } from "../core/chart-coordinates.js";
 import type { ChartCoordinateSystem } from "../core/chart-coordinates.js";
 import type { ChartRenderer, CurrentPriceMarker, RendererDataSnapshot, RendererFrame, RendererOverlayFrame, RenderOptions } from "./contract.js";
@@ -153,17 +153,17 @@ export class CanvasRenderer implements ChartRenderer {
       for (const item of this.layer === "full" ? series : []) {
         if (item.style.visible === false) continue;
         if (item.type === "candlestick") {
-          this.drawCandles(context, item.data as readonly Candle[], timeScale, scale, pane, theme, item.style, item.scaleReferencePrice, true, getCandleLodSource(item));
+          this.drawCandles(context, item.data as readonly Candle[], timeScale, scale, pane, theme, item.style, item.scaleReferencePrice, true, getCandleLodSource(item), getSeriesSnapshotExperimentalMode(item), devicePixelRatio);
         } else if (item.type === "ohlc") {
-          this.drawOhlc(context, item.data as readonly Candle[], timeScale, scale, pane, theme, item.style, item.scaleReferencePrice, getCandleLodSource(item));
+          this.drawOhlc(context, item.data as readonly Candle[], timeScale, scale, pane, theme, item.style, item.scaleReferencePrice, getCandleLodSource(item), devicePixelRatio);
         } else if (item.type === "hollow-candlestick") {
-          this.drawHollowCandles(context, item.data as readonly Candle[], timeScale, scale, pane, theme, item.style, item.scaleReferencePrice, getCandleLodSource(item));
+          this.drawHollowCandles(context, item.data as readonly Candle[], timeScale, scale, pane, theme, item.style, item.scaleReferencePrice, getCandleLodSource(item), devicePixelRatio);
         } else if (item.type === "heikin-ashi") {
           // Aggregate only the already-derived display bars. Source candles and
           // the Heikin-Ashi calculation remain untouched.
-          this.drawCandles(context, item.data as readonly Candle[], timeScale, scale, pane, theme, item.style, item.scaleReferencePrice, true, getCandleLodSource(item));
+          this.drawCandles(context, item.data as readonly Candle[], timeScale, scale, pane, theme, item.style, item.scaleReferencePrice, true, getCandleLodSource(item), getSeriesSnapshotExperimentalMode(item), devicePixelRatio);
         } else if (item.type === "line") {
-          this.drawLine(context, item.data as readonly Exclude<SeriesPoint, Candle>[], timeScale, scale, pane, item.style.color ?? theme.upCandle, item.style.lineWidth ?? 2, item.scaleReferencePrice, getPointLodSource(item), scene.seriesBreaks.get(item.id));
+          this.drawLine(context, item.data as readonly Exclude<SeriesPoint, Candle>[], timeScale, scale, pane, item.style.color ?? theme.upCandle, item.style.lineWidth ?? 2, item.scaleReferencePrice, getPointLodSource(item), scene.seriesBreaks.get(item.id), getSeriesSnapshotExperimentalMode(item), devicePixelRatio);
         } else if (item.type === "area") {
           this.drawArea(context, item.data as readonly Exclude<SeriesPoint, Candle>[], timeScale, scale, pane, item.style.color ?? theme.upCandle, item.style.fillColor, item.style.lineWidth ?? 2, item.scaleReferencePrice, getPointLodSource(item));
         } else if (item.type === "baseline") {
@@ -292,24 +292,53 @@ export class CanvasRenderer implements ChartRenderer {
     context.setLineDash([]);
   }
 
-  private drawCandles(context: CanvasRenderingContext2D, candles: readonly Candle[], timeScale: TimeScale, scale: PriceScale, pane: PaneBounds, theme: ChartTheme, style: SeriesSnapshot["style"], scaleReferencePrice?: number, applyLod = true, source?: CandleLodSource): void {
+  private drawCandles(context: CanvasRenderingContext2D, candles: readonly Candle[], timeScale: TimeScale, scale: PriceScale, pane: PaneBounds, theme: ChartTheme, style: SeriesSnapshot["style"], scaleReferencePrice?: number, applyLod = true, source?: CandleLodSource, mode: ReturnType<typeof getSeriesSnapshotExperimentalMode> = "standard", dpr = 1): void {
     const renderCandles = this.getCandleRenderPoints(candles, timeScale, pane, applyLod, source);
     const xs = renderCandles.map((item) => item.x);
-    const bodyWidth = getBodyWidth(xs);
+    const bodyWidth = devicePixelLength(getBodyWidth(xs), dpr);
+    const volumeReference = mode === "equivolume" ? meanVisibleVolume(renderCandles) : 0;
     for (const item of renderCandles) {
       const candle = item.candle;
-      const x = item.x;
+      const x = alignStrokeCenter(item.x, dpr, 1);
       const openY = yForSeriesValue(scale, candle.open, scaleReferencePrice);
       const closeY = yForSeriesValue(scale, candle.close, scaleReferencePrice);
       const color = candle.close >= candle.open ? style.upColor ?? theme.upCandle : style.downColor ?? theme.downCandle;
       context.strokeStyle = color;
       context.fillStyle = color;
-      context.lineWidth = 1;
+      context.lineWidth = devicePixelStrokeWidth(1, dpr);
+      const highY = yForSeriesValue(scale, candle.high, scaleReferencePrice);
+      const lowY = yForSeriesValue(scale, candle.low, scaleReferencePrice);
+      if (mode === "high-low" || mode === "high-low-close") {
+        const alignedX = x;
+        context.beginPath();
+        context.moveTo(alignedX, alignStrokeCenter(highY, dpr, 1));
+        context.lineTo(alignedX, alignStrokeCenter(lowY, dpr, 1));
+        if (mode === "high-low-close") {
+          const closeY = yForSeriesValue(scale, candle.close, scaleReferencePrice);
+          const tickWidth = Math.max(2 / dpr, bodyWidth / 2);
+          const alignedCloseY = alignStrokeCenter(closeY, dpr, 1);
+          context.moveTo(alignedX, alignedCloseY);
+          context.lineTo(alignedX + tickWidth, alignedCloseY);
+        }
+        context.stroke();
+        continue;
+      }
+      if (mode === "price-columns" || mode === "equivolume") {
+        const volume = candle.volume ?? 0;
+        if (mode === "equivolume" && (volume <= 0 || volumeReference <= 0)) continue;
+        const ratio = volumeReference > 0 ? volume / volumeReference : 0;
+        const width = mode === "equivolume"
+          ? Math.min(pane.right - pane.left, bodyWidth * ratio)
+          : bodyWidth;
+        if (width <= 0) continue;
+        context.fillRect(devicePixelEdge(x - width / 2, dpr), devicePixelEdge(Math.min(highY, lowY), dpr), devicePixelLength(width, dpr), Math.max(1 / dpr, devicePixelLength(Math.abs(lowY - highY), dpr)));
+        continue;
+      }
       context.beginPath();
-      context.moveTo(Math.round(x) + 0.5, yForSeriesValue(scale, candle.high, scaleReferencePrice));
-      context.lineTo(Math.round(x) + 0.5, yForSeriesValue(scale, candle.low, scaleReferencePrice));
+      context.moveTo(x, alignStrokeCenter(highY, dpr, 1));
+      context.lineTo(x, alignStrokeCenter(lowY, dpr, 1));
       context.stroke();
-      context.fillRect(x - bodyWidth / 2, Math.min(openY, closeY), bodyWidth, Math.max(1, Math.abs(closeY - openY)));
+      context.fillRect(devicePixelEdge(x - bodyWidth / 2, dpr), devicePixelEdge(Math.min(openY, closeY), dpr), bodyWidth, Math.max(1 / dpr, devicePixelLength(Math.abs(closeY - openY), dpr)));
     }
   }
 
@@ -358,15 +387,15 @@ export class CanvasRenderer implements ChartRenderer {
     return rendered;
   }
 
-  private drawOhlc(context: CanvasRenderingContext2D, candles: readonly Candle[], timeScale: TimeScale, scale: PriceScale, pane: PaneBounds, theme: ChartTheme, style: SeriesSnapshot["style"], scaleReferencePrice?: number, source?: CandleLodSource): void {
+  private drawOhlc(context: CanvasRenderingContext2D, candles: readonly Candle[], timeScale: TimeScale, scale: PriceScale, pane: PaneBounds, theme: ChartTheme, style: SeriesSnapshot["style"], scaleReferencePrice?: number, source?: CandleLodSource, dpr = 1): void {
     const renderCandles = this.getCandleRenderPoints(candles, timeScale, pane, true, source);
     const xs = renderCandles.map((item) => item.x);
-    const bodyWidth = getBodyWidth(xs);
+    const bodyWidth = devicePixelLength(getBodyWidth(xs), dpr);
     const tickWidth = Math.max(1, bodyWidth / 2);
-    context.lineWidth = normalizeLineWidth(style.lineWidth ?? 1);
+    context.lineWidth = devicePixelStrokeWidth(normalizeLineWidth(style.lineWidth ?? 1), dpr);
     for (const item of renderCandles) {
       const candle = item.candle;
-      const x = Math.round(item.x) + 0.5;
+      const x = alignStrokeCenter(item.x, dpr, style.lineWidth ?? 1);
       const color = candle.close >= candle.open ? style.upColor ?? style.color ?? theme.upCandle : style.downColor ?? style.color ?? theme.downCandle;
       context.strokeStyle = color;
       context.beginPath();
@@ -380,14 +409,14 @@ export class CanvasRenderer implements ChartRenderer {
     }
   }
 
-  private drawHollowCandles(context: CanvasRenderingContext2D, candles: readonly Candle[], timeScale: TimeScale, scale: PriceScale, pane: PaneBounds, theme: ChartTheme, style: SeriesSnapshot["style"], scaleReferencePrice?: number, source?: CandleLodSource): void {
+  private drawHollowCandles(context: CanvasRenderingContext2D, candles: readonly Candle[], timeScale: TimeScale, scale: PriceScale, pane: PaneBounds, theme: ChartTheme, style: SeriesSnapshot["style"], scaleReferencePrice?: number, source?: CandleLodSource, dpr = 1): void {
     const renderCandles = this.getCandleRenderPoints(candles, timeScale, pane, true, source);
     const xs = renderCandles.map((item) => item.x);
-    const bodyWidth = getBodyWidth(xs);
-    context.lineWidth = normalizeLineWidth(style.lineWidth ?? 1);
+    const bodyWidth = devicePixelLength(getBodyWidth(xs), dpr);
+    context.lineWidth = devicePixelStrokeWidth(normalizeLineWidth(style.lineWidth ?? 1), dpr);
     for (const item of renderCandles) {
       const candle = item.candle;
-      const x = item.x;
+      const x = alignStrokeCenter(item.x, dpr, style.lineWidth ?? 1);
       const openY = yForSeriesValue(scale, candle.open, scaleReferencePrice);
       const closeY = yForSeriesValue(scale, candle.close, scaleReferencePrice);
       const up = candle.close >= candle.open;
@@ -396,23 +425,23 @@ export class CanvasRenderer implements ChartRenderer {
         : style.downColor ?? style.color ?? theme.downCandle;
       context.strokeStyle = color;
       context.beginPath();
-      context.moveTo(Math.round(x) + 0.5, yForSeriesValue(scale, candle.high, scaleReferencePrice));
-      context.lineTo(Math.round(x) + 0.5, yForSeriesValue(scale, candle.low, scaleReferencePrice));
+      context.moveTo(x, alignStrokeCenter(yForSeriesValue(scale, candle.high, scaleReferencePrice), dpr, style.lineWidth ?? 1));
+      context.lineTo(x, alignStrokeCenter(yForSeriesValue(scale, candle.low, scaleReferencePrice), dpr, style.lineWidth ?? 1));
       context.stroke();
       const top = Math.min(openY, closeY);
       const height = Math.max(1, Math.abs(closeY - openY));
       if (up) {
-        context.strokeRect(x - bodyWidth / 2, top, bodyWidth, height);
+        context.strokeRect(devicePixelEdge(x - bodyWidth / 2, dpr), devicePixelEdge(top, dpr), bodyWidth, Math.max(1 / dpr, devicePixelLength(height, dpr)));
       } else {
         context.fillStyle = color;
-        context.fillRect(x - bodyWidth / 2, top, bodyWidth, height);
+        context.fillRect(devicePixelEdge(x - bodyWidth / 2, dpr), devicePixelEdge(top, dpr), bodyWidth, Math.max(1 / dpr, devicePixelLength(height, dpr)));
       }
     }
   }
 
-  private drawLine(context: CanvasRenderingContext2D, points: readonly Exclude<SeriesPoint, Candle>[], timeScale: TimeScale, scale: PriceScale, pane: PaneBounds, color: string, lineWidth: number, scaleReferencePrice?: number, source?: PointLodSource, breakTimes: readonly number[] = []): void {
+  private drawLine(context: CanvasRenderingContext2D, points: readonly Exclude<SeriesPoint, Candle>[], timeScale: TimeScale, scale: PriceScale, pane: PaneBounds, color: string, lineWidth: number, scaleReferencePrice?: number, source?: PointLodSource, breakTimes: readonly number[] = [], mode: ReturnType<typeof getSeriesSnapshotExperimentalMode> = "standard", dpr = 1): void {
     context.strokeStyle = color;
-    context.lineWidth = normalizeLineWidth(lineWidth);
+    context.lineWidth = devicePixelStrokeWidth(normalizeLineWidth(lineWidth), dpr);
     const breaks = new Set(breakTimes);
     const segments = splitAtTimes(points, breaks);
     for (const segment of segments) {
@@ -421,11 +450,27 @@ export class CanvasRenderer implements ChartRenderer {
         : preparePointRenderPoints(segment, timeScale, pane);
       if (renderPoints.length === 0) continue;
       context.beginPath();
-      renderPoints.forEach(({ point, x }, index) => {
-        const y = yForSeriesValue(scale, point.value, scaleReferencePrice);
-        if (index === 0) context.moveTo(x, y); else context.lineTo(x, y);
+      renderPoints.forEach(({ point, x: rawX }, index) => {
+        const x = alignStrokeCenter(rawX, dpr, lineWidth);
+        const y = alignStrokeCenter(yForSeriesValue(scale, point.value, scaleReferencePrice), dpr, lineWidth);
+        if (index === 0) context.moveTo(x, y);
+        else if (mode === "step-line") {
+          const previous = renderPoints[index - 1]!;
+          context.lineTo(x, alignStrokeCenter(yForSeriesValue(scale, previous.point.value, scaleReferencePrice), dpr, lineWidth));
+          context.lineTo(x, y);
+        } else context.lineTo(x, y);
       });
       context.stroke();
+      if (mode === "line-markers") {
+        const radius = Math.max(1.5, Math.min(4, normalizeLineWidth(lineWidth) + 0.5));
+        context.fillStyle = color;
+        for (const { point, x: rawX } of renderPoints) {
+          const x = alignStrokeCenter(rawX, dpr, lineWidth);
+          context.beginPath();
+          context.arc(x, alignStrokeCenter(yForSeriesValue(scale, point.value, scaleReferencePrice), dpr, lineWidth), radius, 0, Math.PI * 2);
+          context.fill();
+        }
+      }
     }
   }
 
@@ -777,6 +822,41 @@ function getBodyWidth(xs: readonly number[]): number {
     if (!Number.isFinite(spacing)) spacing = 12;
   }
   return Math.max(1, Math.min(18, spacing * 0.7));
+}
+
+function pixelRatio(value: number): number {
+  return Number.isFinite(value) && value > 0 ? value : 1;
+}
+
+/** Use integral backing-store pixels for thin strokes while retaining CSS geometry. */
+function devicePixelStrokeWidth(cssWidth: number, dpr: number): number {
+  const ratio = pixelRatio(dpr);
+  return Math.max(1, Math.round(normalizeLineWidth(cssWidth) * ratio)) / ratio;
+}
+
+/** Center a stroke on a backing-store pixel according to its physical width parity. */
+function alignStrokeCenter(value: number, dpr: number, cssWidth: number): number {
+  const ratio = pixelRatio(dpr);
+  const physicalWidth = Math.max(1, Math.round(normalizeLineWidth(cssWidth) * ratio));
+  const offset = physicalWidth % 2 === 1 ? 0.5 : 0;
+  return (Math.round(value * ratio - offset) + offset) / ratio;
+}
+
+function devicePixelEdge(value: number, dpr: number): number {
+  const ratio = pixelRatio(dpr);
+  return Math.round(value * ratio) / ratio;
+}
+
+function devicePixelLength(value: number, dpr: number): number {
+  const ratio = pixelRatio(dpr);
+  return Math.max(1 / ratio, Math.round(Math.max(0, value) * ratio) / ratio);
+}
+
+function meanVisibleVolume(points: readonly CandleRenderPoint[]): number {
+  let total = 0;
+  let count = 0;
+  for (const point of points) if (point.candle.volume !== undefined) { total += point.candle.volume; count += 1; }
+  return count > 0 ? total / count : 0;
 }
 
 function formatCompactAxisLabel(value: number): string {
