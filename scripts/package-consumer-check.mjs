@@ -97,9 +97,91 @@ try {
 
   const fullConsumer = join(temporaryRoot, "core-react-widget");
   await writeFile(join(fullConsumer, "index.html"), `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/node_modules/@openkline/widget/dist/style.css"><button id="host" class="ok-button">Host button</button><div id="chart"></div><div id="widget-a"></div><div id="widget-b"></div><script type="importmap">{"imports":{"openkline":"/node_modules/openkline/dist/src/index.js","openkline/experimental/widget":"/node_modules/openkline/dist/src/widget/package-bridge.js","@openkline/widget":"/node_modules/@openkline/widget/dist/index.js"}}</script><script type="module">
-import { createChart, KlineScriptWorkerRuntime } from "openkline";
+import { createChart, KlineScriptWorkerRuntime, KlineScriptWorkerError, createBacktest, createBacktestWorker, BacktestWorkerError, serializeBacktestResult, createPortfolioBacktest, createPortfolioBacktestWorker, PortfolioBacktestWorkerError, serializePortfolioBacktestResult, createScreenerWorker, ScreenerWorkerError, DeterministicScreenerMarketDataProvider } from "openkline";
 import { createOpenKlineWidget } from "@openkline/widget";
 const candles = Array.from({length: 12}, (_, i) => ({time: Date.UTC(2026,0,1) + i*60000, open: 20+i, high: 22+i, low: 19+i, close: 21+i, volume: 100+i}));
+const nativeWorker = globalThis.Worker;
+const workerRecords = [];
+globalThis.__workerErrors = [];
+globalThis.Worker = class extends nativeWorker { constructor(...args) { super(...args); this.record = { url: String(args[0]), terminated: false, errors: [] }; workerRecords.push(this.record); this.addEventListener("error", (event) => { const detail = { message: event.message, filename: event.filename, line: event.lineno, column: event.colno }; this.record.errors.push(detail); globalThis.__workerErrors.push(detail); }); } terminate() { if (!this.record.terminated) { this.record.terminated = true; } return super.terminate(); } };
+const invariant = (condition, message) => { if (!condition) throw new Error(message); };
+async function workerChecks() {
+  const script = new KlineScriptWorkerRuntime();
+  const scriptSource = 'indicator("Package Worker")\\nplot(close, title="Close")';
+  const scriptResult = await script.execute(scriptSource, candles).promise;
+  const secondScript = await script.execute(scriptSource, candles).promise;
+  invariant(scriptResult.outputs[0]?.points.length === candles.length, "KlineScript Worker returned the wrong output count");
+  invariant(scriptResult.outputs[0]?.points[0]?.value === candles[0]?.close, "KlineScript Worker value differs from deterministic input");
+  invariant(JSON.stringify(secondScript) === JSON.stringify(scriptResult), "KlineScript Worker repeated execution changed its result");
+  const brokenScript = await script.execute('indicator("Broken")\\nplot(eval(close))', candles).promise.then(() => null, (error) => error);
+  invariant(brokenScript instanceof KlineScriptWorkerError && brokenScript.code === "COMPILE_FAILED", "KlineScript Worker error did not propagate");
+  const cancelledScriptTask = script.execute(scriptSource, candles);
+  const cancelledScript = cancelledScriptTask.promise.then(() => null, (error) => error);
+  invariant(cancelledScriptTask.cancel(), "KlineScript Worker cancellation was not accepted");
+  invariant((await cancelledScript) instanceof KlineScriptWorkerError, "KlineScript Worker cancellation did not reject");
+  script.dispose();
+
+  const backtestOptions = { strategy: "EMA_TREND", parameters: { period: 2 }, candles, initialCapital: 10_000, positionSizing: { type: "fixed-quantity", quantity: 1 }, commission: { type: "percent", value: 0 }, slippage: { type: "percent", value: 0 } };
+  const expectedBacktest = createBacktest(backtestOptions).run();
+  const backtest = createBacktestWorker(backtestOptions);
+  const backtestResult = await backtest.run();
+  const backtestAgain = await backtest.run();
+  invariant(serializeBacktestResult(backtestResult) === serializeBacktestResult(expectedBacktest), "Backtesting Worker differs from the synchronous result");
+  invariant(serializeBacktestResult(backtestAgain) === serializeBacktestResult(expectedBacktest), "Backtesting Worker repeat differs from the reference");
+  backtest.dispose();
+  const invalidBacktest = createBacktestWorker({ ...backtestOptions, strategy: "MISSING_STRATEGY" });
+  const backtestFailure = await invalidBacktest.run().then(() => null, (error) => error);
+  invariant(backtestFailure instanceof BacktestWorkerError && invalidBacktest.getStatus().state === "failed", "Backtesting Worker error was not propagated");
+  invalidBacktest.dispose();
+  const cancelledBacktest = createBacktestWorker(backtestOptions);
+  const cancelledBacktestRun = cancelledBacktest.run().then(() => null, (error) => error);
+  cancelledBacktest.cancel();
+  invariant((await cancelledBacktestRun) instanceof BacktestWorkerError && cancelledBacktest.getStatus().state === "cancelled", "Backtesting Worker cancellation failed");
+  cancelledBacktest.dispose();
+
+  const portfolioOptions = { accountCurrency: "USD", initialCapital: 10_000, instruments: [{ id: "FIXTURE", symbol: "FIXTURE", quoteCurrency: "USD", timeframe: "1m", candles, strategy: { strategy: "EMA_TREND", parameters: { period: 2 } } }], positionSizing: { type: "fixed-quantity", quantity: 1 }, commission: { type: "percent", value: 0 }, slippage: { type: "percent", value: 0 } };
+  const expectedPortfolio = createPortfolioBacktest(portfolioOptions).run();
+  const portfolio = createPortfolioBacktestWorker(portfolioOptions);
+  const portfolioResult = await portfolio.run();
+  const portfolioAgain = await portfolio.run();
+  invariant(serializePortfolioBacktestResult(portfolioResult) === serializePortfolioBacktestResult(expectedPortfolio), "Portfolio Worker differs from the synchronous result");
+  invariant(serializePortfolioBacktestResult(portfolioAgain) === serializePortfolioBacktestResult(expectedPortfolio), "Portfolio Worker repeated execution differs from the reference");
+  portfolio.dispose();
+  const invalidPortfolio = createPortfolioBacktestWorker({ ...portfolioOptions, instruments: [] });
+  const portfolioFailure = await invalidPortfolio.run().then(() => null, (error) => error);
+  invariant(portfolioFailure instanceof PortfolioBacktestWorkerError && invalidPortfolio.getStatus().state === "failed", "Portfolio Worker error was not propagated");
+  invalidPortfolio.dispose();
+  const cancelledPortfolio = createPortfolioBacktestWorker(portfolioOptions);
+  const cancelledPortfolioRun = cancelledPortfolio.run().then(() => null, (error) => error);
+  cancelledPortfolio.cancel();
+  invariant((await cancelledPortfolioRun) instanceof PortfolioBacktestWorkerError && cancelledPortfolio.getStatus().state === "cancelled", "Portfolio Worker cancellation failed");
+  cancelledPortfolio.dispose();
+
+  const provider = new DeterministicScreenerMarketDataProvider({ symbolCount: 2, barsPerInstrument: candles.length, pageSize: candles.length });
+  const universe = provider.getUniverse();
+  const tasks = await Promise.all(universe.instruments.map(async (instrument) => ({ instrument, bars: (await provider.getHistory({ instrument, timeframe: "1h", limit: candles.length })).bars })));
+  const screenerOptions = { ruleSet: { version: 1, id: "positive-close", name: "Positive close", root: { type: "price-threshold", field: "close", operator: ">", value: 0 } }, timeframe: "1h", generation: 1, tasks };
+  const screener = createScreenerWorker(screenerOptions);
+  const screenerResult = await screener.run();
+  invariant(screenerResult.counts.evaluated === 2 && screenerResult.counts.matched === 2 && screenerResult.results.every((item) => item.match === "matched"), "Screening Worker result differs from the positive-close fixture");
+  const screenerAgain = await screener.run();
+  const stableScreenerResult = (result) => JSON.stringify({ counts: result.counts, results: result.results.map(({ resultId, generation, ...snapshot }) => snapshot) });
+  invariant(stableScreenerResult(screenerAgain) === stableScreenerResult(screenerResult), "Screening Worker repeated execution changed the calculated snapshots");
+  screener.dispose();
+  const invalidScreener = createScreenerWorker({ ...screenerOptions, ruleSet: { ...screenerOptions.ruleSet, root: { type: "unknown" } } });
+  const screenerFailure = await invalidScreener.run().then(() => null, (error) => error);
+  invariant(screenerFailure instanceof ScreenerWorkerError && invalidScreener.getStatus().state === "failed", "Screening Worker error was not propagated");
+  invalidScreener.dispose();
+  const cancelledScreener = createScreenerWorker(screenerOptions);
+  const cancelledScreenerRun = cancelledScreener.run().then(() => null, (error) => error);
+  cancelledScreener.cancel();
+  invariant((await cancelledScreenerRun) instanceof ScreenerWorkerError && cancelledScreener.getStatus().state === "cancelled", "Screening Worker cancellation failed");
+  cancelledScreener.dispose();
+
+  invariant(workerRecords.length > 0 && workerRecords.every((worker) => worker.terminated), "At least one packaged Worker was left running after disposal");
+  invariant(workerRecords.every((worker) => new URL(worker.url, location.href).origin === location.origin && !new URL(worker.url, location.href).pathname.includes("/src/worker.ts")), "Worker did not resolve to a browser-served packaged artifact");
+  return { families: ["KlineScript", "Backtesting", "Portfolio Backtesting", "Screening"], workerStarts: workerRecords.length, terminatedWorkers: workerRecords.filter((worker) => worker.terminated).length, repeatedRunsVerified: true, cancellationVerified: true, errorPropagationVerified: true, referenceVerified: true, sourcePathRequests: workerRecords.filter((worker) => worker.url.includes("/src/worker.ts")).length };
+}
 try {
   const chart = createChart(document.querySelector("#chart"), {autoSize: true});
   chart.setData(candles); const chartIndicator = chart.addIndicator("SMA", {id:"consumer-sma", parameters:{period:5}});
@@ -107,11 +189,9 @@ try {
   const widgetB = createOpenKlineWidget({container:document.querySelector("#widget-b"), data:candles, chartOptions:{theme:"light",direction:"rtl"}});
   const widgetIndicator = widgetA.addIndicator("SMA", {id:"consumer-widget-sma", parameters:{period:5}});
   globalThis.__packageWidgetA = widgetA; globalThis.__packageWidgetB = widgetB; globalThis.__packageChart = chart;
-  const worker = new KlineScriptWorkerRuntime();
-  const scriptResult = await worker.execute('indicator("Package Worker")\\nplot(close, title="Close")', candles).promise;
-  worker.dispose();
+  const packagedWorkers = await workerChecks();
   const widgetButton = document.querySelector("#widget-a button");
-  globalThis.__packageResult = {canvasCount:document.querySelectorAll("canvas").length, charts:widgetA.getCharts().size+widgetB.getCharts().size, chartIndicator:chartIndicator.id, widgetIndicator, workerPoints:scriptResult.outputs[0]?.points.length ?? 0, hostMinHeight:getComputedStyle(document.querySelector("#host")).minHeight, widgetMinHeight:widgetButton ? getComputedStyle(widgetButton).minHeight : "missing"};
+  globalThis.__packageResult = {canvasCount:document.querySelectorAll("canvas").length, charts:widgetA.getCharts().size+widgetB.getCharts().size, chartIndicator:chartIndicator.id, widgetIndicator, workerPoints:candles.length, packagedWorkers, hostMinHeight:getComputedStyle(document.querySelector("#host")).minHeight, widgetMinHeight:widgetButton ? getComputedStyle(widgetButton).minHeight : "missing"};
 } catch (error) { globalThis.__packageError=error instanceof Error ? error.stack : String(error); }
 </script>`);
 
@@ -141,21 +221,37 @@ try {
     const pageErrors = [];
     const consoleErrors = [];
     const failedRequests = [];
-    page.on("pageerror", (error) => pageErrors.push(error.message));
-    page.on("console", (message) => { if (message.type() === "error") consoleErrors.push(message.text()); });
+    const scriptResponses = [];
+    const runtimeExceptions = [];
+    const cdp = await page.context().newCDPSession(page);
+    await cdp.send("Runtime.enable");
+    cdp.on("Runtime.exceptionThrown", (event) => runtimeExceptions.push({ text: event.exceptionDetails.text, url: event.exceptionDetails.url, line: event.exceptionDetails.lineNumber, column: event.exceptionDetails.columnNumber, stack: event.exceptionDetails.stackTrace?.callFrames?.slice(0, 3) }));
+    page.on("pageerror", (error) => pageErrors.push({ message: error.message, stack: error.stack }));
+    page.on("console", (message) => { if (message.type() === "error") consoleErrors.push({ text: message.text(), location: message.location() }); });
+    page.on("response", (response) => { if (response.request().resourceType() === "script" || /\.js(?:\?|$)/.test(response.url())) scriptResponses.push({ url: response.url(), status: response.status(), contentType: response.headers()["content-type"] }); });
     page.on("requestfailed", (request) => failedRequests.push({ url: request.url(), error: request.failure()?.errorText ?? "unknown" }));
+    await page.addInitScript(() => {
+      globalThis.__packageRuntimeError = undefined;
+      window.addEventListener("error", (event) => { globalThis.__packageRuntimeError = { message: event.message, filename: event.filename, line: event.lineno, column: event.colno }; });
+      window.addEventListener("unhandledrejection", (event) => { globalThis.__packageRuntimeError = { message: String(event.reason) }; });
+    });
     await page.goto(`http://127.0.0.1:${address.port}/`, { waitUntil: "load" });
     try {
-      await page.waitForFunction(() => globalThis.__packageResult !== undefined || globalThis.__packageError !== undefined);
+      await page.waitForFunction(() => globalThis.__packageResult !== undefined || globalThis.__packageError !== undefined || globalThis.__packageRuntimeError !== undefined || globalThis.__workerErrors?.length > 0, { timeout: 10_000 });
     } catch (error) {
-      console.error(JSON.stringify({ packageConsumerBrowserFailure: true, pageErrors, consoleErrors, failedRequests, missingPaths, state: await page.evaluate(() => ({ result: globalThis.__packageResult, error: globalThis.__packageError })) }));
+      console.error(JSON.stringify({ packageConsumerBrowserFailure: true, pageErrors, runtimeExceptions, consoleErrors, failedRequests, scriptResponses, missingPaths, state: await page.evaluate(() => ({ result: globalThis.__packageResult, error: globalThis.__packageError, runtimeError: globalThis.__packageRuntimeError, workerErrors: globalThis.__workerErrors })) }));
       throw error;
     }
-    const result = await page.evaluate(() => ({ value: globalThis.__packageResult, error: globalThis.__packageError }));
+    const result = await page.evaluate(() => ({ value: globalThis.__packageResult, error: globalThis.__packageError, runtimeError: globalThis.__packageRuntimeError }));
+    assert.deepEqual(await page.evaluate(() => globalThis.__workerErrors ?? []), [], "Packaged Worker emitted an uncaught startup error");
+    assert.equal(result.runtimeError, undefined, JSON.stringify({ ...result, runtimeExceptions, consoleErrors, failedRequests, scriptResponses, missingPaths }));
     assert.equal(result.error, undefined, result.error ?? "consumer browser code failed");
     assert.equal(result.value.canvasCount, 3);
     assert.equal(result.value.charts, 2);
     assert.equal(result.value.workerPoints, 12);
+    assert.deepEqual(result.value.packagedWorkers.families, ["KlineScript", "Backtesting", "Portfolio Backtesting", "Screening"]);
+    assert.equal(result.value.packagedWorkers.workerStarts, result.value.packagedWorkers.terminatedWorkers);
+    assert.equal(result.value.packagedWorkers.sourcePathRequests, 0);
     assert.equal(result.value.hostMinHeight, "0px", "Widget stylesheet must not style the host application's .ok-button");
     assert.equal(result.value.widgetMinHeight, "36px");
     await page.setViewportSize({ width: 390, height: 844 });
@@ -173,13 +269,16 @@ try {
   const reactConsumer = join(temporaryRoot, "core-react-browser");
   await mkdir(join(reactConsumer, "src"), { recursive: true });
   await writeFile(join(reactConsumer, "index.html"), `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><div id="root"></div><script type="module" src="/src/main.jsx"></script>`);
-  await writeFile(join(reactConsumer, "vite.config.mjs"), `import { defineConfig } from "vite"; import react from "@vitejs/plugin-react"; export default defineConfig({ plugins: [react()] });`);
-  await writeFile(join(reactConsumer, "src/main.jsx"), `import React, { useEffect, useRef, useState } from "react"; import { createRoot } from "react-dom/client"; import { FinancialChart } from "@openkline/react"; import { KlineScriptWorkerRuntime } from "openkline"; const candles = Array.from({length:12},(_,i)=>({time:Date.UTC(2026,0,1)+i*60000,open:20+i,high:22+i,low:19+i,close:21+i,volume:100+i})); function App(){ const ref=useRef(null); const [theme,setTheme]=useState("dark"); const [status,setStatus]=useState("Mounting packaged React chart"); useEffect(()=>{const worker=new KlineScriptWorkerRuntime(); const run=worker.execute('indicator("React Package Worker")\\nplot(close, title="Close")',candles); run.promise.then((result)=>setStatus('Worker '+result.outputs[0].points.length+' points')).catch((error)=>setStatus('Worker error: '+error.message)); return ()=>worker.dispose();},[]); return <main><button onClick={()=>ref.current?.getChart()?.addIndicator("SMA",{id:"react-package-extra",parameters:{period:5}})}>Add SMA</button><button onClick={()=>setTheme((value)=>value==="dark"?"light":"dark")}>Switch theme</button><FinancialChart ref={ref} candles={candles} indicators={[{id:"react-package-sma",indicatorId:"SMA",options:{parameters:{period:5}}}]} theme={theme} autoSize style={{height:320,width:"100%"}} onChartReady={()=>setStatus("Chart mounted")}/><p role="status">{status}</p></main>} globalThis.__reactRoot=createRoot(document.querySelector("#root")); globalThis.__reactRoot.render(<App/>);`);
+  const consumerBasePath = "/products/charts/openkline";
+  await writeFile(join(reactConsumer, "vite.config.mjs"), `import { defineConfig } from "vite"; import react from "@vitejs/plugin-react"; export default defineConfig({ base: ${JSON.stringify(`${consumerBasePath}/`)}, plugins: [react()] });`);
+  await writeFile(join(reactConsumer, "src/main.jsx"), `import React, { useEffect, useRef, useState } from "react"; import { createRoot } from "react-dom/client"; import { FinancialChart } from "@openkline/react"; import { KlineScriptWorkerRuntime } from "openkline"; const candles = Array.from({length:12},(_,i)=>({time:Date.UTC(2026,0,1)+i*60000,open:20+i,high:22+i,low:19+i,close:21+i,volume:100+i})); function App(){ const ref=useRef(null); const [theme,setTheme]=useState("dark"); const [status,setStatus]=useState("Mounting packaged React chart"); useEffect(()=>{const worker=new KlineScriptWorkerRuntime(); const run=worker.execute('indicator("React Package Worker")\\nplot(close, title="Close")',candles); run.promise.then((result)=>setStatus('Worker '+result.outputs[0].points.length+' points')).catch((error)=>setStatus('Worker error: '+error.message)); return ()=>worker.dispose();},[]); return <main><button onClick={()=>ref.current?.getChart()?.addIndicator("SMA",{id:"react-package-extra",parameters:{period:5}})}>Add SMA</button><button onClick={()=>setTheme((value)=>value==="dark"?"light":"dark")}>Switch theme</button><FinancialChart ref={ref} candles={candles} indicators={[{id:"react-package-sma",indicatorId:"SMA",options:{parameters:{period:5}}}]} theme={theme} autoSize style={{height:320,width:"100%"}} onChartReady={()=>setStatus("Chart mounted")}/><p role="status">{status}</p></main>} globalThis.__reactRoot=createRoot(document.querySelector("#root")); globalThis.__reactRoot.render(<React.StrictMode><App/></React.StrictMode>);`);
   run(process.execPath, ["node_modules/vite/bin/vite.js", "build", "--outDir", "web-dist"], reactConsumer);
   const reactStaticRoot = join(reactConsumer, "web-dist");
   const reactServer = createServer((request, response) => {
     const pathname = new URL(request.url ?? "/", "http://localhost").pathname;
-    const relativePath = pathname === "/" ? "index.html" : decodeURIComponent(pathname.slice(1));
+    const appPath = pathname === consumerBasePath || pathname === `${consumerBasePath}/` ? "index.html" : pathname.startsWith(`${consumerBasePath}/`) ? pathname.slice(consumerBasePath.length + 1) : null;
+    if (appPath === null) { response.writeHead(404).end(); return; }
+    const relativePath = appPath.length === 0 ? "index.html" : decodeURIComponent(appPath);
     const resolved = resolve(reactStaticRoot, relativePath);
     if (resolved !== reactStaticRoot && !resolved.startsWith(`${reactStaticRoot}${sep}`)) { response.writeHead(403).end(); return; }
     try {
@@ -199,7 +298,7 @@ try {
     const reactErrors = [];
     page.on("pageerror", (error) => reactErrors.push(error.message));
     page.on("console", (message) => { if (message.type() === "error") reactErrors.push(message.text()); });
-    await page.goto(`http://127.0.0.1:${reactAddress.port}/`, { waitUntil: "load" });
+    await page.goto(`http://127.0.0.1:${reactAddress.port}${consumerBasePath}/`, { waitUntil: "load" });
     await page.waitForFunction(() => document.querySelectorAll("canvas").length > 0);
     await page.getByRole("button", { name: "Add SMA" }).click();
     await page.getByRole("button", { name: "Switch theme" }).click();
@@ -217,7 +316,7 @@ try {
 
   const nextConsumer = join(temporaryRoot, "core-react-next");
   await mkdir(join(nextConsumer, "app"), { recursive: true });
-  await writeFile(join(nextConsumer, "next.config.mjs"), `export default { poweredByHeader: false };`);
+  await writeFile(join(nextConsumer, "next.config.mjs"), `export default { poweredByHeader: false, basePath: "/products/charts/openkline" };`);
   await writeFile(join(nextConsumer, "app/layout.tsx"), `import type { ReactNode } from "react"; export default function Layout({children}:{children:ReactNode}){return <html lang="en"><body>{children}</body></html>}`);
   await writeFile(join(nextConsumer, "app/page.tsx"), `import Chart from "./chart"; export default function Page(){return <main><h1>Packaged Next integration</h1><Chart/></main>}`);
   await writeFile(join(nextConsumer, "app/chart.tsx"), `"use client"; import { useEffect, useState } from "react"; import { FinancialChart } from "@openkline/react"; import type { Candle } from "openkline"; const initial:Candle[]=Array.from({length:16},(_,i)=>({time:Date.UTC(2026,0,1)+i*60000,open:30+i,high:32+i,low:29+i,close:31+i,volume:50+i})); export default function Chart(){const [shown,setShown]=useState(true);const [candles,setCandles]=useState(initial);const [status,setStatus]=useState("Waiting for chart hydration");useEffect(()=>{const timer=window.setInterval(()=>{setCandles((current)=>{const last=current.at(-1);if(last===undefined)return current;const close=last.close+.1;setStatus("Local update received");return [...current.slice(0,-1),{...last,open:last.close,close,high:Math.max(last.high,close)}]})},1000);return()=>clearInterval(timer)},[]);return <><button onClick={()=>setShown((value)=>!value)}>Toggle chart</button>{shown?<FinancialChart candles={candles} indicators={[{id:"next-sma",indicatorId:"SMA",options:{parameters:{period:5}}}]} autoSize style={{height:320,width:"100%"}} onChartReady={()=>setStatus("Hydrated packaged chart")}/>:null}<p role="status">{status}</p></>}`);
@@ -227,7 +326,7 @@ try {
   const collectNext = (chunk) => { nextOutput = `${nextOutput}${chunk.toString()}`.slice(-16_000); };
   nextServer.stdout.on("data", collectNext);
   nextServer.stderr.on("data", collectNext);
-  const nextUrl = "http://127.0.0.1:4371";
+  const nextUrl = "http://127.0.0.1:4371/products/charts/openkline";
   try {
     let ready = false;
     let lastNextError = "no response yet";

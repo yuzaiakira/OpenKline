@@ -69,7 +69,13 @@ export class PortfolioBacktestWorkerSession implements PortfolioBacktestWorkerAp
   private assertAlive(): void { if (this.disposed) throw new PortfolioBacktestWorkerError("WORKER_DISPOSED", "Portfolio backtest Worker runtime was disposed"); }
 }
 
-export function defaultPortfolioBacktestWorkerFactory(): PortfolioBacktestWorkerLike { const WorkerConstructor = globalThis.Worker; if (WorkerConstructor === undefined) throw new Error("No Worker implementation is available"); return new WorkerConstructor(new URL("./worker.js", import.meta.url), { type: "module" }) as unknown as PortfolioBacktestWorkerLike; }
+export function defaultPortfolioBacktestWorkerFactory(): PortfolioBacktestWorkerLike {
+  if (typeof Worker === "undefined") throw new Error("No Worker implementation is available");
+  // Keep the worker constructor and URL adjacent so production bundlers can
+  // discover and emit this module worker instead of turning its source into a
+  // data URL with unresolved relative imports.
+  return new Worker(new URL("./worker.js", import.meta.url), { type: "module" }) as unknown as PortfolioBacktestWorkerLike;
+}
 function cloneOptions(options: PortfolioBacktestWorkerRunOptions): PortfolioBacktestWorkerRunOptions {
   return {
     ...options,

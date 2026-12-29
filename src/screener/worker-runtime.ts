@@ -83,5 +83,8 @@ export class ScreenerWorkerSession implements ScreenerWorkerApi {
 
 function cloneOptions(options: ScreenerWorkerRunOptions): ScreenerWorkerRunOptions { return { ...options, ruleSet: structuredCloneSafe(options.ruleSet), tasks: options.tasks.map((task) => ({ instrument: { ...task.instrument }, bars: task.bars.map((bar) => ({ ...bar, candle: { ...bar.candle } })) })) }; }
 function structuredCloneSafe<T>(value: T): T { return JSON.parse(JSON.stringify(value)) as T; }
-function defaultScreenerWorkerFactory(): ScreenerWorkerLike { const WorkerConstructor = globalThis.Worker; if (WorkerConstructor === undefined) throw new Error("No Worker implementation is available"); return new WorkerConstructor(new URL("./worker.js", import.meta.url), { type: "module" }) as unknown as ScreenerWorkerLike; }
+function defaultScreenerWorkerFactory(): ScreenerWorkerLike {
+  if (typeof Worker === "undefined") throw new Error("No Worker implementation is available");
+  return new Worker(new URL("./worker.js", import.meta.url), { type: "module" }) as unknown as ScreenerWorkerLike;
+}
 
