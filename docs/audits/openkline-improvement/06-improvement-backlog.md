@@ -455,3 +455,51 @@ verification, and compatibility results are recorded in
   before a release recommendation. Browser compatibility project shards are
   complete with the documented existing skips. No packages were published and
   no release was created.
+
+## Task 14 status update
+
+Task 14 evidence is recorded in
+[`19-task-14-implementation-and-verification.md`](19-task-14-implementation-and-verification.md).
+
+- **Local package boundaries — VERIFIED.** Clean tarball consumers executed all
+  four packaged Worker families (KlineScript, backtesting, portfolio
+  backtesting, screening), including repeated results, independent references,
+  error propagation, cancellation where supported, and termination. The
+  React/Vite Worker consumer and packaged Next consumer also mounted below
+  `/products/charts/openkline/`. Archive SHA-256 values and sizes are in the
+  Task 14 report. Artifacts remain local and unpublished.
+- **Documentation app — COMPLETE for the local static candidate.** The app has
+  32 documentation routes, an API index generated from 1,155 Core root
+  exports, 35 interactive example routes, search, Persian RTL, and a real
+  chart-first Playground. Root and two nested base paths, route refresh,
+  static assets, generated templates, and browser/accessibility checks pass.
+  `npm run docs:dev` is the local review command. Publication and hosted
+  deployment remain separate decisions.
+- **Framework examples — VERIFIED in Chromium.** Vanilla JavaScript,
+  TypeScript, React, Vue, Nuxt, Svelte, and Angular all mounted a real chart,
+  exercised indicator/drawing/theme controls, received a deterministic update,
+  resized to a mobile viewport, and reported no browser errors. Vite, Nuxt,
+  and Angular test caches are isolated outside the source examples.
+- **API reference and generated code — VERIFIED within stated boundaries.**
+  The generated API index covers the current protected root exports and
+  declaration signatures. The eight framework templates compile syntactically
+  in the example checks and use consumer-facing package imports. They do not
+  establish package publication or support beyond the recorded local consumer
+  matrix.
+- **Browser compatibility — PARTIAL / HOST-BLOCKED.** The Core and React
+  aggregate compatibility commands ran available Firefox and Mobile Chrome
+  coverage. WebKit and Mobile Safari emulation could not start because this
+  host lacks `libicu74` and `libflite1`; system packages were not changed. The
+  React aggregate had one transient Next chunk request failure; the exact
+  Indicator Explorer case passed by itself on a fresh isolated port. A fully
+  clean five-project aggregate is not claimed. Physical-device and
+  screen-reader verification remain unavailable.
+- **Performance — PARTIAL.** Static docs chunk measurements and the 35-route,
+  mobile viewport, lazy-preview, and disposal checks are recorded in the Task
+  14 report. The main Core engine chunk remains large; no broad bundle split or
+  unverified performance target is claimed. Existing synchronous correction,
+  append, dense-navigation, and drawing-heavy objectives remain tracked.
+- **Task 15 development — GO for independent development work.** This does not
+  authorize publication, stable adoption of the experimental Widget API,
+  commercial redistribution, or hosted deployment. Owner-controlled license,
+  provenance, package release, and deployment decisions stay open.

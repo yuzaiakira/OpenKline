@@ -1,0 +1,25 @@
+{
+  "name": "openkline-documentation-local-app",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "prepare:content": "node ../../scripts/prepare-documentation.mjs",
+    "build": "npm run prepare:content && vite build && node ../../scripts/documentation-static-routes.mjs",
+    "check": "tsc --noEmit -p tsconfig.json",
+    "dev": "npm run prepare:content && vite --host 127.0.0.1 --port 4210 --strictPort",
+    "preview": "vite preview --host 127.0.0.1 --port 4210 --strictPort",
+    "verify": "npm run check && npm run build && node ../../scripts/verify-documentation.mjs"
+  },
+  "dependencies": {
+    "openkline": "file:../..",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  },
+  "devDependencies": {
+    "@types/react": "19.3.0",
+    "@types/react-dom": "19.3.0",
+    "@vitejs/plugin-react": "6.4.0",
+    "typescript": "5.9.3",
+    "vite": "8.4.6"
+  }
+}

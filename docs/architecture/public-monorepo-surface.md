@@ -13,6 +13,7 @@ experimental, internal, or excluded from npm archives.
 | Widget | `src/widget/`, `packages/widget/`, `examples/vanilla/widget-*`, integration examples, and Widget browser tests | Public experimental/embedded UI surface | Unpublished `@openkline/widget` candidate forwards the existing implementation through `openkline/experimental/widget`; no stability is implied |
 | Research and execution | `src/research-execution/`, `src/optimization/`, `src/paper-trading/`, `src/portfolio-backtesting/`, related tests/docs | Public experimental/research surface | No separate alpha package; paper trading is simulated and no broker is supplied |
 | Examples | `examples/vanilla/`, `examples/shared/`, Next example | Public examples; external data providers remain the provider's responsibility | Not included in Core/React tarballs |
+| Documentation application | `examples/documentation/` and documentation build/verification scripts | Local static documentation and interactive reference app | Private app dependencies; not part of Core, React, or Widget package archives |
 | Tests and verification | `tests/`, `scripts/`, `docker/`, `.github/` | Public engineering and CI support | Not runtime API; workflows must be hardened for untrusted PRs |
 | Documentation and evidence | `docs/`, root community files | Public documentation/history, with historical evidence clearly labeled | Review local paths, identities, screenshots, and third-party attributions |
 
@@ -30,6 +31,11 @@ experimental, internal, or excluded from npm archives.
   Widget and research modules remain experimental; compatibility limits must
   be stated in API documentation. The Widget bridge does not add declarations
   to the protected `src/index.ts` root surface.
+- The documentation app is a separate Vite/React static build. It reads the
+  repository's first-party guides, generates an API index from Core
+  declarations, and bundles its own React/Vite runtime. It is not imported by
+  Core, the React adapter, Widget, or the Next.js application. Static routes
+  and asset bases are checked for root and nested hosting paths.
 - KlineScript is a restricted synchronous interpreter, not an OS-level
   sandbox. Trusted plugins are in-process code. Hosts handling untrusted users
   need a separately controlled process or Worker boundary.

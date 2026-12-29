@@ -1,25 +1,62 @@
 #!/usr/bin/env node
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
+import { cp, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
+import { existsSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { pathToFileURL } from "node:url";
 import { chromium } from "@playwright/test";
 
 const root = new URL("..", import.meta.url).pathname;
 const projects = [
   { name: "Vanilla", directory: "vanilla", command: "start", url: "http://127.0.0.1:4200" },
-  { name: "TypeScript", directory: "typescript", command: "dev", url: "http://127.0.0.1:4201" },
-  { name: "React", directory: "react", command: "dev", url: "http://127.0.0.1:4202" },
-  { name: "Vue", directory: "vue", command: "dev", url: "http://127.0.0.1:4203" },
-  { name: "Nuxt", directory: "nuxt", command: "dev", url: "http://127.0.0.1:4204" },
-  { name: "Svelte", directory: "svelte", command: "dev", url: "http://127.0.0.1:4205" },
-  { name: "Angular", directory: "angular", command: "start", url: "http://127.0.0.1:4206" },
+  { name: "TypeScript", directory: "typescript", command: "dev", url: "http://127.0.0.1:4201", vite: true },
+  { name: "React", directory: "react", command: "dev", url: "http://127.0.0.1:4202", vite: true },
+  { name: "Vue", directory: "vue", command: "dev", url: "http://127.0.0.1:4203", vite: true },
+  { name: "Nuxt", directory: "nuxt", command: "dev", url: "http://127.0.0.1:4204", isolatedBuild: true },
+  { name: "Svelte", directory: "svelte", command: "dev", url: "http://127.0.0.1:4205", vite: true },
+  { name: "Angular", directory: "angular", command: "start", url: "http://127.0.0.1:4206", isolatedWorkspace: true },
 ];
+const selectedName = process.env.OPENKLINE_FRAMEWORK_EXAMPLE?.toLowerCase();
+const selectedProjects = selectedName === undefined ? projects : projects.filter((project) => project.name.toLowerCase() === selectedName || project.directory === selectedName);
+if (selectedProjects.length === 0) throw new Error(`Unknown framework example: ${selectedName}`);
 
 const browser = await chromium.launch({ headless: true });
+const isolatedCache = await mkdtemp(join(tmpdir(), "openkline-framework-vite-"));
 const results = [];
 try {
-  for (const project of projects) {
-    const cwd = `${root}examples/integrations/${project.directory}`;
-    const child = spawn("npm", ["run", project.command], { cwd, detached: true, stdio: ["ignore", "pipe", "pipe"] });
+  for (const project of selectedProjects) {
+    const sourceDirectory = join(root, "examples/integrations", project.directory);
+    let cwd = sourceDirectory;
+    let args = ["run", project.command];
+    if (project.vite) {
+      const configPath = join(isolatedCache, `${project.directory}.config.mjs`);
+      const sourceConfig = join(cwd, "vite.config.ts");
+      const sourceImport = existsSync(sourceConfig) ? `import config from ${JSON.stringify(pathToFileURL(sourceConfig).href)};\n` : "const config = {};\n";
+      const isolatedConfig = `${sourceImport}export default { ...config, cacheDir: ${JSON.stringify(join(isolatedCache, project.directory))} };\n`;
+      await writeFile(configPath, isolatedConfig, "utf8");
+      args = [...args, "--", "--config", configPath];
+    }
+    const env = { ...process.env };
+    if (project.isolatedBuild) {
+      env.OPENKLINE_FRAMEWORK_BUILD_DIR = join(isolatedCache, `${project.directory}-build`);
+      env.OPENKLINE_FRAMEWORK_VITE_CACHE_DIR = join(isolatedCache, `${project.directory}-vite-cache`);
+    }
+    let executable = "npm";
+    if (project.isolatedWorkspace) {
+      cwd = join(isolatedCache, `${project.directory}-workspace`);
+      await mkdir(cwd, { recursive: true });
+      await cp(join(sourceDirectory, "src"), join(cwd, "src"), { recursive: true });
+      for (const entry of ["tsconfig.json", "tsconfig.app.json"]) await writeFile(join(cwd, entry), await readFile(join(sourceDirectory, entry)));
+      await symlink(join(sourceDirectory, "node_modules"), join(cwd, "node_modules"));
+      const workspace = JSON.parse(await readFile(join(sourceDirectory, "angular.json"), "utf8"));
+      workspace.cli = { ...workspace.cli, cache: { ...workspace.cli?.cache, path: join(isolatedCache, `${project.directory}-cache`) } };
+      await writeFile(join(cwd, "angular.json"), `${JSON.stringify(workspace, null, 2)}\n`, "utf8");
+      executable = process.execPath;
+      args = [join(sourceDirectory, "node_modules/@angular/cli/bin/ng.js"), "serve", "--host", "127.0.0.1", "--port", "4206", "--configuration", "development"];
+    }
+    const child = spawn(executable, args, { cwd, env, detached: true, stdio: ["ignore", "pipe", "pipe"] });
     let serverOutput = "";
     const collect = (chunk) => { serverOutput = `${serverOutput}${chunk.toString()}`.slice(-16_000); };
     child.stdout.on("data", collect);
@@ -31,7 +68,12 @@ try {
       page.on("pageerror", (error) => errors.push(error.message));
       page.on("console", (message) => { if (message.type() === "error") errors.push(message.text()); });
       await page.goto(project.url, { waitUntil: "load" });
-      await page.waitForFunction(() => document.querySelectorAll("canvas").length > 0);
+      try {
+        await page.waitForFunction(() => document.querySelectorAll("canvas").length > 0);
+      } catch (error) {
+        const body = await page.locator("body").innerText().catch(() => "<body unavailable>");
+        throw new Error(`${project.name}: chart did not mount; page=${JSON.stringify(body.slice(0, 1_000))}; errors=${JSON.stringify(errors)}; server=${serverOutput}`, { cause: error });
+      }
       const canvasCount = await page.locator("canvas").count();
       await page.getByRole("button", { name: "Add SMA", exact: true }).click();
       await page.getByRole("button", { name: "Start trend line", exact: true }).click();
@@ -69,6 +111,7 @@ try {
   }
 } finally {
   await browser.close();
+  await rm(isolatedCache, { recursive: true, force: true });
 }
 console.log(JSON.stringify({ frameworkExamples: results }, null, 2));
 

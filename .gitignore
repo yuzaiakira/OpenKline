@@ -17,6 +17,15 @@ artifacts/
 .next-task10-compat/
 .next-task121*/
 .next-task13*/
+.next-task14*/
 examples/integrations/**/.nuxt/
 examples/integrations/**/.output/
 examples/integrations/**/.angular/
+examples/documentation/node_modules/
+examples/documentation/dist*/
+examples/documentation/public/content/
+examples/documentation/public/content-tree/
+examples/documentation/public/api-reference.json
+examples/documentation/public/search-index.json
+examples/documentation/public/examples.json
+examples/documentation/public/reference-documents.json
