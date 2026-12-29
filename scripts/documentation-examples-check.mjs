@@ -119,6 +119,7 @@ try {
     assert.match(await page.locator(".example-detail h1").innerText(), new RegExp(example.title.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")));
     assert.ok(await page.locator(".example-preview canvas").count() >= 1, `${example.id} mounted a live preview`);
     if (example.id === "replay") await page.screenshot({ path: join(evidence, "example-replay-desktop.png") });
+    if (example.group === "Experimental chart styles") await page.screenshot({ path: join(evidence, `example-${example.id}-desktop.png`), animations: "disabled" });
     routeResults.push(example.id);
   }
 
@@ -140,7 +141,8 @@ try {
   await page.locator(".example-action-status").filter({ hasText: "Earlier deterministic history loaded" }).waitFor();
   await openClientRoute("/examples/22-replay/");
   await page.getByRole("button", { name: "Step replay" }).click();
-  await page.locator(".example-action-status").filter({ hasText: "Replay stepped" }).waitFor();
+  try { await page.locator(".example-action-status").filter({ hasText: "Replay stepped" }).waitFor(); }
+  catch (error) { console.error(JSON.stringify({ failedAction: "replay-step", status: await page.locator(".example-action-status").allInnerTexts(), errors })); throw error; }
   await page.getByRole("button", { name: "Exit replay" }).click();
   await page.locator(".example-action-status").filter({ hasText: "Replay exited" }).waitFor();
   await openClientRoute("/examples/23-plugin-lifecycle/");

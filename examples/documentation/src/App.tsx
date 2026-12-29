@@ -29,7 +29,7 @@ function ExampleDetail({ example, theme, locale, navigate }: { readonly example:
   const [copied, setCopied] = useState(false);
   const [chart, setChart] = useState<Chart | null>(null);
   const [series, setSeries] = useState<SeriesApi<SeriesPoint> | null>(null);
-  const candles = fixtureCandles(example.id.length * 119, 130, example.group === "Performance" ? "volatile" : "trend");
+  const candles = useMemo(() => fixtureCandles(example.id.length * 119, 130, example.group === "Performance" ? "volatile" : "trend"), [example.id, example.group]);
   const code = generateExampleCode(example, JSON.stringify(candles, null, 2));
   async function copy(): Promise<void> {
     try { await navigator.clipboard.writeText(code); setCopied(true); window.setTimeout(() => setCopied(false), 1300); }
@@ -39,7 +39,7 @@ function ExampleDetail({ example, theme, locale, navigate }: { readonly example:
     <div className="page-kicker">{example.group} · runnable preview</div>
     <h1>{example.title}</h1>
     <p className="page-lead">{example.description}</p>
-    <div className="example-preview"><div className="preview-toolbar"><span><i className="status-dot" /> Deterministic local fixture · {example.style}</span><button className="text-button" onClick={() => navigate(routeHref("playground"))}>Open in Playground ↗</button></div><DemoChart key={example.id} type={example.style as never} theme={theme} direction={locale === "fa" ? "rtl" : "ltr"} candles={candles} height={380} indicators={example.indicators} showVolume={Boolean(example.volume)} secondSeries={Boolean(example.secondSeries)} customIndicator={example.id === "custom-indicator"} onReady={setChart} onSeriesReady={setSeries} /></div>
+    <div className="example-preview"><div className="preview-toolbar"><span><i className="status-dot" /> Deterministic local fixture · {example.style}{["step-line", "line-markers", "high-low", "high-low-close", "price-columns", "equivolume"].includes(example.style) ? " · experimental" : ""}</span><button className="text-button" onClick={() => navigate(routeHref("playground") + "?style=" + encodeURIComponent(example.style))}>Open in Playground ↗</button></div><DemoChart key={example.id} type={example.style as never} theme={theme} direction={locale === "fa" ? "rtl" : "ltr"} candles={candles} height={380} indicators={example.indicators} showVolume={Boolean(example.volume)} secondSeries={Boolean(example.secondSeries)} customIndicator={example.id === "custom-indicator"} onReady={setChart} onSeriesReady={setSeries} /></div>
     <Suspense fallback={null}><ExampleActions exampleId={example.id} chart={chart} series={series} candles={candles} style={example.style as never} /></Suspense>
     <div className="example-content-grid"><section><h2>What this example demonstrates</h2><ul><li>Validated time-aligned input and a visible chart created with the public Core package.</li><li>{example.indicators?.length ? "Indicator registry entries: " + example.indicators.join(", ") + "." : "The source candle timestamps and OHLC values remain the host application's data."}</li><li>Mounting and disposal are explicit. The fixture is simulated and is not a live quote.</li></ul><div className="callout"><strong>Package status</strong><span>Integration snippets use the local unpublished package candidates described in the installation guide.</span></div></section><section><div className="code-heading"><h2>Source · {example.framework ?? "JavaScript"}</h2><button className="secondary-button small-button" onClick={() => void copy()}>{copied ? "Copied" : "Copy"}</button></div><pre className="example-code" dir="ltr"><code>{code}</code></pre><p className="muted-copy">Required package: <code>{example.id === "widget" ? "@openkline/widget + openkline" : "openkline"}</code>{example.framework ? " and the " + example.framework + " runtime" : ""}. The fixture is local and simulated.</p></section></div>
   </div>;
@@ -76,7 +76,7 @@ export default function App(): JSX.Element {
     const parsed = new URL(target, window.location.origin);
     const relative = parsed.pathname.startsWith(base.pathname) ? parsed.pathname.slice(base.pathname.length) : parsed.pathname.replace(/^\/+/, "");
     const normalized = relative.replace(/\/+$/, "");
-    const url = target.startsWith("#") ? target : routeHref(normalized);
+    const url = target.startsWith("#") ? target : routeHref(normalized) + parsed.search;
     if (target.startsWith("#")) { window.history.pushState(null, "", window.location.pathname + target); document.getElementById(decodeURIComponent(target.slice(1)))?.scrollIntoView({ block: "start" }); return; }
     window.history.pushState(null, "", url);
     setRoute(normalized);

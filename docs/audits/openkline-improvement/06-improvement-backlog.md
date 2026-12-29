@@ -503,3 +503,46 @@ Task 14 evidence is recorded in
   authorize publication, stable adoption of the experimental Widget API,
   commercial redistribution, or hosted deployment. Owner-controlled license,
   provenance, package release, and deployment decisions stay open.
+
+## Task 15 status update
+
+Implementation and verification details are recorded in
+[`20-task-15-implementation-and-verification.md`](20-task-15-implementation-and-verification.md).
+
+- **Time-aligned display styles — PARTIAL.** The private experimental renderer
+  path supports Step Line, Line with Markers, High-Low, High-Low-Close, Price
+  Columns, and a time-aligned relative-volume Equivolume preview. Canvas2D is
+  the reviewed visual path; shared WebGL2 geometry is unit-tested. Workbench
+  exposes Step Line and High-Low and the docs Playground exposes all six.
+  Widget, Terminal, formal Workspace persistence, variable-width hit testing,
+  and a dedicated WebGL2 visual matrix remain open.
+- **Synthetic-price calculations — PARTIAL.** Renko, Kagi, Line Break, Point
+  and Figure, and OHLC-approximated Range Bars have deterministic calculation
+  outputs and explicit source-range mappings. Updates rebuild exactly from
+  raw source history. They are not integrated with rendering, time/price
+  coordinates, hit testing, drawing anchors, replay, indicator inputs, or
+  workspace state; they are not complete chart types.
+- **Rendering quality — PARTIAL.** Canvas2D physical-pixel alignment and the
+  corresponding WebGL geometry styles were added. Chromium and Firefox
+  backing-store checks covered DPR 1, 1.25, 1.5, 2, and 3. Native device
+  rasterization and per-style real WebGL2 visual comparison remain unverified.
+- **Large-load responsiveness — OPEN / REGRESSION SIGNAL.** The Task 14
+  one-million-candle Playground observation recorded a 1.220-second long
+  task. Task 15 recorded 1.617 seconds in the same documented action-to-
+  screenshot workflow, with no completed-paint claim. The stress workload
+  remains opt-in and does not have cancellable asynchronous preparation. A
+  measured Core async data-preparation design is needed before the requested
+  sub-50-ms preparation target is feasible.
+- **Verification — PARTIAL.** The final full Chromium run had 123 passes, six
+  existing skips, and one intermittent Workbench workspace-menu assertion;
+  the exact isolated case passed once, but its cause is unresolved. Firefox
+  completed with 121 passes and nine existing skips; Mobile Chrome completed
+  with 112 passes and 18 existing project-scoped skips. React Chromium passed
+  100 tests, and its Firefox and Mobile Chrome compatibility shards passed 98
+  each. WebKit failed at launch because the host lacks `libicu74` and
+  `libflite1`; Mobile Safari was not run on the same unavailable runtime.
+  These completed shards do not produce a clean aggregate compatibility gate.
+- **Task 16 — NO-GO for broad chart-engine work until synthetic integration,
+  the compatibility matrix, and the million-candle responsiveness regression
+  have an owner-reviewed closure plan.** No stable API, package, release,
+  commercial clearance, or hosted deployment is implied.

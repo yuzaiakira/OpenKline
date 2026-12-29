@@ -19,12 +19,18 @@ const seriesMethods: Readonly<Record<string, string>> = {
   volume: "addVolumeSeries",
   histogram: "addHistogramSeries",
 };
+const experimentalStyles = new Set(["step-line", "line-markers", "high-low", "high-low-close", "price-columns", "equivolume"]);
 
 function chartBody(example: ExampleCodeDefinition, candles: string, host: string, indent = "  "): string[] {
+  const experimental = experimentalStyles.has(example.style);
   const method = seriesMethods[example.style] ?? seriesMethods.candlestick!;
   const scalar = ["line", "area", "baseline", "histogram", "volume"].includes(example.style);
   const scalarValue = example.style === "volume" ? "bar.volume ?? 0" : "bar.close";
-  const lines = [
+  const lines = experimental ? [
+    `${indent}const chart = createChart(${host}, { autoSize: true, theme: "dark" });`,
+    `${indent}const presentation = createExperimentalChartStyleController(chart, ${candles});`,
+    `${indent}presentation.setStyle(${JSON.stringify(example.style)});`,
+  ] : [
     `${indent}const chart = createChart(${host}, { autoSize: true, theme: "dark" });`,
     `${indent}const series = chart.${method}({ id: "example-price", title: ${JSON.stringify(example.title + " · simulated")} });`,
     scalar ? `${indent}series.setData(${candles}.map((bar) => ({ time: bar.time, value: ${scalarValue} })));` : `${indent}series.setData(${candles});`,
@@ -46,7 +52,7 @@ function chartBody(example: ExampleCodeDefinition, candles: string, host: string
     `${indent}const savedDrawings = chart.serializeDrawings();`,
     `${indent}chart.restoreDrawings(savedDrawings); // Save this validated document with host-owned persistence.`,
   );
-  lines.push(`${indent}return () => chart.destroy();`);
+  lines.push(`${indent}return () => {${experimental ? " presentation.dispose();" : ""} chart.destroy(); };`);
   return lines;
 }
 
@@ -62,6 +68,8 @@ export function generateExampleCode(example: ExampleCodeDefinition, candleSource
   ].join("\n");
 
   const fixture = `const candles = ${candleSource};`;
+  const experimental = experimentalStyles.has(example.style);
+  const chartImports = `import { createChart${example.id === "custom-indicator" ? ", IndicatorValidationError" : ""} } from "openkline";` + (experimental ? '\nimport { createExperimentalChartStyleController } from "openkline/experimental/chart-styles";' : "");
   const customDefinition = example.id === "custom-indicator" ? [
     'const docsCustomIndicator = {',
     '  metadata: { id: "DOCS_DOUBLE_CLOSE", name: "Documented Close Multiplier", version: 1, description: "Multiplies each close by a configured factor.", category: "custom", overlay: true, parameters: [{ name: "multiplier", type: "number", defaultValue: 1.04, min: 0.1, max: 10 }], outputs: [{ id: "value", title: "Custom close × multiplier", kind: "line" }] },',
@@ -73,7 +81,7 @@ export function generateExampleCode(example: ExampleCodeDefinition, candleSource
   if (framework === "react" || framework === "next") return [
     ...(framework === "next" ? ['"use client";'] : []),
     'import { useEffect, useRef } from "react";',
-    `import { createChart${example.id === "custom-indicator" ? ", IndicatorValidationError" : ""} } from "openkline";`,
+    chartImports,
     fixture,
     ...customDefinition,
     "export default function ChartExample() {",
@@ -88,23 +96,18 @@ export function generateExampleCode(example: ExampleCodeDefinition, candleSource
   ].join("\n");
 
   if (framework === "vue" || framework === "nuxt") {
-    const method = seriesMethods[example.style] ?? seriesMethods.candlestick!;
-    const scalar = ["line", "area", "baseline", "histogram", "volume"].includes(example.style);
+    const body = chartBody(example, "candles", "host.value", "  ").map((line) => line.startsWith("  return () => {") ? line.replace("  return () => {", "  dispose = () => {") : line);
     return [
       '<script setup lang="ts">',
       'import { onMounted, onBeforeUnmount, shallowRef } from "vue";',
-      `import { createChart${example.id === "custom-indicator" ? ", IndicatorValidationError" : ""} } from "openkline";`,
+      chartImports,
       fixture,
       ...customDefinition,
       "const host = shallowRef<HTMLElement | null>(null);",
       "let dispose: (() => void) | null = null;",
       "onMounted(() => {",
       "  if (!host.value) return;",
-      '  const chart = createChart(host.value, { autoSize: true, theme: "dark" });',
-      `  const series = chart.${method}({ id: "example-price" });`,
-      scalar ? `  series.setData(candles.map((bar) => ({ time: bar.time, value: ${example.style === "volume" ? "bar.volume ?? 0" : "bar.close"} })));` : "  series.setData(candles);",
-      ...(example.indicators ?? []).map((indicator, index) => `  chart.addIndicator(${JSON.stringify(indicator)}, { id: ${JSON.stringify(`example-${index}`)} });`),
-      "  dispose = () => chart.destroy();",
+      ...body,
       "});",
       "onBeforeUnmount(() => { dispose?.(); dispose = null; });",
       "</script>",
@@ -114,20 +117,15 @@ export function generateExampleCode(example: ExampleCodeDefinition, candleSource
   }
 
   if (framework === "svelte") {
-    const method = seriesMethods[example.style] ?? seriesMethods.candlestick!;
-    const scalar = ["line", "area", "baseline", "histogram", "volume"].includes(example.style);
     return [
       '<script lang="ts">',
       'import { onMount } from "svelte";',
-      `import { createChart${example.id === "custom-indicator" ? ", IndicatorValidationError" : ""} } from "openkline";`,
+      chartImports,
       fixture,
       ...customDefinition,
       "let host: HTMLDivElement;",
       "onMount(() => {",
-      '  const chart = createChart(host, { autoSize: true, theme: "dark" });',
-      `  const series = chart.${method}({ id: "example-price" });`,
-      scalar ? `  series.setData(candles.map((bar) => ({ time: bar.time, value: ${example.style === "volume" ? "bar.volume ?? 0" : "bar.close"} })));` : "  series.setData(candles);",
-      "  return () => chart.destroy();",
+      ...chartBody(example, "candles", "host", "  "),
       "});",
       "</script>",
       '<div bind:this={host} style="width:100%;height:380px"></div>',
@@ -136,28 +134,31 @@ export function generateExampleCode(example: ExampleCodeDefinition, candleSource
 
   if (framework === "angular") {
     const body = chartBody(example, "candles", "this.host.nativeElement", "    ")
-      .filter((line) => !line.includes("return () => chart.destroy()"));
+      .filter((line) => !line.includes("return () => {"))
+      .map((line) => line.replace("const presentation =", "this.presentation =").replace("presentation.setStyle(", "this.presentation?.setStyle("));
     const disposal = `this.chart = chart;`;
     return [
       'import { AfterViewInit, Component, ElementRef, OnDestroy, ViewChild } from "@angular/core";',
       'import { createChart, type Chart } from "openkline";',
+      ...(experimental ? ['import { createExperimentalChartStyleController } from "openkline/experimental/chart-styles";'] : []),
       fixture,
       ...customDefinition,
       '@Component({ selector: "app-chart-example", template: \'<div #host style="width:100%;height:380px"></div>\' })',
       "export class ChartExampleComponent implements AfterViewInit, OnDestroy {",
       '  @ViewChild("host") host!: ElementRef<HTMLDivElement>;',
       "  private chart: Chart | null = null;",
+      ...(experimental ? ["  private presentation: ReturnType<typeof createExperimentalChartStyleController> | null = null;"] : []),
       "  ngAfterViewInit(): void {",
       ...body,
       `    ${disposal}`,
       "  }",
-      "  ngOnDestroy(): void { this.chart?.destroy(); this.chart = null; }",
+      `  ngOnDestroy(): void {${experimental ? " this.presentation?.dispose();" : ""} this.chart?.destroy(); this.chart = null; }`,
       "}",
     ].join("\n");
   }
 
   return [
-    `import { createChart${example.id === "custom-indicator" ? ", IndicatorValidationError" : ""} } from "openkline";`,
+    chartImports,
     "",
     '// Host markup: <div id="chart" style="width:100%;height:380px"></div>',
     fixture,

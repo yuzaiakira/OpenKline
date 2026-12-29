@@ -1,5 +1,9 @@
 import { useEffect, useRef, type JSX } from "react";
 import { createDefaultIndicatorRegistry, createChart, IndicatorValidationError, type Candle, type Chart, type ChartOptions, type IndicatorDefinition, type SeriesApi, type SeriesPoint, type SeriesType } from "openkline";
+import { createExperimentalChartStyleController, getExperimentalChartStyleCatalog, type ExperimentalChartStyleController, type ExperimentalChartStyleId } from "openkline/experimental/chart-styles";
+
+type DemoChartStyle = SeriesType | ExperimentalChartStyleId;
+const experimentalStyles = new Set(getExperimentalChartStyleCatalog().filter((item) => item.experimental).map((item) => item.id));
 
 export function fixtureCandles(seed = 7, count = 110, profile: "trend" | "sideways" | "volatile" | "sparse" = "trend"): Candle[] {
   let state = seed >>> 0;
@@ -53,9 +57,10 @@ const docsCustomIndicator: IndicatorDefinition<{ multiplier: number }> = {
     return { indicatorId: "DOCS_DOUBLE_CLOSE", parameters, outputs: [{ id: "value", title: "Custom close × multiplier", kind: "line", points: input.map((bar) => ({ time: bar.time, value: bar.close * parameters.multiplier })) }] };
   },
 };
-export function DemoChart({ type = "candlestick", theme = "dark", direction = "ltr", candles = fixtureCandles(), height, className = "", indicators = [], showVolume = false, secondSeries = false, customIndicator = false, onReady, onSeriesReady }: { readonly type?: SeriesType; readonly theme?: "light" | "dark"; readonly direction?: "ltr" | "rtl"; readonly candles?: readonly Candle[]; readonly height?: number; readonly className?: string; readonly indicators?: readonly string[]; readonly showVolume?: boolean; readonly secondSeries?: boolean; readonly customIndicator?: boolean; readonly onReady?: (chart: Chart | null) => void; readonly onSeriesReady?: (series: SeriesApi<SeriesPoint> | null) => void }): JSX.Element {
+export function DemoChart({ type = "candlestick", theme = "dark", direction = "ltr", candles = fixtureCandles(), height, className = "", indicators = [], showVolume = false, secondSeries = false, customIndicator = false, onReady, onSeriesReady }: { readonly type?: DemoChartStyle; readonly theme?: "light" | "dark"; readonly direction?: "ltr" | "rtl"; readonly candles?: readonly Candle[]; readonly height?: number; readonly className?: string; readonly indicators?: readonly string[]; readonly showVolume?: boolean; readonly secondSeries?: boolean; readonly customIndicator?: boolean; readonly onReady?: (chart: Chart | null) => void; readonly onSeriesReady?: (series: SeriesApi<SeriesPoint> | null) => void }): JSX.Element {
   const host = useRef<HTMLDivElement>(null);
   const chartRef = useRef<Chart | null>(null);
+  const styleController = useRef<ExperimentalChartStyleController | null>(null);
   const dataRef = useRef(candles);
   dataRef.current = candles;
   useEffect(() => {
@@ -64,7 +69,11 @@ export function DemoChart({ type = "candlestick", theme = "dark", direction = "l
     chartRef.current = chart;
     chart.setData(dataRef.current);
     if (customIndicator) chart.registerIndicator(docsCustomIndicator);
-    const priceSeries = createPriceSeries(chart, type, dataRef.current);
+    let priceSeries: SeriesApi<SeriesPoint> | null = null;
+    if (experimentalStyles.has(type as ExperimentalChartStyleId)) {
+      styleController.current = createExperimentalChartStyleController(chart, dataRef.current, { idPrefix: "docs-experimental-price" });
+      styleController.current.setStyle(type as ExperimentalChartStyleId);
+    } else priceSeries = createPriceSeries(chart, type as SeriesType, dataRef.current);
     indicators.forEach((indicatorId, index) => {
       const metadata = indicatorId === docsCustomIndicator.metadata.id && customIndicator ? docsCustomIndicator.metadata : indicatorRegistry.listMetadata().find((item) => item.id === indicatorId);
       const parameters = Object.fromEntries((metadata?.parameters ?? []).filter((item) => item.defaultValue !== undefined).map((item) => [item.name, item.defaultValue]));
@@ -81,16 +90,20 @@ export function DemoChart({ type = "candlestick", theme = "dark", direction = "l
     }
     onReady?.(chart);
     onSeriesReady?.(priceSeries);
-    return () => { onReady?.(null); onSeriesReady?.(null); chartRef.current = null; chart.destroy(); };
+    return () => { onReady?.(null); onSeriesReady?.(null); styleController.current?.dispose(); styleController.current = null; chartRef.current = null; chart.destroy(); };
   }, [type]);
   useEffect(() => { chartRef.current?.setOptions({ theme, direction, locale: direction === "rtl" ? "fa-IR" : "en-US", priceScale: { axisPosition: direction === "rtl" ? "right" : "left" } }); }, [theme, direction]);
   useEffect(() => {
     const chart = chartRef.current;
     if (chart === null) return;
-    chart.setData(candles);
-    const existing = chart.getSeriesIds().find((id) => id === "docs-price");
-    if (existing !== undefined) chart.removeSeries(existing);
-    createPriceSeries(chart, type, candles);
-  }, [candles, type]);
+    if (styleController.current !== null) styleController.current.setData(candles);
+    else {
+      chart.setData(candles);
+      const existing = chart.getSeriesIds().find((id) => id === "docs-price");
+      if (existing !== undefined) chart.removeSeries(existing);
+      const priceSeries = createPriceSeries(chart, type as SeriesType, candles);
+      onSeriesReady?.(priceSeries);
+    }
+  }, [candles, onSeriesReady, type]);
   return <div className={"chart-host " + className} style={height === undefined ? undefined : { minHeight: height }} ref={host} role="img" aria-label={type + " chart preview using deterministic simulated data"} />;
 }
