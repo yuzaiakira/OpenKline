@@ -12,10 +12,11 @@ type PaneBounds = {
 };
 
 async function resolvePrimaryPanePoint(page: Page, xFraction: number, yFraction: number, priceAxis = false): Promise<{ readonly x: number; readonly y: number }> {
-  const canvas = page.locator("#chart-host canvas").first();
+  const synthetic = page.locator("#chart-host [data-openkline-synthetic]");
+  const canvas = (await synthetic.count()) > 0 ? synthetic : page.locator("#chart-host canvas").first();
   await canvas.scrollIntoViewIfNeeded();
   return page.evaluate(({ xFraction: requestedX, yFraction: requestedY, priceAxis: usePriceAxis }) => {
-    const target = document.querySelector<HTMLCanvasElement>("#chart-host canvas");
+    const target = document.querySelector<HTMLCanvasElement>("#chart-host [data-openkline-synthetic]") ?? document.querySelector<HTMLCanvasElement>("#chart-host canvas");
     const chart = (globalThis as typeof globalThis & { __openklineChartWorkbenchChart?: { getPrimaryDrawingPaneBounds(): PaneBounds } }).__openklineChartWorkbenchChart;
     if (target === null || chart === undefined) throw new Error("Chart Workbench drawing target is unavailable");
     const pane = chart.getPrimaryDrawingPaneBounds();
@@ -51,7 +52,9 @@ export async function disposeWorkbenchChart(page: Page): Promise<void> {
   if (page.isClosed()) return;
   try {
     await page.evaluate(() => {
-      const host = globalThis as typeof globalThis & { __openklineChartWorkbenchChart?: { destroy?: () => void }; __openklineDemo?: unknown };
+      const host = globalThis as typeof globalThis & { __openklineChartWorkbenchChart?: { destroy?: () => void }; __openklineDemo?: { syntheticChart?: { destroy?: () => void }; financialEngine?: { dispose?: () => void } } };
+      host.__openklineDemo?.syntheticChart?.destroy?.();
+      host.__openklineDemo?.financialEngine?.dispose?.();
       host.__openklineChartWorkbenchChart?.destroy?.();
       delete host.__openklineChartWorkbenchChart;
       delete host.__openklineDemo;

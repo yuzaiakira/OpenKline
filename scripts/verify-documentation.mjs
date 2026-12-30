@@ -13,7 +13,7 @@ const search = JSON.parse(readFileSync(join(site, "public/search-index.json"), "
 const referenceDocuments = JSON.parse(readFileSync(join(site, "public/reference-documents.json"), "utf8"));
 const output = resolve(site, process.env.OPENKLINE_DOCS_OUTDIR ?? "dist");
 assert.equal(pages.length >= 30, true, "The documentation route catalog is incomplete");
-assert.equal(examples.length, 41, "The interactive example gallery must cover 35 existing examples and six chart-style examples");
+assert.equal(examples.length, 46, "The interactive example gallery must cover 35 existing examples and eleven chart-style examples");
 assert.equal(search.length, pages.filter((page) => page.source !== undefined).length + referenceDocuments.length + examples.length);
 assert.equal(api.exportCount, api.exports.length);
 assert.equal(new Set(api.exports.map((item) => item.name)).size, api.exportCount);

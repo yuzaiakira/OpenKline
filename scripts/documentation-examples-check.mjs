@@ -114,10 +114,14 @@ try {
     const path = `/examples/${example.slug}/`;
     await openClientRoute(path);
     await page.waitForFunction((title) => document.querySelector(".example-detail h1")?.textContent?.trim() === title, example.title);
-    try { await page.locator(".example-preview canvas").first().waitFor({ state: "visible", timeout: 10_000 }); }
-    catch (error) { console.error(JSON.stringify({ failedExample: example.id, title: await page.locator(".example-detail h1").allInnerTexts(), canvasCount: await page.locator(".example-preview canvas").count(), errors, host: await page.locator(".example-preview .chart-host").first().evaluate((element) => ({ box: element.getBoundingClientRect().toJSON() })).catch(() => null) })); throw error; }
+    const usesSyntheticCanvas = ["renko", "kagi", "line-break", "point-and-figure", "range-bars", "equivolume"].includes(example.style);
+    const previewCanvas = usesSyntheticCanvas
+      ? page.locator(".example-preview canvas[data-openkline-synthetic]")
+      : page.locator(".example-preview canvas").first();
+    try { await previewCanvas.waitFor({ state: "visible", timeout: 10_000 }); }
+    catch (error) { console.error(JSON.stringify({ failedExample: example.id, title: await page.locator(".example-detail h1").allInnerTexts(), canvasCount: await page.locator(".example-preview canvas").count(), syntheticCanvasCount: await page.locator(".example-preview canvas[data-openkline-synthetic]").count(), errors, host: await page.locator(".example-preview .chart-host").first().evaluate((element) => ({ box: element.getBoundingClientRect().toJSON() })).catch(() => null) })); throw error; }
     assert.match(await page.locator(".example-detail h1").innerText(), new RegExp(example.title.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")));
-    assert.ok(await page.locator(".example-preview canvas").count() >= 1, `${example.id} mounted a live preview`);
+    assert.ok(await previewCanvas.count() >= 1, `${example.id} mounted a live preview`);
     if (example.id === "replay") await page.screenshot({ path: join(evidence, "example-replay-desktop.png") });
     if (example.group === "Experimental chart styles") await page.screenshot({ path: join(evidence, `example-${example.id}-desktop.png`), animations: "disabled" });
     routeResults.push(example.id);

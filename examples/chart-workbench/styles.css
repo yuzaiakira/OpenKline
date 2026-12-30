@@ -64,6 +64,24 @@ button:focus-visible, input:focus-visible, select:focus-visible, [tabindex]:focu
 .tool-popover button:hover { background: var(--surface-hover); color: var(--text); }
 .tool-popover .tool-glyph { width: 20px; color: var(--text-subtle); text-align: center; }
 .tool-popover .tool-note { margin-left: auto; color: var(--text-subtle); font-size: 10px; }
+.floating-menu[data-floating-menu="chart-type"] { width: min(320px, calc(100vw - 16px)); max-height: min(76vh, 560px); overflow: auto; }
+.chart-style-search { position: sticky; top: -4px; z-index: 1; display: flex; align-items: center; gap: 8px; padding: 7px; border-bottom: 1px solid var(--color-border); background: var(--color-surface-raised); }
+.chart-style-search input { width: 100%; min-width: 0; border: 0; outline: 0; background: transparent; color: var(--color-text-primary); }
+.chart-style-row { display: flex; align-items: center; gap: 3px; }
+.chart-style-row > button:first-child { flex: 1 1 auto; min-width: 0; }
+.chart-style-row > button:first-child[aria-pressed="true"] { background: var(--color-accent-soft); color: var(--color-text-primary); }
+.chart-style-favorite { width: 30px; min-width: 30px; justify-content: center; color: var(--color-text-muted); }
+.chart-style-favorite.active { color: var(--color-warning); }
+[data-chart-style-options] section + section { margin-top: 6px; padding-top: 5px; border-top: 1px solid var(--color-border); }
+[data-chart-style-options] h3 { margin: 3px 8px; color: var(--color-text-muted); font-size: 9px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; }
+.chart-style-empty { margin: 10px 8px; color: var(--color-text-muted); font-size: 11px; }
+.financial-style-settings { grid-column: 1 / -1; padding: 9px; border: 1px solid var(--color-border); border-radius: var(--radius-sm); }
+.financial-style-settings .settings-panel-heading { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
+.financial-style-settings .settings-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.financial-style-settings label { display: flex; align-items: center; justify-content: space-between; gap: 8px; color: var(--color-text-secondary); font-size: 10px; }
+.financial-style-settings input:not([type="checkbox"]), .financial-style-settings select { width: 100px; min-height: 28px; padding: 3px 6px; border: 1px solid var(--color-border); border-radius: var(--radius-sm); background: var(--color-app-bg); color: var(--color-text-primary); }
+.financial-style-settings small { grid-column: 1 / -1; color: var(--color-text-muted); font-size: 9px; }
+.settings-reset-link { border: 0; background: transparent; color: var(--color-accent); font-size: 10px; cursor: pointer; }
 .drawing-menu-root { position: fixed; inset: 0; z-index: 200; pointer-events: none; }
 .drawing-menu-root .drawing-menu { position: fixed; left: 0; top: 0; width: min(300px, calc(100vw - 16px)); max-height: min(70vh, 520px); overflow: auto; pointer-events: auto; }
 .drawing-menu .tool-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

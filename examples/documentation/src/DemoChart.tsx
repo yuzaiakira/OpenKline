@@ -1,9 +1,24 @@
 import { useEffect, useRef, type JSX } from "react";
 import { createDefaultIndicatorRegistry, createChart, IndicatorValidationError, type Candle, type Chart, type ChartOptions, type IndicatorDefinition, type SeriesApi, type SeriesPoint, type SeriesType } from "openkline";
-import { createExperimentalChartStyleController, getExperimentalChartStyleCatalog, type ExperimentalChartStyleController, type ExperimentalChartStyleId } from "openkline/experimental/chart-styles";
+import { createExperimentalChartStyleController, getExperimentalChartStyleCatalog, isSyntheticFinancialStyle, type ExperimentalChartStyleController, type ExperimentalChartStyleId } from "openkline/experimental/chart-styles";
+import { FinancialTransformationEngine, type FinancialTransformationSettings } from "openkline/experimental/financial-transformations";
+import { createTimeAlignedFinancialResult, equivolumeWidths } from "openkline/experimental/financial-display-domain";
+import { SyntheticFinancialChart } from "openkline/experimental/synthetic-financial-chart";
 
 type DemoChartStyle = SeriesType | ExperimentalChartStyleId;
 const experimentalStyles = new Set(getExperimentalChartStyleCatalog().filter((item) => item.experimental).map((item) => item.id));
+const indicatorPalette = ["#4d9cfa", "#e7a53d", "#9a7ce8", "#27b897", "#e06786"];
+
+function financialSettings(style: ExperimentalChartStyleId): FinancialTransformationSettings {
+  switch (style) {
+    case "renko": return { kind: "renko", brickSize: 0.75, reversalBricks: 2, showDeveloping: true };
+    case "kagi": return { kind: "kagi", reversal: 1.5, reversalMode: "absolute" };
+    case "line-break": return { kind: "line-break", lineCount: 3 };
+    case "point-and-figure": return { kind: "point-and-figure", boxSize: 0.5, reversalBoxes: 3 };
+    case "range-bars": return { kind: "range-bars", range: 1.25, showDeveloping: true };
+    default: throw new Error("A synthetic financial style is required");
+  }
+}
 
 export function fixtureCandles(seed = 7, count = 110, profile: "trend" | "sideways" | "volatile" | "sparse" = "trend"): Candle[] {
   let state = seed >>> 0;
@@ -61,6 +76,8 @@ export function DemoChart({ type = "candlestick", theme = "dark", direction = "l
   const host = useRef<HTMLDivElement>(null);
   const chartRef = useRef<Chart | null>(null);
   const styleController = useRef<ExperimentalChartStyleController | null>(null);
+  const syntheticChart = useRef<SyntheticFinancialChart | null>(null);
+  const transformationEngine = useRef<FinancialTransformationEngine | null>(null);
   const dataRef = useRef(candles);
   dataRef.current = candles;
   useEffect(() => {
@@ -70,6 +87,28 @@ export function DemoChart({ type = "candlestick", theme = "dark", direction = "l
     chart.setData(dataRef.current);
     if (customIndicator) chart.registerIndicator(docsCustomIndicator);
     let priceSeries: SeriesApi<SeriesPoint> | null = null;
+    if (isSyntheticFinancialStyle(type as ExperimentalChartStyleId) || type === "equivolume") {
+      const engine = type === "equivolume" ? null : new FinancialTransformationEngine(financialSettings(type as ExperimentalChartStyleId));
+      const result = engine === null ? createTimeAlignedFinancialResult(dataRef.current) : engine.setData(dataRef.current);
+      const display = new SyntheticFinancialChart(host.current, { locale: direction === "rtl" ? "fa-IR" : "en-US", theme: { background: theme === "dark" ? "#111820" : "#f6f8fa", grid: theme === "dark" ? "#27313b" : "#d8dee5", text: theme === "dark" ? "#a9b5c3" : "#536171", upColor: "#2cb78c", downColor: "#e45b6b" } });
+      display.setData(result, dataRef.current);
+      if (type === "equivolume") display.setWidths(equivolumeWidths(result, dataRef.current));
+      const lines = indicators.flatMap((indicatorId, index) => {
+        const metadata = indicatorId === docsCustomIndicator.metadata.id && customIndicator ? docsCustomIndicator.metadata : indicatorRegistry.listMetadata().find((item) => item.id === indicatorId);
+        const parameters = Object.fromEntries((metadata?.parameters ?? []).filter((item) => item.defaultValue !== undefined).map((item) => [item.name, item.defaultValue]));
+        if (customIndicator && indicatorId === docsCustomIndicator.metadata.id) parameters.multiplier = 1.04;
+        try {
+          const api = chart.addIndicator(indicatorId, { id: "docs-example-" + indicatorId.toLowerCase() + "-" + index, pane: metadata?.overlay === false ? "new" : undefined, ...(Object.keys(parameters).length > 0 ? { parameters } : {}) });
+          return api.getResult().outputs.map((output) => ({ id: api.id + ":" + output.id, title: output.title, color: indicatorPalette[index % indicatorPalette.length] ?? "#4d9cfa", points: output.points.map((point) => ({ time: point.time, value: point.value })) }));
+        } catch { return []; }
+      });
+      display.setIndicators(lines);
+      syntheticChart.current = display;
+      transformationEngine.current = engine;
+      onReady?.(chart);
+      onSeriesReady?.(null);
+      return () => { onReady?.(null); onSeriesReady?.(null); display.destroy(); engine?.dispose(); syntheticChart.current = null; transformationEngine.current = null; chartRef.current = null; chart.destroy(); };
+    }
     if (experimentalStyles.has(type as ExperimentalChartStyleId)) {
       styleController.current = createExperimentalChartStyleController(chart, dataRef.current, { idPrefix: "docs-experimental-price" });
       styleController.current.setStyle(type as ExperimentalChartStyleId);
@@ -90,13 +129,16 @@ export function DemoChart({ type = "candlestick", theme = "dark", direction = "l
     }
     onReady?.(chart);
     onSeriesReady?.(priceSeries);
-    return () => { onReady?.(null); onSeriesReady?.(null); styleController.current?.dispose(); styleController.current = null; chartRef.current = null; chart.destroy(); };
+    return () => { onReady?.(null); onSeriesReady?.(null); syntheticChart.current?.destroy(); syntheticChart.current = null; transformationEngine.current?.dispose(); transformationEngine.current = null; styleController.current?.dispose(); styleController.current = null; chartRef.current = null; chart.destroy(); };
   }, [type]);
   useEffect(() => { chartRef.current?.setOptions({ theme, direction, locale: direction === "rtl" ? "fa-IR" : "en-US", priceScale: { axisPosition: direction === "rtl" ? "right" : "left" } }); }, [theme, direction]);
   useEffect(() => {
     const chart = chartRef.current;
     if (chart === null) return;
-    if (styleController.current !== null) styleController.current.setData(candles);
+    if (syntheticChart.current !== null) {
+      if (transformationEngine.current !== null) syntheticChart.current.setData(transformationEngine.current.setData(candles), candles);
+      else if (type === "equivolume") { const result = createTimeAlignedFinancialResult(candles); syntheticChart.current.setData(result, candles); syntheticChart.current.setWidths(equivolumeWidths(result, candles)); }
+    } else if (styleController.current !== null) styleController.current.setData(candles);
     else {
       chart.setData(candles);
       const existing = chart.getSeriesIds().find((id) => id === "docs-price");

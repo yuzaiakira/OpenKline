@@ -105,6 +105,67 @@ test.describe("independently designed OpenKline example", () => {
     expect(result.sourceUnchanged).toBe(true);
   });
 
+  test("Renko is interactive in the Workbench with source readouts, settings, drawings, and fallback reporting", async ({ page }, testInfo) => {
+    const errors: string[] = [];
+    page.on("pageerror", (error) => errors.push(error.message));
+    page.on("console", (message) => { if (message.type() === "error") errors.push(message.text()); });
+    await page.goto(route, { waitUntil: "networkidle" });
+    await expect.poll(() => page.evaluate(() => document.documentElement.dataset.workbenchReady ?? "missing"), { message: errors.join("\n") }).toBe("true");
+    const sourceBefore = await page.evaluate(() => window.__openklineChartWorkbenchChart.getData());
+    await page.locator("#chart-type-button").click();
+    await page.locator("[data-chart-style-search]").fill("Renko");
+    await page.locator('[data-menu-chart-type="renko"]').click();
+    await expect.poll(() => page.evaluate(() => window.__openklineDemo.state.chartType)).toBe("renko");
+    await expect(page.locator("#chart-host [data-openkline-synthetic]")).toBeVisible();
+    await expect.poll(() => page.evaluate(() => (window.__openklineDemo as any).syntheticChart.backend)).toBe("canvas2d");
+    expect(await page.evaluate(() => window.__openklineChartWorkbenchChart.getData())).toEqual(sourceBefore);
+
+    await page.locator("[data-group=trend]").click();
+    await page.locator('.drawing-menu [data-start-tool="trend-line"]').click();
+    await clickPrimaryChartPane(page, 0.3, 0.35);
+    await clickPrimaryChartPane(page, 0.75, 0.65);
+    await expect.poll(() => page.evaluate(() => window.__openklineChartWorkbenchChart.getDrawings().length)).toBe(1);
+
+    const canvas = page.locator("#chart-host [data-openkline-synthetic]");
+    const box = await canvas.boundingBox();
+    expect(box).not.toBeNull();
+    await page.mouse.move(box!.x + box!.width * 0.55, box!.y + box!.height * 0.42);
+    await expect(page.locator("#chart-host .openkline-synthetic-tooltip")).toBeVisible();
+    await expect(page.locator("#crosshair-readout")).toContainText("renko");
+    const beforeZoom = await page.evaluate(() => (window.__openklineDemo as any).syntheticChart.getViewState());
+    if (testInfo.project.name === "mobile-safari") {
+      await canvas.focus();
+      await page.keyboard.press("=");
+    } else await page.mouse.wheel(0, -180);
+    await expect.poll(() => page.evaluate(() => (window.__openklineDemo as any).syntheticChart.getViewState().pixelsPerUnit)).toBeGreaterThan(beforeZoom.pixelsPerUnit);
+
+    await page.locator("#settings-button").click();
+    await expect(page.locator('#settings-chart-type option[value="renko"]')).toHaveText("Renko · experimental");
+    await expect(page.locator('[data-financial-setting="renko.brickSize"]')).toBeVisible();
+    await page.locator('[data-financial-setting="renko.brickSize"]').fill("2");
+    await page.locator("#apply-settings").click();
+    const savedSettings = await page.evaluate(() => ({ value: (window.__openklineDemo as any).state.experimentalFinancialSettings.renko.brickSize, engine: (window.__openklineDemo as any).financialEngine.settings.brickSize, chartType: (window.__openklineDemo as any).state.chartType }));
+    expect(savedSettings).toEqual({ value: 2, engine: 2, chartType: "renko" });
+    const liveUpdate = await page.evaluate(() => {
+      const demo = window.__openklineDemo as any;
+      const engine = demo.financialEngine;
+      const display = demo.syntheticChart;
+      const source = demo.candles as Array<{ time: number; open: number; high: number; low: number; close: number; volume?: number }>;
+      const last = source.at(-1)!;
+      const next = { time: last.time + 86_400_000, open: last.close, close: last.close + 2, high: Math.max(last.high, last.close + 2), low: last.low, volume: last.volume };
+      const appendDelta = engine.appendIncremental(next);
+      display.applyDelta(appendDelta, { kind: "append", candle: next });
+      const revised = { ...next, close: next.close - 1, high: Math.max(next.high, next.close - 1) };
+      const replacementDelta = engine.replaceLatestIncremental(revised);
+      display.applyDelta(replacementDelta, { kind: "replace-latest", candle: revised });
+      const result = engine.getResult();
+      return { sourceCount: result.sourceCount, displayCount: display.domain.elements.length, valuesMatch: JSON.stringify(display.domain.elements.map((item: any) => item.value)) === JSON.stringify(result.elements) };
+    });
+    expect(liveUpdate).toMatchObject({ sourceCount: sourceBefore.length + 1, displayCount: expect.any(Number), valuesMatch: true });
+    await page.screenshot({ path: testInfo.outputPath("task15-renko-workbench.png"), animations: "disabled" });
+    expect(errors).toEqual([]);
+  });
+
   for (const dpr of [1, 1.25, 1.5, 2, 3]) test(`keeps candle backing-store geometry stable at DPR ${dpr}`, async ({ browser }) => {
     const port = process.env.OPENKLINE_TEST_PORT ?? "4173";
     const context = await browser.newContext({ baseURL: `http://127.0.0.1:${port}`, viewport: { width: 1440, height: 900 }, deviceScaleFactor: dpr });
@@ -445,6 +506,7 @@ test.describe("independently designed OpenKline example", () => {
     await page.locator("#save-button").click();
     await expect(page.locator("#toast-region")).toContainText("Workspace saved locally");
     await page.reload({ waitUntil: "networkidle" });
+    await expect(page.locator("html")).toHaveAttribute("data-workbench-ready", "true");
     await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
   });
 
@@ -456,6 +518,7 @@ test.describe("independently designed OpenKline example", () => {
     await page.locator("#apply-settings").click();
     await expect.poll(() => page.evaluate(() => window.__openklineDemo.state.gridOpacity)).toBe(28);
     await page.reload({ waitUntil: "networkidle" });
+    await expect(page.locator("html")).toHaveAttribute("data-workbench-ready", "true");
     await expect.poll(() => page.evaluate(() => window.__openklineDemo.state.gridOpacity)).toBe(28);
   });
 
@@ -489,6 +552,7 @@ test.describe("independently designed OpenKline example", () => {
 
   test("keeps the compact workspace entry point connected to the workspace menu", async ({ page }) => {
     await page.goto(route, { waitUntil: "networkidle" });
+    await expect(page.locator("html")).toHaveAttribute("data-workbench-ready", "true");
     await page.locator("#workspace-menu-button").click();
     await expect(page.locator('[data-floating-menu="more"]')).toContainText("Workspace library");
     await page.keyboard.press("Escape");
@@ -522,6 +586,7 @@ test.describe("independently designed OpenKline example", () => {
     await expect(handle).toHaveAttribute("aria-valuenow", String(Math.round(expandedWidth)));
     await page.waitForTimeout(650);
     await page.reload({ waitUntil: "networkidle" });
+    await expect(page.locator("html")).toHaveAttribute("data-workbench-ready", "true");
     const restoredWidth = await sidebar.evaluate((element) => element.getBoundingClientRect().width);
     expect(Math.abs(restoredWidth - expandedWidth)).toBeLessThanOrEqual(1);
     const handleBox = await handle.boundingBox();
@@ -944,6 +1009,7 @@ test.describe("independently designed OpenKline example", () => {
     await page.locator("#apply-drawing-settings").click();
     await page.locator("#save-button").click();
     await page.reload({ waitUntil: "networkidle" });
+    await expect(page.locator("html")).toHaveAttribute("data-workbench-ready", "true");
     if (await page.evaluate(() => innerWidth <= 820)) await page.locator("#sidebar-toggle-button").click();
     await page.locator('[data-panel="objects"]').click();
     await expect(page.locator(".object-item")).toContainText("Persisted trend");

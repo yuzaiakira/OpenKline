@@ -1,5 +1,8 @@
 import { builtInIndicatorDefinitions, createChart } from "../../dist/src/index.js";
 import { withExperimentalRenderMode } from "../../dist/src/internal/experimental-series-style.js";
+import { FinancialTransformationEngine } from "../../dist/src/experimental/financial-transformations.js";
+import { SyntheticFinancialChart } from "../../dist/src/experimental/synthetic-financial-chart.js";
+import { createTimeAlignedFinancialResult, equivolumeWidths } from "../../dist/src/experimental/financial-display-domain.js";
 import { chartThemeForMode, designSystemTokenCss, installDesignTheme } from "../../dist/src/design-system/tokens.js";
 import { designSystemComponentCss } from "../../dist/src/design-system/components.js";
 import { VirtualList } from "../../dist/src/design-system/virtual-list.js";
@@ -71,6 +74,16 @@ const DEFAULT_STATE = {
   upColor: "#12845f",
   downColor: "#cc514b",
   precision: 2,
+  chartTypeFavorites: ["candles", "line"],
+  recentChartTypes: [],
+  experimentalFinancialSettings: {
+    version: 1,
+    renko: { brickSize: 1, reversalBricks: 2, showDeveloping: true },
+    kagi: { reversal: 1.5, reversalMode: "absolute" },
+    lineBreak: { lineCount: 3 },
+    pointAndFigure: { boxSize: 0.5, reversalBoxes: 3 },
+    rangeBars: { range: 1.25, showDeveloping: true },
+  },
 };
 
 const state = { ...DEFAULT_STATE };
@@ -115,6 +128,12 @@ const runtime = {
   drawingSettingsApplying: false,
   replayPaused: false,
   devDiagnostics: null,
+  financialEngine: null,
+  syntheticChart: null,
+  financialSettingsKey: "",
+  financialSourceRef: null,
+  syntheticDrawingPoints: [],
+  chartTypeQuery: "",
 };
 
 const $ = (selector, root = document) => root.querySelector(selector);
@@ -151,6 +170,11 @@ function loadState() {
     if (!Array.isArray(next.watchlist) || next.watchlist.length === 0) next.watchlist = [...DEFAULT_STATE.watchlist];
     next.watchlist = next.watchlist.filter((symbol) => SYMBOLS.some((item) => item.symbol === symbol));
     if (!Array.isArray(next.favoriteTools)) next.favoriteTools = [...DEFAULT_STATE.favoriteTools];
+    next.chartTypeFavorites = Array.isArray(next.chartTypeFavorites) ? [...new Set(next.chartTypeFavorites.filter((id) => CHART_TYPES.some((item) => item.id === id)))].slice(0, 30) : [...DEFAULT_STATE.chartTypeFavorites];
+    next.recentChartTypes = Array.isArray(next.recentChartTypes) ? [...new Set(next.recentChartTypes.filter((id) => CHART_TYPES.some((item) => item.id === id)))].slice(0, 5) : [];
+    const financial = next.experimentalFinancialSettings;
+    if (financial === undefined) next.experimentalFinancialSettings = clone(DEFAULT_STATE.experimentalFinancialSettings);
+    else if (financial?.version !== 1 || typeof financial.renko?.brickSize !== "number" || !Number.isFinite(financial.renko.brickSize) || financial.renko.brickSize <= 0 || ![1, 2].includes(financial.renko.reversalBricks) || typeof financial.renko.showDeveloping !== "boolean" || typeof financial.kagi?.reversal !== "number" || !Number.isFinite(financial.kagi.reversal) || financial.kagi.reversal <= 0 || !["absolute", "percent"].includes(financial.kagi.reversalMode) || typeof financial.lineBreak?.lineCount !== "number" || !Number.isInteger(financial.lineBreak.lineCount) || financial.lineBreak.lineCount < 1 || financial.lineBreak.lineCount > 10_000 || typeof financial.pointAndFigure?.boxSize !== "number" || !Number.isFinite(financial.pointAndFigure.boxSize) || financial.pointAndFigure.boxSize <= 0 || typeof financial.pointAndFigure.reversalBoxes !== "number" || !Number.isInteger(financial.pointAndFigure.reversalBoxes) || financial.pointAndFigure.reversalBoxes < 1 || financial.pointAndFigure.reversalBoxes > 100_000 || typeof financial.rangeBars?.range !== "number" || !Number.isFinite(financial.rangeBars.range) || financial.rangeBars.range <= 0 || typeof financial.rangeBars.showDeveloping !== "boolean") next.experimentalFinancialSettings = clone(DEFAULT_STATE.experimentalFinancialSettings);
     const storedSidebarWidth = Number(next.sidebarWidth);
     next.sidebarWidth = Number.isFinite(storedSidebarWidth)
       ? Math.round(Math.min(SIDEBAR_MAX_WIDTH, Math.max(SIDEBAR_MIN_WIDTH, storedSidebarWidth)))
@@ -504,12 +528,13 @@ function applyScaleToChart() {
 
 function applyChartType() {
   if (runtime.chart === null) return;
+  const synthetic = ["renko", "kagi", "line-break", "point-and-figure", "range-bars", "equivolume"].includes(state.chartType);
   const visible = {
-    price: state.chartType === "candles" || state.chartType === "high-low",
+    price: state.chartType === "candles" || state.chartType === "high-low" || state.chartType === "high-low-close" || state.chartType === "price-columns" || state.chartType === "equivolume",
     ohlc: state.chartType === "ohlc",
     hollow: state.chartType === "hollow",
     heikin: state.chartType === "heikin",
-    line: state.chartType === "line" || state.chartType === "step-line",
+    line: state.chartType === "line" || state.chartType === "step-line" || state.chartType === "line-markers",
     area: state.chartType === "area",
     baseline: state.chartType === "baseline",
   };
@@ -518,8 +543,11 @@ function applyChartType() {
     visible: isVisible,
     ...(key === "price" || key === "ohlc" || key === "hollow" || key === "heikin" ? { upColor: colors.up, downColor: colors.down, hollowUpColor: colors.up } : {}),
   }));
-  runtime.chart.setSeriesStyle(SERIES.price, withExperimentalRenderMode({ visible: visible.price, upColor: colors.up, downColor: colors.down, hollowUpColor: colors.up }, state.chartType === "high-low" ? "high-low" : "standard"));
-  runtime.chart.setSeriesStyle(SERIES.line, withExperimentalRenderMode({ visible: visible.line, color: "#4c9ffe", lineWidth: 2 }, state.chartType === "step-line" ? "step-line" : "standard"));
+  const priceMode = state.chartType === "high-low" ? "high-low" : state.chartType === "high-low-close" || state.chartType === "price-columns" || state.chartType === "equivolume" ? state.chartType : "standard";
+  runtime.chart.setSeriesStyle(SERIES.price, withExperimentalRenderMode({ visible: visible.price && !synthetic, upColor: colors.up, downColor: colors.down, hollowUpColor: colors.up }, priceMode));
+  runtime.chart.setSeriesStyle(SERIES.line, withExperimentalRenderMode({ visible: visible.line && !synthetic, color: "#4c9ffe", lineWidth: 2 }, state.chartType === "step-line" || state.chartType === "line-markers" ? state.chartType : "standard"));
+  if (synthetic) syncSyntheticChartType();
+  else disposeSyntheticChartType();
   runtime.chart.setSeriesStyle(SERIES.volume, { visible: state.volumeVisible });
   runtime.chart.setSeriesStyle("workbench-comparison", { visible: state.comparisonSymbol !== null, color: "#d2a84e", lineWidth: 2 });
   const descriptor = activeChartType();
@@ -527,6 +555,119 @@ function applyChartType() {
   if (chartTypeIcon instanceof HTMLElement) chartTypeIcon.innerHTML = icon(descriptor.icon);
   setStatus(`${descriptor.label} chart active`);
   scheduleSave();
+}
+
+function financialSettingsForChartType() {
+  const settings = state.experimentalFinancialSettings;
+  if (settings?.version !== 1) return null;
+  if (state.chartType === "renko") return { kind: "renko", ...settings.renko };
+  if (state.chartType === "kagi") return { kind: "kagi", ...settings.kagi };
+  if (state.chartType === "line-break") return { kind: "line-break", ...settings.lineBreak };
+  if (state.chartType === "point-and-figure") return { kind: "point-and-figure", ...settings.pointAndFigure };
+  if (state.chartType === "range-bars") return { kind: "range-bars", ...settings.rangeBars };
+  return null;
+}
+
+function disposeSyntheticChartType() {
+  runtime.syntheticChart?.destroy();
+  runtime.syntheticChart = null;
+  runtime.financialEngine?.dispose();
+  runtime.financialEngine = null;
+  runtime.financialSettingsKey = "";
+  runtime.financialSourceRef = null;
+}
+
+function syncSyntheticChartType() {
+  const settings = financialSettingsForChartType();
+  const equivolume = state.chartType === "equivolume";
+  if (settings === null && !equivolume) return;
+  const key = equivolume ? "equivolume" : JSON.stringify(settings);
+  const sourceChanged = runtime.financialSourceRef !== runtime.candles;
+  let result;
+  if (equivolume) {
+    runtime.financialEngine?.dispose();
+    runtime.financialEngine = null;
+    runtime.financialSettingsKey = key;
+    runtime.financialSourceRef = runtime.candles;
+    result = createTimeAlignedFinancialResult(runtime.candles);
+  } else if (runtime.financialEngine === null || runtime.financialSettingsKey !== key) {
+    runtime.financialEngine?.dispose();
+    runtime.financialEngine = new FinancialTransformationEngine(settings);
+    result = runtime.financialEngine.setData(runtime.candles);
+    runtime.financialSettingsKey = key;
+    runtime.financialSourceRef = runtime.candles;
+  } else if (sourceChanged) {
+    runtime.financialEngine.setData(runtime.candles);
+    runtime.financialSourceRef = runtime.candles;
+  }
+  if (!equivolume) result = runtime.financialEngine.getResult();
+  if (runtime.syntheticChart === null) {
+    runtime.syntheticChart = new SyntheticFinancialChart(chartHost, {
+      locale: state.uiDirection === "rtl" ? "fa-IR" : "en-US",
+      timeZone: state.timezone,
+      theme: { background: buildChartTheme().background, grid: buildChartTheme().grid, text: buildChartTheme().text, upColor: chartCandleColors().up, downColor: chartCandleColors().down, crosshair: buildChartTheme().crosshair },
+      onDrawingSelect: (id) => runtime.chart?.selectDrawing(id),
+      onDrawingAnchor: (anchor) => {
+        const type = runtime.activeTool;
+        if (type === null) return;
+        const definition = runtime.drawingUiCatalog.find((item) => item.type === type);
+        const source = runtime.candles[anchor.sourceIndex];
+        if (definition === undefined || source === undefined) return;
+        runtime.syntheticDrawingPoints.push({ time: source.time, price: anchor.price });
+        if (runtime.syntheticDrawingPoints.length >= definition.maxPoints || definition.anchorCreation === "text") finishSyntheticDrawing();
+      },
+      onDrawingFinish: () => finishSyntheticDrawing(),
+      onDrawingCancel: () => { runtime.syntheticDrawingPoints = []; runtime.activeTool = null; renderDevDiagnostics(); },
+      onCrosshair: (mapping) => {
+        const readout = $("#crosshair-readout");
+        const source = mapping === null ? null : runtime.candles[mapping.sourceIndex] ?? null;
+        if (source === null) { readout.hidden = true; return; }
+        readout.hidden = false;
+        readout.textContent = `${formatTime(source.time, state.timeframe)}  O ${formatPrice(source.open, state.symbol)}  H ${formatPrice(source.high, state.symbol)}  L ${formatPrice(source.low, state.symbol)}  C ${formatPrice(source.close, state.symbol)}  · ${mapping.value.provisional ? "Developing" : "Confirmed"} ${state.chartType}`;
+      },
+    });
+  }
+  runtime.syntheticChart.setTheme({ background: buildChartTheme().background, grid: buildChartTheme().grid, text: buildChartTheme().text, upColor: chartCandleColors().up, downColor: chartCandleColors().down, crosshair: buildChartTheme().crosshair });
+  runtime.syntheticChart.setData(result, runtime.candles);
+  if (equivolume) runtime.syntheticChart.setWidths(equivolumeWidths(result, runtime.candles));
+  runtime.syntheticChart.setIndicators(syntheticIndicatorLines());
+  runtime.syntheticChart.setDrawings(syntheticDrawingSnapshots());
+}
+
+function finishSyntheticDrawing() {
+  const type = runtime.activeTool;
+  if (type === null || runtime.chart === null) return;
+  const definition = runtime.drawingUiCatalog.find((item) => item.type === type);
+  const points = runtime.syntheticDrawingPoints;
+  if (definition === undefined || points.length < definition.minPoints) return;
+  try {
+    runtime.chart.addDrawing(type, { points, ...(definition.anchorCreation === "text" ? { text: "Note" } : {}) });
+    runtime.syntheticDrawingPoints = [];
+    runtime.syntheticChart?.setDrawings(syntheticDrawingSnapshots());
+    if (runtime.chart.getDrawingWorkspaceState().keepDrawing !== true) runtime.activeTool = null;
+    renderSidebar();
+    scheduleSave();
+  } catch (error) { toast(`Drawing could not be added: ${error instanceof Error ? error.message : String(error)}`, "error"); }
+}
+
+function syntheticIndicatorLines() {
+  const indicators = runtime.chart?.serializeWorkspace().indicators ?? [];
+  return indicators.flatMap((indicator) => {
+    const definition = INDICATORS.find((item) => item.id === indicator.indicatorId);
+    if (definition === undefined) return [];
+    const api = runtime.indicatorApis.get(indicator.id);
+    if (api === undefined) return [];
+    try {
+      return api.getResult().outputs.flatMap((output) => {
+        if (indicator.outputStyles[output.id]?.visible === false) return [];
+        return [{ id: `${indicator.id}:${output.id}`, title: `${definition.name} ${output.title}`, color: indicator.outputStyles[output.id]?.color ?? definition.color, points: output.points.map((point) => ({ time: point.time, value: point.value })) }];
+      });
+    } catch { return []; }
+  });
+}
+
+function syntheticDrawingSnapshots() {
+  return (runtime.chart?.getDrawings() ?? []).map((drawing) => ({ id: drawing.id, type: drawing.type, points: drawing.points.map((point) => ({ time: point.time, price: point.price })), ...(drawing.style.color === undefined ? {} : { color: drawing.style.color }), ...(drawing.style.lineWidth === undefined ? {} : { lineWidth: drawing.style.lineWidth }), ...(drawing.style.visible === undefined ? {} : { visible: drawing.style.visible }) }));
 }
 
 function updateSummary() {
@@ -663,6 +804,9 @@ function initializeChart(savedChart) {
   runtime.chart = chart;
   globalThis.__openklineDemo = {
     get chart() { return runtime.chart; },
+    get syntheticChart() { return runtime.syntheticChart; },
+    get financialEngine() { return runtime.financialEngine; },
+    get financialSettingsKey() { return runtime.financialSettingsKey; },
     get candles() { return runtime.candles.map((candle) => ({ ...candle })); },
     get state() { return clone(state); },
   };
@@ -682,7 +826,7 @@ function initializeChart(savedChart) {
       $("#auto-scale-button").classList.toggle("active", chart.getPriceScaleState().autoScale);
       if (state.bottomPanelOpen) renderBottomPanel();
     }),
-    chart.subscribe("drawingSelection", (event) => {
+      chart.subscribe("drawingSelection", (event) => {
       if (runtime.eraseMode && event.id !== null) {
         const drawing = chart.getDrawings().find((item) => item.id === event.id);
         if (drawing?.style.locked === true) toast("Locked drawing cannot be erased", "error");
@@ -693,6 +837,7 @@ function initializeChart(savedChart) {
       }
       renderSidebar();
       renderDrawingToolbar();
+      runtime.syntheticChart?.setDrawings(syntheticDrawingSnapshots());
       scheduleSave();
     }),
     chart.subscribe("drawingToolCatalogChange", () => renderDrawingGroups()),
@@ -703,7 +848,7 @@ function initializeChart(savedChart) {
       if (event.active && window.innerWidth > 820) toast(`${event.type.replaceAll("-", " ")} selected · click the chart to place anchors`);
       renderDevDiagnostics();
     }),
-    chart.subscribe("indicatorChange", () => { syncIndicatorState(); renderSidebar(); renderIndicatorLegend(); scheduleSave(); }),
+    chart.subscribe("indicatorChange", () => { syncIndicatorState(); renderSidebar(); renderIndicatorLegend(); runtime.syntheticChart?.setIndicators(syntheticIndicatorLines()); scheduleSave(); }),
     chart.subscribe("dataUpdated", updateSummary),
     chart.subscribe("themeChange", () => updateSummary()),
     chart.subscribe("priceScaleChange", () => { updatePriceScaleMenu(); $("#scale-button").textContent = priceScaleLabel(state.scaleMode); }),
@@ -746,9 +891,11 @@ function startStreaming() {
   window.clearInterval(runtime.streamTimer);
   runtime.streamTimer = window.setInterval(() => {
     if (runtime.chart === null || runtime.candles.length === 0 || runtime.replayPaused) return;
-    const next = nextStreamingCandle(runtime.candles, state.symbol, state.timeframe);
-    if (next === null) return;
-    runtime.candles = [...runtime.candles.slice(-359), next];
+    const candidate = nextStreamingCandle(runtime.candles, state.symbol, state.timeframe);
+    const latest = runtime.candles.at(-1);
+    if (candidate === null || latest === undefined) return;
+    const next = { ...candidate, time: latest.time, open: latest.open, high: Math.max(latest.high, candidate.close), low: Math.min(latest.low, candidate.close) };
+    runtime.candles[runtime.candles.length - 1] = next;
     runtime.series.price.update(next);
     runtime.series.ohlc.update(next);
     runtime.series.hollow.update(next);
@@ -758,6 +905,18 @@ function startStreaming() {
     runtime.series.baseline.update({ time: next.time, value: next.close });
     const colors = chartCandleColors();
     runtime.series.volume.update({ time: next.time, value: next.volume ?? 0, color: next.close >= next.open ? colorWithAlpha(colors.up) : colorWithAlpha(colors.down) });
+    if (runtime.syntheticChart !== null) {
+      runtime.financialSourceRef = runtime.candles;
+      if (state.chartType === "equivolume") {
+        const result = createTimeAlignedFinancialResult(runtime.candles);
+        runtime.syntheticChart.setData(result, runtime.candles);
+        runtime.syntheticChart.setWidths(equivolumeWidths(result, runtime.candles));
+      } else if (runtime.financialEngine !== null) {
+        const delta = runtime.financialEngine.replaceLatestIncremental(next);
+        runtime.syntheticChart.applyDelta(delta, { kind: "replace-latest", candle: next });
+      }
+      runtime.syntheticChart.setIndicators(syntheticIndicatorLines());
+    }
     if (state.comparisonSymbol !== null && runtime.comparisonCandles.length > 0) {
       const comparisonNext = nextStreamingCandle(runtime.comparisonCandles, state.comparisonSymbol, state.timeframe);
       if (comparisonNext !== null) {
@@ -878,7 +1037,8 @@ function startDrawing(type) {
     const options = tool.anchorCreation === "text"
       ? { text: "Note" }
       : {};
-    runtime.chart.startDrawing(type, options);
+    if (runtime.syntheticChart !== null) runtime.syntheticDrawingPoints = [];
+    else runtime.chart.startDrawing(type, options);
     runtime.activeTool = type;
     runtime.lastDrawingTool = type;
     closeFloatingMenu();
@@ -912,6 +1072,7 @@ function deleteSelectedDrawing() {
   const drawing = selectedDrawing();
   if (drawing === null || runtime.chart === null) return toast("Select a drawing first", "error");
   runtime.chart.removeDrawing(drawing.id);
+  runtime.syntheticChart?.setDrawings(syntheticDrawingSnapshots());
   renderSidebar();
   toast("Drawing removed");
 }
@@ -1873,6 +2034,7 @@ function openSettingsDialog() {
   $("#settings-symbol-label").textContent = info.symbol;
   $("#settings-symbol-meta").textContent = `${info.name} · ${info.exchange}`;
   $("#settings-chart-type").value = state.chartType;
+  renderFinancialStyleSettings();
   $("#settings-volume-visible").checked = state.volumeVisible;
   $("#up-color").value = state.upColor;
   $("#down-color").value = state.downColor;
@@ -1888,9 +2050,58 @@ function openSettingsDialog() {
   $("#settings-dialog").showModal();
 }
 
+function renderFinancialStyleSettings() {
+  const host = $("#financial-style-settings");
+  if (!(host instanceof HTMLElement)) return;
+  const settings = state.experimentalFinancialSettings;
+  const number = (label, key, value, min = 0.000001, step = "any") => `<label>${label}<input type="number" data-financial-setting="${key}" min="${min}" step="${step}" value="${value}" /></label>`;
+  const checkbox = (label, key, value) => `<label>${label}<input type="checkbox" data-financial-setting="${key}" ${value ? "checked" : ""} /></label>`;
+  const definitions = {
+    renko: `<span class="settings-panel-badge">EXPERIMENTAL</span>${number("Brick size", "renko.brickSize", settings.renko.brickSize)}<label>Reversal bricks<select data-financial-setting="renko.reversalBricks"><option value="1" ${settings.renko.reversalBricks === 1 ? "selected" : ""}>1</option><option value="2" ${settings.renko.reversalBricks === 2 ? "selected" : ""}>2</option></select></label>${checkbox("Show developing brick", "renko.showDeveloping", settings.renko.showDeveloping)}`,
+    kagi: `<span class="settings-panel-badge">EXPERIMENTAL</span>${number("Reversal size", "kagi.reversal", settings.kagi.reversal)}<label>Reversal mode<select data-financial-setting="kagi.reversalMode"><option value="absolute" ${settings.kagi.reversalMode === "absolute" ? "selected" : ""}>Absolute</option><option value="percent" ${settings.kagi.reversalMode === "percent" ? "selected" : ""}>Percent</option></select></label>`,
+    "line-break": `<span class="settings-panel-badge">EXPERIMENTAL</span>${number("Lines for reversal", "lineBreak.lineCount", settings.lineBreak.lineCount, 1, 1)}`,
+    "point-and-figure": `<span class="settings-panel-badge">EXPERIMENTAL</span>${number("Box size", "pointAndFigure.boxSize", settings.pointAndFigure.boxSize)}${number("Reversal boxes", "pointAndFigure.reversalBoxes", settings.pointAndFigure.reversalBoxes, 1, 1)}`,
+    "range-bars": `<span class="settings-panel-badge">EXPERIMENTAL</span>${number("Range size", "rangeBars.range", settings.rangeBars.range)}${checkbox("Show developing bar", "rangeBars.showDeveloping", settings.rangeBars.showDeveloping)}<small>OHLC path order is deterministic and approximate, not tick exact.</small>`,
+  };
+  const body = definitions[state.chartType] ?? "";
+  host.innerHTML = body === "" ? "" : `<div class="financial-style-settings"><div class="settings-panel-heading"><strong>${escapeHtml(activeChartType().label)} settings</strong><button type="button" class="settings-reset-link" data-reset-financial-settings>Reset</button></div><div class="settings-grid">${body}</div></div>`;
+  host.querySelector("[data-reset-financial-settings]")?.addEventListener("click", () => {
+    const defaults = DEFAULT_STATE.experimentalFinancialSettings;
+    for (const input of host.querySelectorAll("[data-financial-setting]")) {
+      const [group, field] = input.dataset.financialSetting.split(".");
+      const value = defaults[group]?.[field];
+      if (input instanceof HTMLInputElement && input.type === "checkbox") input.checked = value === true;
+      else if (input instanceof HTMLInputElement) input.value = String(value ?? "");
+      else if (input instanceof HTMLSelectElement) input.value = String(value ?? "");
+    }
+  });
+}
+
 function applySettings() {
   const chartType = $("#settings-chart-type").value;
-  if (CHART_TYPES.some((item) => item.id === chartType)) state.chartType = chartType;
+  if (CHART_TYPES.some((item) => item.id === chartType)) {
+    state.chartType = chartType;
+    state.recentChartTypes = [chartType, ...state.recentChartTypes.filter((id) => id !== chartType)].slice(0, 5);
+  }
+  const nextFinancial = clone(state.experimentalFinancialSettings);
+  for (const input of $$("[data-financial-setting]")) {
+    const [group, field] = input.dataset.financialSetting.split(".");
+    if (group === undefined || field === undefined || !(group in nextFinancial)) continue;
+    let value = input instanceof HTMLInputElement && input.type === "checkbox" ? input.checked : input instanceof HTMLInputElement ? input.valueAsNumber : input.value;
+    if (group === "renko" && field === "reversalBricks") value = Number(value);
+    nextFinancial[group][field] = value;
+  }
+  if (nextFinancial.kagi.reversalMode === "percent" && nextFinancial.kagi.reversal > 100) return toast("Kagi percentage reversal must not exceed 100", "error");
+  if (Object.values(nextFinancial).some((item) => typeof item === "object" && Object.values(item).some((value) => typeof value === "number" && !Number.isFinite(value)))) return toast("Financial settings must be finite values", "error");
+  state.experimentalFinancialSettings = nextFinancial;
+  const activeFinancialSettings = financialSettingsForChartType();
+  if (activeFinancialSettings !== null) {
+    runtime.financialEngine?.dispose();
+    runtime.financialEngine = new FinancialTransformationEngine(activeFinancialSettings);
+    runtime.financialEngine.setData(runtime.candles);
+    runtime.financialSettingsKey = JSON.stringify(activeFinancialSettings);
+    runtime.financialSourceRef = runtime.candles;
+  }
   state.volumeVisible = $("#settings-volume-visible").checked;
   state.upColor = $("#up-color").value;
   state.downColor = $("#down-color").value;
@@ -1963,7 +2174,7 @@ function openFloatingMenu(kind, anchor) {
   menu.className = "tool-popover floating-menu";
   menu.dataset.floatingMenu = kind;
   if (kind === "timeframe") menu.innerHTML = TIMEFRAMES.map((item) => `<button type="button" data-menu-timeframe="${item.id}"><span>${item.id}</span><span class="tool-note">${item.label}</span></button>`).join("");
-  if (kind === "chart-type") menu.innerHTML = CHART_TYPES.map((item) => `<button type="button" data-menu-chart-type="${item.id}"><span class="tool-glyph">${icon(item.icon)}</span><span>${item.label}</span></button>`).join("");
+  if (kind === "chart-type") menu.innerHTML = `<label class="chart-style-search"><span class="tool-glyph">${icon("search")}</span><input type="search" data-chart-style-search placeholder="Search chart styles" aria-label="Search chart styles" /></label><div data-chart-style-options></div>`;
   if (kind === "templates") menu.innerHTML = `<button type="button" data-template="clean"><span>Clean chart</span><span class="tool-note">Reset indicators</span></button><button type="button" data-template="trend-momentum"><span>Trend &amp; momentum</span><span class="tool-note">SMA · RSI</span></button><button type="button" data-template="volume-trend"><span>Volume &amp; trend</span><span class="tool-note">EMA · VWAP</span></button>`;
   if (kind === "more") menu.innerHTML = `<button type="button" data-more-action="workspace">Workspace library</button><button type="button" data-more-action="reset">Reset local workspace</button><button type="button" data-more-action="about">About OpenKline engine</button>`;
   if (kind === "save") menu.innerHTML = `<button type="button" data-save-action="save"><span class="tool-glyph">${icon("save")}</span><span>Save workspace</span><span class="tool-note">Ctrl+S</span></button><button type="button" data-save-action="workspace"><span class="tool-glyph">${icon("sidebar")}</span><span>Workspace library</span></button>`;
@@ -1985,13 +2196,52 @@ function openFloatingMenu(kind, anchor) {
   menu.style.left = `${left}px`;
   menu.style.top = `${top}px`;
   runtime.openMenu = menu;
+  if (kind === "chart-type") {
+    const search = menu.querySelector("[data-chart-style-search]");
+    if (search instanceof HTMLInputElement) { search.value = runtime.chartTypeQuery; search.addEventListener("input", () => { runtime.chartTypeQuery = search.value; renderChartTypeOptions(menu); }); }
+    renderChartTypeOptions(menu);
+  }
   menu.querySelectorAll("[data-menu-timeframe]").forEach((button) => button.addEventListener("click", () => selectTimeframe(button.dataset.menuTimeframe)));
-  menu.querySelectorAll("[data-menu-chart-type]").forEach((button) => button.addEventListener("click", () => { state.chartType = button.dataset.menuChartType; applyChartType(); closeFloatingMenu(); toast(`${activeChartType().label} view enabled`); }));
   menu.querySelectorAll("[data-template]").forEach((button) => button.addEventListener("click", () => applyTemplate(button.dataset.template)));
   menu.querySelectorAll("[data-save-action]").forEach((button) => button.addEventListener("click", () => { const action = button.dataset.saveAction; closeFloatingMenu(); if (action === "save") saveState(); else if (action === "workspace") openWorkspaceDialog(); }));
   menu.querySelectorAll("[data-more-action]").forEach((button) => button.addEventListener("click", () => { const action = button.dataset.moreAction; closeFloatingMenu(); if (action === "workspace") openWorkspaceDialog(); else if (action === "reset") resetWorkspace(); else toast("OpenKline canvas engine · deterministic offline provider"); }));
   menu.querySelectorAll("[data-watchlist-menu-action]").forEach((button) => button.addEventListener("click", () => { const action = button.dataset.watchlistMenuAction; closeFloatingMenu(); if (action === "search") { state.sidebarPanel = "watchlist"; state.sidebarOpen = true; runtime.watchlistSearchOpen = !runtime.watchlistSearchOpen; if (!runtime.watchlistSearchOpen) runtime.query = ""; renderSidebar(); if (runtime.watchlistSearchOpen) window.setTimeout(() => $("[data-watchlist-search]")?.focus(), 0); } else if (action === "add") openSymbolDialog(); else if (action === "sort") { state.watchlist = [...state.watchlist].sort(); renderSidebar(); scheduleSave(); toast("Watchlist sorted by symbol"); } }));
   menu.querySelectorAll("[data-replay-action]").forEach((button) => button.addEventListener("click", () => { const action = button.dataset.replayAction; closeFloatingMenu(); if (action === "play") setReplayPaused(false); else if (action === "pause") setReplayPaused(true); else if (action === "reset") resetReplay(); }));
+}
+
+function renderChartTypeOptions(menu) {
+  const host = menu.querySelector("[data-chart-style-options]");
+  if (!(host instanceof HTMLElement)) return;
+  const query = runtime.chartTypeQuery.trim().toLocaleLowerCase();
+  const matches = CHART_TYPES.filter((item) => (item.label + " " + (item.description ?? "") + " " + (item.category ?? "")).toLocaleLowerCase().includes(query));
+  const byId = new Map(matches.map((item) => [item.id, item]));
+  const favorites = state.chartTypeFavorites.map((id) => byId.get(id)).filter(Boolean);
+  const recent = state.recentChartTypes.map((id) => byId.get(id)).filter((item) => item !== undefined && !favorites.some((favorite) => favorite.id === item.id));
+  const row = (item) => `<div class="chart-style-row"><button type="button" data-menu-chart-type="${item.id}" aria-pressed="${state.chartType === item.id}" title="${escapeHtml(item.description ?? item.label)}"><span class="tool-glyph">${icon(item.icon)}</span><span>${escapeHtml(item.label)}</span>${state.chartType === item.id ? "<span class=\"tool-note\">Current</span>" : ""}</button><button type="button" class="chart-style-favorite ${state.chartTypeFavorites.includes(item.id) ? "active" : ""}" data-chart-type-favorite="${item.id}" aria-label="${state.chartTypeFavorites.includes(item.id) ? "Remove" : "Add"} ${escapeHtml(item.label)} ${state.chartTypeFavorites.includes(item.id) ? "from" : "to"} favorites" aria-pressed="${state.chartTypeFavorites.includes(item.id)}">★</button></div>`;
+  const sections = [];
+  if (favorites.length > 0) sections.push(`<section><h3>Favorites</h3>${favorites.map(row).join("")}</section>`);
+  if (recent.length > 0) sections.push(`<section><h3>Recently used</h3>${recent.map(row).join("")}</section>`);
+  for (const [category, label] of [["candles", "Candles"], ["lines", "Lines"], ["range", "Range and synthetic"], ["volume", "Volume"]]) {
+    const items = matches.filter((item) => (item.category ?? "candles") === category && !favorites.some((favorite) => favorite.id === item.id) && !recent.some((recentItem) => recentItem.id === item.id));
+    if (items.length > 0) sections.push(`<section><h3>${label}</h3>${items.map(row).join("")}</section>`);
+  }
+  host.innerHTML = sections.join("") || `<p class="chart-style-empty">No chart styles match “${escapeHtml(runtime.chartTypeQuery)}”.</p>`;
+  host.querySelectorAll("[data-menu-chart-type]").forEach((button) => button.addEventListener("click", () => {
+    const id = button.dataset.menuChartType;
+    if (id === undefined) return;
+    state.chartType = id;
+    state.recentChartTypes = [id, ...state.recentChartTypes.filter((value) => value !== id)].slice(0, 5);
+    applyChartType(); closeFloatingMenu(); toast(`${activeChartType().label} view enabled`);
+  }));
+  host.querySelectorAll("[data-chart-type-favorite]").forEach((button) => button.addEventListener("click", () => {
+    const id = button.dataset.chartTypeFavorite;
+    if (id === undefined) return;
+    const favorites = new Set(state.chartTypeFavorites);
+    if (favorites.has(id)) favorites.delete(id); else favorites.add(id);
+    state.chartTypeFavorites = [...favorites];
+    scheduleSave();
+    renderChartTypeOptions(menu);
+  }));
 }
 
 function closeFloatingMenu() {
@@ -2041,6 +2291,9 @@ function repeatLastDrawing() {
 
 function bindChrome() {
   bindSidebarResizer();
+  const chartTypeSelect = $("#settings-chart-type");
+  chartTypeSelect.innerHTML = CHART_TYPES.map((item) => `<option value="${item.id}">${escapeHtml(item.label)}</option>`).join("");
+  chartTypeSelect.addEventListener("change", renderFinancialStyleSettings);
   $("#symbol-button").addEventListener("click", openSymbolDialog);
   $("#timeframe-button").addEventListener("click", (event) => openFloatingMenu("timeframe", event.currentTarget));
   $("#chart-type-button").addEventListener("click", (event) => openFloatingMenu("chart-type", event.currentTarget));
@@ -2055,7 +2308,7 @@ function bindChrome() {
   $("#redo-button").addEventListener("click", () => { runtime.chart?.redoDrawing(); renderSidebar(); toast("Redo"); });
   $("#save-button").addEventListener("click", () => saveState());
   $("#save-menu-button").addEventListener("click", (event) => openFloatingMenu("save", event.currentTarget));
-  $("#screenshot-button").addEventListener("click", () => { const canvas = chartHost.querySelector("canvas"); if (!canvas) return; const link = document.createElement("a"); link.download = `${state.symbol}-${state.timeframe}-openkline.png`; link.href = canvas.toDataURL("image/png"); link.click(); toast("Chart image exported"); });
+  $("#screenshot-button").addEventListener("click", () => { const canvas = chartHost.querySelector("[data-openkline-synthetic]") ?? chartHost.querySelector("canvas"); if (!(canvas instanceof HTMLCanvasElement)) return; const link = document.createElement("a"); link.download = `${state.symbol}-${state.timeframe}-openkline.png`; link.href = canvas.toDataURL("image/png"); link.click(); toast("Chart image exported"); });
   $("#settings-button").addEventListener("click", openSettingsDialog);
   $("#theme-button").addEventListener("click", () => setTheme(state.theme === "dark" ? "light" : "dark"));
   $("#fullscreen-button").addEventListener("click", () => { if (document.fullscreenElement) document.exitFullscreen(); else appShell.requestFullscreen?.(); });
@@ -2066,11 +2319,12 @@ function bindChrome() {
     toast("Automatic price scale restored; time viewport preserved");
   });
   $("#fit-button").addEventListener("click", () => {
-    runtime.chart?.fitContent();
+    if (runtime.syntheticChart !== null) runtime.syntheticChart.fitContent(); else runtime.chart?.fitContent();
     toast("All loaded data fitted horizontally and vertically");
   });
   $("#reset-view-button").addEventListener("click", () => {
-    if (typeof runtime.chart?.resetZoom === "function") runtime.chart.resetZoom();
+    if (runtime.syntheticChart !== null) runtime.syntheticChart.fitContent();
+    else if (typeof runtime.chart?.resetZoom === "function") runtime.chart.resetZoom();
     else {
       runtime.chart?.resetView();
       runtime.chart?.resetPriceScale();
@@ -2249,8 +2503,10 @@ function bootstrap() {
     saveState(false);
     const chart = runtime.chart;
     runtime.chart = null;
+    disposeSyntheticChartType();
     chart?.destroy();
   });
+  document.documentElement.dataset.workbenchReady = "true";
 }
 
 bootstrap();

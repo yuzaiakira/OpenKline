@@ -6,6 +6,7 @@ const primaryGlyphPattern = /[←→↑↓↔↕⌘⚙★☆✕×÷✓]/;
 
 async function assertWorkspace(page: import("@playwright/test").Page, theme: "dark" | "light") {
   await page.goto(route, { waitUntil: "networkidle" });
+  await expect(page.locator("html")).toHaveAttribute("data-workbench-ready", "true");
   await page.waitForSelector("#chart-host canvas");
   await page.waitForFunction(() => Boolean((globalThis as { __openklineDemo?: unknown }).__openklineDemo));
   await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
@@ -296,6 +297,7 @@ test.describe("Chart Workbench design system and layout", () => {
 
   test("renders context-sensitive drawing editors and commits specialized values", async ({ page }) => {
     await page.goto(route, { waitUntil: "networkidle" });
+    await expect(page.locator("html")).toHaveAttribute("data-workbench-ready", "true");
 
     await page.locator("[data-group=fibonacci]").click();
     await page.locator('.drawing-menu [data-start-tool="fibonacci-retracement"]').click();
@@ -311,6 +313,7 @@ test.describe("Chart Workbench design system and layout", () => {
 
     await page.evaluate(() => localStorage.clear());
     await page.reload({ waitUntil: "networkidle" });
+    await expect(page.locator("html")).toHaveAttribute("data-workbench-ready", "true");
     await page.locator("[data-group=trend]").click();
     await page.locator('.drawing-menu [data-start-tool="long-position"]').click();
     await clickPrimaryChartPane(page, 0.36, 0.5);
@@ -327,6 +330,7 @@ test.describe("Chart Workbench design system and layout", () => {
 
     await page.evaluate(() => localStorage.clear());
     await page.reload({ waitUntil: "networkidle" });
+    await expect(page.locator("html")).toHaveAttribute("data-workbench-ready", "true");
     await page.locator("[data-group=annotation]").click();
     await page.locator('.drawing-menu [data-start-tool="text"]').click();
     await clickPrimaryChartPane(page, 0.48, 0.5);
@@ -400,6 +404,7 @@ test.describe("Chart Workbench design system and layout", () => {
   test("drawing activation notices stay clear of chart and navigation controls", async ({ page }, testInfo) => {
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto(route, { waitUntil: "networkidle" });
+    await expect(page.locator("html")).toHaveAttribute("data-workbench-ready", "true");
     const workspaceBeforeToast = await page.locator(".workspace").boundingBox();
     await page.locator('#drawing-groups [data-favorite-start-tool="trend-line"]').click();
     const toast = page.locator("#toast-region .toast").first();

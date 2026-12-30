@@ -19,14 +19,39 @@ const seriesMethods: Readonly<Record<string, string>> = {
   volume: "addVolumeSeries",
   histogram: "addHistogramSeries",
 };
-const experimentalStyles = new Set(["step-line", "line-markers", "high-low", "high-low-close", "price-columns", "equivolume"]);
+const experimentalStyles = new Set(["step-line", "line-markers", "high-low", "high-low-close", "price-columns"]);
+const syntheticStyles = new Set(["renko", "kagi", "line-break", "point-and-figure", "range-bars", "equivolume"]);
+
+function financialSettingsCode(style: string): string {
+  switch (style) {
+    case "renko": return '{ kind: "renko", brickSize: 0.75, reversalBricks: 2, showDeveloping: true }';
+    case "kagi": return '{ kind: "kagi", reversal: 1.5, reversalMode: "absolute" }';
+    case "line-break": return '{ kind: "line-break", lineCount: 3 }';
+    case "point-and-figure": return '{ kind: "point-and-figure", boxSize: 0.5, reversalBoxes: 3 }';
+    case "range-bars": return '{ kind: "range-bars", range: 1.25, showDeveloping: true }';
+    default: throw new Error("Synthetic chart settings require a supported financial style");
+  }
+}
 
 function chartBody(example: ExampleCodeDefinition, candles: string, host: string, indent = "  "): string[] {
   const experimental = experimentalStyles.has(example.style);
+  const synthetic = syntheticStyles.has(example.style);
   const method = seriesMethods[example.style] ?? seriesMethods.candlestick!;
   const scalar = ["line", "area", "baseline", "histogram", "volume"].includes(example.style);
   const scalarValue = example.style === "volume" ? "bar.volume ?? 0" : "bar.close";
-  const lines = experimental ? [
+  const lines = synthetic ? [
+    `${indent}const chart = createChart(${host}, { autoSize: true, theme: "dark" });`,
+    `${indent}chart.setData(${candles});`,
+    ...(example.style === "equivolume" ? [
+      `${indent}const result = createTimeAlignedFinancialResult(${candles});`,
+    ] : [
+      `${indent}const transformation = new FinancialTransformationEngine(${financialSettingsCode(example.style)});`,
+      `${indent}const result = transformation.setData(${candles});`,
+    ]),
+    `${indent}const display = new SyntheticFinancialChart(${host}, { theme: "dark" });`,
+    `${indent}display.setData(result, ${candles});`,
+    ...(example.style === "equivolume" ? [`${indent}display.setWidths(equivolumeWidths(result, ${candles}));`] : []),
+  ] : experimental ? [
     `${indent}const chart = createChart(${host}, { autoSize: true, theme: "dark" });`,
     `${indent}const presentation = createExperimentalChartStyleController(chart, ${candles});`,
     `${indent}presentation.setStyle(${JSON.stringify(example.style)});`,
@@ -52,7 +77,7 @@ function chartBody(example: ExampleCodeDefinition, candles: string, host: string
     `${indent}const savedDrawings = chart.serializeDrawings();`,
     `${indent}chart.restoreDrawings(savedDrawings); // Save this validated document with host-owned persistence.`,
   );
-  lines.push(`${indent}return () => {${experimental ? " presentation.dispose();" : ""} chart.destroy(); };`);
+  lines.push(`${indent}return () => {${synthetic ? ` display.destroy();${example.style === "equivolume" ? "" : " transformation.dispose();"}` : experimental ? " presentation.dispose();" : ""} chart.destroy(); };`);
   return lines;
 }
 
@@ -69,7 +94,11 @@ export function generateExampleCode(example: ExampleCodeDefinition, candleSource
 
   const fixture = `const candles = ${candleSource};`;
   const experimental = experimentalStyles.has(example.style);
-  const chartImports = `import { createChart${example.id === "custom-indicator" ? ", IndicatorValidationError" : ""} } from "openkline";` + (experimental ? '\nimport { createExperimentalChartStyleController } from "openkline/experimental/chart-styles";' : "");
+  const synthetic = syntheticStyles.has(example.style);
+  const syntheticImports = !synthetic ? "" : example.style === "equivolume"
+    ? '\nimport { createTimeAlignedFinancialResult, equivolumeWidths } from "openkline/experimental/financial-display-domain";\nimport { SyntheticFinancialChart } from "openkline/experimental/synthetic-financial-chart";'
+    : '\nimport { FinancialTransformationEngine } from "openkline/experimental/financial-transformations";\nimport { SyntheticFinancialChart } from "openkline/experimental/synthetic-financial-chart";';
+  const chartImports = `import { createChart${example.id === "custom-indicator" ? ", IndicatorValidationError" : ""} } from "openkline";` + (experimental ? '\nimport { createExperimentalChartStyleController } from "openkline/experimental/chart-styles";' : "") + syntheticImports;
   const customDefinition = example.id === "custom-indicator" ? [
     'const docsCustomIndicator = {',
     '  metadata: { id: "DOCS_DOUBLE_CLOSE", name: "Documented Close Multiplier", version: 1, description: "Multiplies each close by a configured factor.", category: "custom", overlay: true, parameters: [{ name: "multiplier", type: "number", defaultValue: 1.04, min: 0.1, max: 10 }], outputs: [{ id: "value", title: "Custom close × multiplier", kind: "line" }] },',
@@ -134,25 +163,28 @@ export function generateExampleCode(example: ExampleCodeDefinition, candleSource
 
   if (framework === "angular") {
     const body = chartBody(example, "candles", "this.host.nativeElement", "    ")
-      .filter((line) => !line.includes("return () => {"))
+      .filter((line) => synthetic || !line.includes("return () => {"))
+      .map((line) => synthetic ? line.replace("return () => {", "this.disposeSynthetic = () => {") : line)
       .map((line) => line.replace("const presentation =", "this.presentation =").replace("presentation.setStyle(", "this.presentation?.setStyle("));
     const disposal = `this.chart = chart;`;
     return [
       'import { AfterViewInit, Component, ElementRef, OnDestroy, ViewChild } from "@angular/core";',
-      'import { createChart, type Chart } from "openkline";',
+      `import { createChart, type Chart${example.id === "custom-indicator" ? ", IndicatorValidationError" : ""} } from "openkline";`,
       ...(experimental ? ['import { createExperimentalChartStyleController } from "openkline/experimental/chart-styles";'] : []),
+      ...(synthetic ? [syntheticImports.trim()] : []),
       fixture,
       ...customDefinition,
       '@Component({ selector: "app-chart-example", template: \'<div #host style="width:100%;height:380px"></div>\' })',
       "export class ChartExampleComponent implements AfterViewInit, OnDestroy {",
       '  @ViewChild("host") host!: ElementRef<HTMLDivElement>;',
       "  private chart: Chart | null = null;",
+      ...(synthetic ? ["  private disposeSynthetic: (() => void) | null = null;"] : []),
       ...(experimental ? ["  private presentation: ReturnType<typeof createExperimentalChartStyleController> | null = null;"] : []),
       "  ngAfterViewInit(): void {",
       ...body,
       `    ${disposal}`,
       "  }",
-      `  ngOnDestroy(): void {${experimental ? " this.presentation?.dispose();" : ""} this.chart?.destroy(); this.chart = null; }`,
+      `  ngOnDestroy(): void {${synthetic ? " this.disposeSynthetic?.(); this.disposeSynthetic = null;" : ""}${experimental ? " this.presentation?.dispose();" : ""} this.chart?.destroy(); this.chart = null; }`,
       "}",
     ].join("\n");
   }
