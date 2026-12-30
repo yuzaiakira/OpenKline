@@ -1,4 +1,4 @@
-import { ChartModel, getChartModelCandleView, replaceChartModelOwnedSeriesDataFromTime, setChartModelOwnedSeriesData, type VisibleChartData } from "./core/chart-model.js";
+import { ChartModel, getChartModelCandleView, replaceChartModelOwnedSeriesDataFromTime, setChartModelOwnedSeriesData, setChartModelPreparedOwnedData, type VisibleChartData } from "./core/chart-model.js";
 import { isCandleSeriesType } from "./core/candle-series.js";
 import { validateCandles } from "./core/candle-store.js";
 import { normalizePriceScaleOptions, normalizePriceScaleRange, TimeScale } from "./core/scales.js";
@@ -345,6 +345,10 @@ interface ViewportPinchGesture {
   paneHeight: number;
 }
 
+type PreparedAlignedSeries = { readonly id: string; readonly data: SeriesPoint[]; readonly styleTransitions: number[] };
+type PreparedChartAdopter = (candles: Candle[], times: number[], alignedSeries: readonly PreparedAlignedSeries[]) => void;
+const preparedChartAdopters = new WeakMap<Chart, PreparedChartAdopter>();
+
 export class Chart {
   private readonly surface: HTMLElement;
   private readonly model = new ChartModel();
@@ -511,6 +515,32 @@ export class Chart {
     this.resizeObserver?.observe(this.container);
     registerInteractiveDrawingCancellation(this, () => {
       if (!this.destroyed) this.cancelDrawing();
+    });
+    preparedChartAdopters.set(this, (candles, times, alignedSeries) => {
+      this.assertAlive();
+      this.assertReplayDataMutationAllowed();
+      const timed = <T>(name: string, operation: () => T): T => {
+        const start = performance.now();
+        try { return operation(); }
+        finally { performance.measure("openkline.largeData.chart." + name, { start, duration: performance.now() - start }); }
+      };
+      this.rawCandles = candles;
+      if (this.corporateActionDataset !== null && this.corporateActionMode !== "raw") {
+        timed("corporateAdjustment", () => this.applyCorporateActionDisplay(false));
+        this.rawCandlesSharedWithModel = false;
+      } else {
+        timed("modelAdoption", () => setChartModelPreparedOwnedData(this.model, candles, times, alignedSeries));
+        this.rawCandlesSharedWithModel = true;
+        this.chartDataRevision += 1;
+        this.invalidateVolumeAnalytics();
+      }
+      timed("indicators", () => this.refreshIndicatorsFromInput());
+      timed("multiTimeframe", () => this.refreshMultiTimeframe());
+      timed("sessionAnalysis", () => this.refreshSessionAnalysisFromInput());
+      timed("workerIndicators", () => this.refreshWorkerIndicatorsFromInput());
+      timed("liveAlerts", () => this.resetLiveAlerts(candles.at(-1)));
+      this.emit("dataUpdated", { kind: "set", time: candles.at(-1)?.time ?? null, appendOnly: false });
+      timed("renderSchedule", () => this.render("data"));
     });
     queueMicrotask(() => {
       if (!this.destroyed) this.emit("chartReady", { timestamp: Date.now() });
@@ -6509,6 +6539,13 @@ function upsertRawCandleInPlace(candles: Candle[], candle: Candle): void {
 
 export function createChart(container: HTMLElement, options?: ChartOptions): Chart {
   return new Chart(container, options);
+}
+
+/** @internal Experimental apps transfer validated array ownership through this adapter. */
+export function adoptPreparedChartData(chart: Chart, candles: Candle[], times: number[], alignedSeries: readonly { readonly id: string; readonly data: SeriesPoint[]; readonly styleTransitions: number[] }[] = []): void {
+  const adopt = preparedChartAdopters.get(chart);
+  if (adopt === undefined) throw new TypeError("Prepared data adoption requires a live OpenKline Chart instance");
+  adopt(candles, times, alignedSeries);
 }
 
 function bindWorkerAbort<T>(signal: AbortSignal | undefined, task: KlineScriptWorkerTask<T>): () => void {

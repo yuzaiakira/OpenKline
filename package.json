@@ -19,6 +19,18 @@
     "./experimental/financial-transformations": {
       "types": "./dist/src/experimental/financial-transformations.d.ts",
       "import": "./dist/src/experimental/financial-transformations.js"
+    },
+    "./experimental/financial-display-domain": {
+      "types": "./dist/src/experimental/financial-display-domain.d.ts",
+      "import": "./dist/src/experimental/financial-display-domain.js"
+    },
+    "./experimental/synthetic-financial-chart": {
+      "types": "./dist/src/experimental/synthetic-financial-chart.d.ts",
+      "import": "./dist/src/experimental/synthetic-financial-chart.js"
+    },
+    "./experimental/prepared-chart-data": {
+      "types": "./dist/src/experimental/prepared-chart-data.d.ts",
+      "import": "./dist/src/experimental/prepared-chart-data.js"
     }
   },
   "files": [

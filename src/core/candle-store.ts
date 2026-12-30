@@ -184,11 +184,12 @@ export class CandleStore {
 
   /** @internal Adopt an array whose ownership is already held by the chart. */
   // @ts-ignore -- module-local adapter accesses this private slot below.
-  private adoptOwnedData(candles: Candle[]): void {
+  private adoptOwnedData(candles: Candle[], times?: number[]): void {
+    if (times !== undefined && times.length !== candles.length) throw new RangeError("Prepared candle timestamps must match the owned candle count");
     releaseValidatedSnapshot(this.sharedSnapshotRecord);
     this.sharedSnapshotRecord = undefined;
     this.candles = candles;
-    this.times = getAdoptedTimestamps(candles);
+    this.times = times ?? getAdoptedTimestamps(candles);
     this.sharedSnapshot = false;
     this.blockExtrema = null;
     this.recordMutation("reset", 0);
@@ -429,7 +430,7 @@ interface CandleStoreInternalView {
   getAllView(): readonly Candle[];
   getRangeByTimeInternalView(from: number, to: number): Candle[];
   getTimesInternalView(): readonly number[];
-  adoptOwnedData(candles: Candle[]): void;
+  adoptOwnedData(candles: Candle[], times?: number[]): void;
   revision: number;
   lastMutation: Readonly<{ revision: number; index: number; kind: "reset" | "append" | "replace" | "insert" }>;
   getRangeExtremaByTime(from: number, to: number): { min: number; max: number } | undefined;
@@ -449,7 +450,7 @@ export function getCandleStoreRangeView(store: CandleStore, from: number, to: nu
 /** @internal Zero-copy chart-owned time view; never expose through the package entry point. */
 export function getCandleStoreTimesView(store: CandleStore): readonly number[] { return candleStoreInternal(store).getTimesInternalView(); }
 /** @internal Transfer an already-owned chart array into its store. */
-export function adoptCandleStoreData(store: CandleStore, candles: Candle[]): void { candleStoreInternal(store).adoptOwnedData(candles); }
+export function adoptCandleStoreData(store: CandleStore, candles: Candle[], times?: number[]): void { candleStoreInternal(store).adoptOwnedData(candles, times); }
 /** @internal */
 export function getCandleStoreRevision(store: CandleStore): number { return candleStoreInternal(store).revision; }
 /** @internal */

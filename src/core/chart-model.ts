@@ -6,6 +6,8 @@ import {
   getSeriesCollectionTimePointsView,
   setSeriesCollectionData,
   adoptSeriesCollectionData,
+  adoptSeriesCollectionCandleData,
+  adoptSeriesCollectionTimeAxis,
   replaceSeriesCollectionDataFromTime,
   updateSeriesCollectionPoint,
   type SeriesData,
@@ -270,6 +272,17 @@ export class ChartModel {
     this.invalidateTimeAxis();
   }
 
+  /** @internal Adopt validated app data and already aligned series without rebuilding their time union. */
+  // @ts-ignore -- module-local adapter invokes this private method structurally.
+  private setPreparedOwnedData(candles: Candle[], times: number[], alignedSeries: readonly { readonly id: string; readonly data: SeriesPoint[]; readonly styleTransitions: number[] }[]): void {
+    const id = this.ensurePrimaryCandles();
+    adoptSeriesCollectionCandleData(this.collection, id, candles, times);
+    for (const series of alignedSeries) adoptSeriesCollectionData(this.collection, series.id, series.data as SeriesData, true, times, series.styleTransitions);
+    adoptSeriesCollectionTimeAxis(this.collection, times);
+    this.resetToLatest();
+    this.invalidateTimeAxis();
+  }
+
   /** Legacy convenience API for the primary candlestick series. */
   public update(candle: Candle): void {
     const id = this.ensurePrimaryCandles();
@@ -508,6 +521,7 @@ interface ChartModelInternal {
   get allCandlesView(): readonly Candle[];
   setOwnedSeriesData(id: string, data: SeriesPoint[], axisIsCoveredByPrimary?: boolean): void;
   replaceOwnedSeriesDataFromTime(id: string, fromTime: number, data: SeriesPoint[], axisIsCoveredByPrimary?: boolean): void;
+  setPreparedOwnedData(candles: Candle[], times: number[], alignedSeries: readonly { readonly id: string; readonly data: SeriesPoint[]; readonly styleTransitions: number[] }[]): void;
 }
 
 function chartModelInternal(model: ChartModel): ChartModelInternal {
@@ -519,6 +533,10 @@ export function getChartModelCandleView(model: ChartModel): readonly Candle[] { 
 /** @internal Adopt a built-in indicator's newly allocated point output. */
 export function setChartModelOwnedSeriesData(model: ChartModel, id: string, data: SeriesPoint[], axisIsCoveredByPrimary = false): void {
   chartModelInternal(model).setOwnedSeriesData(id, data, axisIsCoveredByPrimary);
+}
+/** @internal Adopt worker-prepared chart arrays and matching source-aligned series. */
+export function setChartModelPreparedOwnedData(model: ChartModel, candles: Candle[], times: number[], alignedSeries: readonly { readonly id: string; readonly data: SeriesPoint[]; readonly styleTransitions: number[] }[]): void {
+  chartModelInternal(model).setPreparedOwnedData(candles, times, alignedSeries);
 }
 /** @internal Replace only a trusted built-in indicator output suffix. */
 export function replaceChartModelOwnedSeriesDataFromTime(model: ChartModel, id: string, fromTime: number, data: SeriesPoint[], axisIsCoveredByPrimary = false): void {

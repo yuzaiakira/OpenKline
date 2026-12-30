@@ -12,6 +12,7 @@ import { createHeikinAshiCandle, isCandleSeriesType, toHeikinAshi } from "./cand
 import {
   PointStore,
   adoptPointStoreData,
+  adoptPreparedPointStoreData,
   getPointStoreMutation,
   getPointStoreRangeExtremaByTime,
   getPointStoreRevision,
@@ -151,11 +152,13 @@ export class SeriesCollection {
     this.adoptDataWithAxisChange(id, data);
   }
 
-  private adoptDataWithAxisChange(id: string, data: SeriesData, axisIsCoveredByPrimary = false): boolean {
+  private adoptDataWithAxisChange(id: string, data: SeriesData, axisIsCoveredByPrimary = false, preparedTimes?: number[], styleTransitions?: number[]): boolean {
     const series = this.require(id);
     const preservesAxis = axisIsCoveredByPrimary || this.canAddSeriesTimesWithoutChangingUnion(series, data);
     if (isCandleSeriesType(series.type)) {
-      adoptCandleStoreData(series.store as CandleStore, data as Candle[]);
+      adoptCandleStoreData(series.store as CandleStore, data as Candle[], preparedTimes);
+    } else if (preparedTimes !== undefined && styleTransitions !== undefined) {
+      adoptPreparedPointStoreData(series.store as PointStore, data as TimeValuePoint[], preparedTimes, styleTransitions);
     } else {
       adoptPointStoreData(series.store as PointStore, data as TimeValuePoint[]);
     }
@@ -289,6 +292,23 @@ export class SeriesCollection {
     this.timesCache = [...times].sort((left, right) => left - right);
     this.timesSetCache = new Set(this.timesCache);
     return [...this.timesCache];
+  }
+
+  /** @internal Adopt a prevalidated, shared primary time index. */
+  // @ts-ignore -- module-local adapter accesses this private method structurally.
+  private adoptCanonicalTimeAxis(times: number[]): void {
+    this.timesCache = times;
+    this.timesSetCache = null;
+  }
+
+  /** @internal Adopt validated candle and timestamp arrays without rebuilding either. */
+  // @ts-ignore -- module-local adapter accesses this private method structurally.
+  private adoptOwnedCandleData(id: string, candles: Candle[], times: number[]): void {
+    const series = this.require(id);
+    if (!isCandleSeriesType(series.type)) throw new Error(`Series ${id} is not a candle series`);
+    if (times.length !== candles.length) throw new RangeError("Prepared candle timestamps must match the owned candle count");
+    adoptCandleStoreData(series.store as CandleStore, candles, times);
+    this.invalidateTimes();
   }
 
   /** @internal Stable chart-owned time-axis reference updated in place by mutations. */
@@ -485,7 +505,7 @@ function isExperimentalRenderMode(value: unknown): value is InternalExperimental
 
 interface SeriesCollectionInternal {
   setDataWithAxisChange(id: string, data: SeriesData): boolean;
-  adoptDataWithAxisChange(id: string, data: SeriesData, axisIsCoveredByPrimary?: boolean): boolean;
+  adoptDataWithAxisChange(id: string, data: SeriesData, axisIsCoveredByPrimary?: boolean, preparedTimes?: number[], styleTransitions?: number[]): boolean;
   replaceDataFromTimeWithAxisChange(id: string, fromTime: number, data: SeriesData, axisIsCoveredByPrimary?: boolean): boolean;
   updateWithAxisChange(id: string, point: SeriesPoint): boolean;
   getDataView(id: string, cutoffTime?: number | null): readonly SeriesPoint[];
@@ -501,8 +521,18 @@ export function setSeriesCollectionData(collection: SeriesCollection, id: string
   return seriesCollectionInternal(collection).setDataWithAxisChange(id, data);
 }
 /** @internal */
-export function adoptSeriesCollectionData(collection: SeriesCollection, id: string, data: SeriesData, axisIsCoveredByPrimary = false): boolean {
-  return seriesCollectionInternal(collection).adoptDataWithAxisChange(id, data, axisIsCoveredByPrimary);
+export function adoptSeriesCollectionData(collection: SeriesCollection, id: string, data: SeriesData, axisIsCoveredByPrimary = false, preparedTimes?: number[], styleTransitions?: number[]): boolean {
+  return seriesCollectionInternal(collection).adoptDataWithAxisChange(id, data, axisIsCoveredByPrimary, preparedTimes, styleTransitions);
+}
+
+/** @internal Install a validated primary time axis after aligned series data adoption. */
+export function adoptSeriesCollectionTimeAxis(collection: SeriesCollection, times: number[]): void {
+  (collection as unknown as { adoptCanonicalTimeAxis(values: number[]): void }).adoptCanonicalTimeAxis(times);
+}
+
+/** @internal Adopt chunk-validated candle storage and its prebuilt time index. */
+export function adoptSeriesCollectionCandleData(collection: SeriesCollection, id: string, candles: Candle[], times: number[]): void {
+  (collection as unknown as { adoptOwnedCandleData(seriesId: string, rows: Candle[], timestamps: number[]): void }).adoptOwnedCandleData(id, candles, times);
 }
 /** @internal Replace a derived series suffix and preserve its unchanged prefix. */
 export function replaceSeriesCollectionDataFromTime(collection: SeriesCollection, id: string, fromTime: number, data: SeriesPoint[], axisIsCoveredByPrimary = false): boolean {

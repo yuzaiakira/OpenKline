@@ -93,6 +93,17 @@ export class PointStore<T extends TimeValuePoint = TimeValuePoint> {
     this.recordMutation("reset", 0);
   }
 
+  /** @internal Adopt cooperatively validated point, time, and style-index arrays. */
+  // @ts-ignore -- module-local adapter accesses this private slot structurally.
+  private adoptPreparedData(points: T[], times: number[], transitions: number[]): void {
+    if (times.length !== points.length) throw new RangeError("Prepared point timestamps must match the owned point count");
+    this.points = points;
+    this.times = times;
+    this.blockExtrema = null;
+    this.colorTransitions = transitions;
+    this.recordMutation("reset", 0);
+  }
+
   public update(point: T): void {
     validatePoint(point, this.points.length);
     const latest = this.points[this.points.length - 1];
@@ -345,6 +356,7 @@ export class PointStore<T extends TimeValuePoint = TimeValuePoint> {
 interface PointStoreInternalView {
   getAllView(): readonly TimeValuePoint[];
   adoptData(points: TimeValuePoint[]): void;
+  adoptPreparedData(points: TimeValuePoint[], times: number[], transitions: number[]): void;
   replaceFromTime(fromTime: number, points: readonly TimeValuePoint[]): void;
   revision: number;
   lastMutation: Readonly<{ revision: number; index: number; kind: "reset" | "append" | "replace" | "insert" }>;
@@ -360,6 +372,8 @@ function pointStoreInternal(store: PointStore): PointStoreInternalView {
 
 /** @internal Renderer and model implementation access; not part of the package entry point. */
 export function adoptPointStoreData(store: PointStore, points: TimeValuePoint[]): void { pointStoreInternal(store).adoptData(points); }
+/** @internal Adopt cooperative preparation output without revalidating or rebuilding style indexes. */
+export function adoptPreparedPointStoreData(store: PointStore, points: TimeValuePoint[], times: number[], transitions: number[]): void { pointStoreInternal(store).adoptPreparedData(points, times, transitions); }
 /** @internal */
 export function replacePointStoreFromTime(store: PointStore, fromTime: number, points: readonly TimeValuePoint[]): void {
   pointStoreInternal(store).replaceFromTime(fromTime, points);

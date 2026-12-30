@@ -6,7 +6,8 @@ import { withExperimentalRenderMode, type ExperimentalRenderMode } from "../inte
 export type ExperimentalChartStyleId =
   | "candlestick" | "ohlc" | "hollow-candlestick" | "heikin-ashi"
   | "line" | "step-line" | "line-markers" | "area" | "baseline" | "volume" | "histogram"
-  | "high-low" | "high-low-close" | "price-columns" | "equivolume";
+  | "high-low" | "high-low-close" | "price-columns" | "equivolume"
+  | "renko" | "kagi" | "line-break" | "point-and-figure" | "range-bars";
 
 export interface ExperimentalChartStyleDefinition {
   readonly id: ExperimentalChartStyleId;
@@ -30,6 +31,11 @@ const STYLE_DEFINITIONS: readonly ExperimentalChartStyleDefinition[] = Object.fr
   { id: "high-low-close", name: "High-Low-Close", category: "range", description: "High-to-low stem with a right-side close tick.", experimental: true },
   { id: "price-columns", name: "Price Columns", category: "range", description: "Filled high-to-low columns colored by close versus open.", experimental: true },
   { id: "equivolume", name: "Equivolume", category: "range", description: "High-to-low filled columns with width scaled to visible relative volume.", experimental: true },
+  { id: "renko", name: "Renko", category: "range", description: "Synthetic fixed-brick price display with source-aligned readouts.", experimental: true },
+  { id: "kagi", name: "Kagi", category: "range", description: "Synthetic directional segments with shoulder and waist transitions.", experimental: true },
+  { id: "line-break", name: "Line Break", category: "range", description: "Close-based blocks confirmed by the configured number of prior lines.", experimental: true },
+  { id: "point-and-figure", name: "Point and Figure", category: "range", description: "Box-aligned X and O columns with explicit reversal rules.", experimental: true },
+  { id: "range-bars", name: "Range Bars", category: "range", description: "OHLC-path range construction with developing-bar state.", experimental: true },
   { id: "line", name: "Line", category: "lines", description: "Close-price line with direct timestamp alignment.", experimental: false },
   { id: "step-line", name: "Step Line", category: "lines", description: "Holds the previous close horizontally and changes at each source timestamp.", experimental: true },
   { id: "line-markers", name: "Line with Markers", category: "lines", description: "Close-price line with visible point markers.", experimental: true },
@@ -83,6 +89,7 @@ export class ExperimentalChartStyleController {
   public setStyle(style: ExperimentalChartStyleId, overrides: SeriesStyle = {}): void {
     this.assertAlive();
     if (!STYLE_DEFINITIONS.some((item) => item.id === style)) throw new RangeError(`Unsupported experimental chart style: ${String(style)}`);
+    if (isSyntheticFinancialStyle(style)) throw new Error(`${style} uses a synthetic financial coordinate domain; use SyntheticFinancialChart`);
     this.style = { ...this.style, ...overrides };
     this.selectedStyle = style;
     for (const [id, series] of this.series) {
@@ -113,6 +120,16 @@ export class ExperimentalChartStyleController {
     this.source = this.chart.getData();
     for (const [style, series] of this.series) series.setData(dataForStyle(style, this.source) as never);
     this.setStyle(this.selectedStyle);
+  }
+
+  /** @internal Adopt app-owned data already installed into Chart. */
+  public adoptPreparedData(candles: Candle[]): void {
+    this.assertAlive();
+    this.source = candles;
+    if (this.selectedStyle !== "candlestick" && !isSyntheticFinancialStyle(this.selectedStyle)) {
+      const series = this.series.get(this.selectedStyle);
+      series?.setData(dataForStyle(this.selectedStyle, this.source) as never);
+    }
   }
 
   public update(candle: Candle): void {
@@ -188,6 +205,10 @@ export class ExperimentalChartStyleController {
   private assertAlive(): void {
     if (this.disposed) throw new Error("Experimental chart style controller is disposed");
   }
+}
+
+export function isSyntheticFinancialStyle(style: ExperimentalChartStyleId): boolean {
+  return style === "renko" || style === "kagi" || style === "line-break" || style === "point-and-figure" || style === "range-bars";
 }
 
 export function createExperimentalChartStyleController(chart: Chart, candles: readonly Candle[], options?: ExperimentalChartStyleControllerOptions): ExperimentalChartStyleController {

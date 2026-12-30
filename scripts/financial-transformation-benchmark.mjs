@@ -3,6 +3,8 @@ import { performance } from "node:perf_hooks";
 import { FinancialTransformationEngine, transformFinancialData } from "../dist/src/experimental/financial-transformations.js";
 
 const sizes = [1_000, 10_000, 100_000, 1_000_000];
+const measuredSamples = Number(process.env.OPENKLINE_FINANCIAL_BENCH_SAMPLES ?? 30);
+const warmupSamples = 3;
 const definitions = [
   { kind: "renko", brickSize: 0.75, reversalBricks: 2, showDeveloping: true },
   { kind: "renko", brickSize: "atr", atrPeriod: 14, source: "high-low" },
@@ -38,6 +40,31 @@ function percentile(values, ratio) {
   return sorted[Math.max(0, Math.ceil(sorted.length * ratio) - 1)] ?? 0;
 }
 
+function summary(values) {
+  return {
+    sampleCount: values.length,
+    p50Ms: Number(percentile(values, 0.5).toFixed(2)),
+    p95Ms: Number(percentile(values, 0.95).toFixed(2)),
+    maxMs: Number(Math.max(...values).toFixed(2)),
+  };
+}
+
+function replacement(base, close) {
+  return { ...base, close, high: Math.max(base.open, close, base.high), low: Math.min(base.open, close, base.low) };
+}
+
+function computeInitial(source, settings) {
+  const started = performance.now();
+  const count = transformFinancialData(source, settings).elements.length;
+  return { elapsed: performance.now() - started, count };
+}
+
+function computeSnapshot(engine) {
+  const started = performance.now();
+  const count = engine.getResult().elements.length;
+  return { elapsed: performance.now() - started, count };
+}
+
 const initial = [];
 const mutations = [];
 for (const size of sizes) {
@@ -45,42 +72,116 @@ for (const size of sizes) {
   for (const settings of definitions) {
     global.gc?.();
     const before = memory();
-    const started = performance.now();
-    let result = transformFinancialData(source, settings);
-    const elapsedMs = performance.now() - started;
-    const after = memory();
-    initial.push({ size, kind: settings.kind, settings: { ...settings }, elapsedMs: Number(elapsedMs.toFixed(2)), outputCount: result.elements.length, before, after });
-    result = undefined;
-    global.gc?.();
+    const samples = [];
+    let outputCount = 0;
+    for (let sample = 0; sample < warmupSamples + measuredSamples; sample += 1) {
+      const measurement = computeInitial(source, settings);
+      outputCount = measurement.count;
+      if (sample >= warmupSamples) samples.push(measurement.elapsed);
+      global.gc?.();
+    }
+    initial.push({ size, kind: settings.kind, settings: { ...settings }, initialComputation: summary(samples), outputCount, before, after: memory() });
   }
+
   if (size <= 100_000) {
-    const mutationSamples = [];
+    const samplesForSize = [];
     for (const settings of definitions) {
       const engine = new FinancialTransformationEngine(settings);
       engine.setData(source);
+      let outputCount = engine.getResult().elements.length;
       const latest = source.at(-1);
-      if (latest === undefined) continue;
-      for (const [operation, mutate] of [
-        ["replace", (index) => engine.replaceLatest({ ...latest, close: latest.close + 0.5, high: Math.max(latest.high, latest.close + 0.5) })],
-        ["append", () => engine.append({ ...latest, time: latest.time + 60_000 })],
-        ["middle-correction", () => engine.correct(Math.floor(size / 2), { ...source[Math.floor(size / 2)], close: source[Math.floor(size / 2)].close + 0.25, high: source[Math.floor(size / 2)].high + 0.25 })],
-      ]) {
-        const samples = [];
-        for (let sample = 0; sample < 3; sample += 1) {
-          const begin = performance.now();
+      const middleIndex = Math.floor(size / 2);
+      const earlyIndex = 0;
+      const recentIndex = Math.max(0, size - 2);
+      if (latest === undefined || source[earlyIndex] === undefined || source[middleIndex] === undefined || source[recentIndex] === undefined) continue;
+      const latestA = replacement(latest, Math.max(2, latest.close + 0.3));
+      const latestB = replacement(latest, Math.max(2, latest.close - 0.3));
+      let appended = { ...latest };
+      const positions = [
+        ["early-correction", earlyIndex],
+        ["middle-correction", middleIndex],
+        ["recent-correction", recentIndex],
+      ];
+      const operationSamples = [];
+
+      const measure = (operation, mutate) => {
+        const values = [];
+        for (let sample = 0; sample < warmupSamples + measuredSamples; sample += 1) {
+          const started = performance.now();
           mutate(sample);
-          samples.push(performance.now() - begin);
-          if (operation === "replace") engine.replaceLatest(latest);
-          else if (operation === "append") engine.setData(source);
-          else engine.setData(source);
+          const elapsed = performance.now() - started;
+          if (sample >= warmupSamples) values.push(elapsed);
         }
-        mutationSamples.push({ operation, kind: settings.kind, p50Ms: Number(percentile(samples, 0.5).toFixed(2)), p95Ms: Number(percentile(samples, 0.95).toFixed(2)), outputCount: engine.getResult().elements.length });
+        operationSamples.push({ operation, ...summary(values) });
+      };
+
+      measure("append-incremental", (sample) => {
+        const prior = appended;
+        const close = Math.max(2, prior.close + ((sample % 2 === 0) ? 0.2 : -0.2));
+        appended = replacement({ ...prior, time: prior.time + 60_000 }, close);
+        engine.appendIncremental(appended);
+      });
+
+      engine.setData(source);
+      measure("latest-replacement-incremental", (sample) => {
+        const choice = sample % 2 === 0 ? latestA : latestB;
+        engine.replaceLatestIncremental(choice);
+      });
+
+      engine.setData(source);
+      for (const [operation, index] of positions) {
+        const base = engine.getSourceData()[index];
+        if (base === undefined) continue;
+        const changed = replacement(base, Math.max(2, base.close + 0.11));
+        measure(operation, (sample) => engine.correctIncremental(index, sample % 2 === 0 ? changed : base));
+        engine.setData(source);
       }
+
+      if (size === 100_000) {
+        const targets = [0, 25_000, 50_000, 75_000, 99_998].map((index) => ({ index, base: source[index] }));
+        const changedTargets = targets.map(({ index, base }) => ({ index, base, changed: replacement(base, Math.max(2, base.close + 0.17)) }));
+        measure("five-correction-sequence", (sample) => {
+          for (let index = 0; index < changedTargets.length; index += 1) {
+            const target = changedTargets[index];
+            engine.correctIncremental(target.index, (sample + index) % 2 === 0 ? target.changed : target.base);
+          }
+        });
+        engine.setData(source);
+      }
+
+      const snapshotSamples = [];
+      for (let sample = 0; sample < warmupSamples + measuredSamples; sample += 1) {
+        const measurement = computeSnapshot(engine);
+        if (sample >= warmupSamples) snapshotSamples.push(measurement.elapsed);
+        if (sample === warmupSamples + measuredSamples - 1) outputCount = measurement.count;
+        global.gc?.();
+      }
+      operationSamples.push({ operation: "defensive-snapshot", ...summary(snapshotSamples) });
+
+      const replaySamples = [];
+      for (let sample = 0; sample < warmupSamples + measuredSamples; sample += 1) {
+        const position = Math.floor(size * (sample % 2 === 0 ? 0.65 : 0.8));
+        const started = performance.now();
+        engine.setReplayPosition(position);
+        const elapsed = performance.now() - started;
+        if (sample >= warmupSamples) replaySamples.push(elapsed);
+      }
+      engine.setReplayPosition(size);
+      operationSamples.push({ operation: "replay-prefix-rebuild", ...summary(replaySamples) });
+      samplesForSize.push({ kind: settings.kind, settings: { ...settings }, outputCount, operations: operationSamples });
       engine.dispose();
+      global.gc?.();
     }
-    mutations.push({ size, samples: mutationSamples });
-    global.gc?.();
+    mutations.push({ size, warmupSamples, samplesPerOperation: measuredSamples, transformations: samplesForSize });
   }
 }
 
-console.log(JSON.stringify({ status: "measured", note: "Synchronous transforms are timed as whole operations. heapUsed is JS heap; external and arrayBuffers are reported separately and are not additive. RSS is process memory, and peak RSS is a process-wide high-water mark.", initial, mutations }, null, 2));
+console.log(JSON.stringify({
+  status: "measured",
+  note: "Initial and mutation distributions use warmed p50/p95 samples. Incremental methods return deltas; defensive snapshot copying is timed separately. Source insertion/prepending and 1m historical correction are omitted from this bounded run. Node heap, external, ArrayBuffer, RSS, and process high-water RSS are separate values and are not additive.",
+  warmupSamples,
+  samplesPerOperation: measuredSamples,
+  initial,
+  mutations,
+  finalMemory: memory(),
+}, null, 2));

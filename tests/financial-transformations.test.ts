@@ -8,6 +8,7 @@ import {
   transformFinancialData,
   type FinancialTransformationSettings,
 } from "../src/experimental/financial-transformations.js";
+import { FinancialDisplayDomain, equivolumeWidths } from "../src/experimental/financial-display-domain.js";
 import type { Candle } from "../src/types.js";
 
 const candle = (index: number, close: number, open = close, high = Math.max(open, close), low = Math.min(open, close), volume?: number): Candle => ({
@@ -29,6 +30,13 @@ test("Renko close construction emits aligned fixed bricks and preserves source r
   assert.deepEqual(derivedIndicesForSource(result, 2), [2]);
 });
 
+test("Renko one-brick reversal closes on the prior brick boundary", () => {
+  const candles = [candle(0, 10), candle(1, 12, 10, 12, 10), candle(2, 11, 12, 12, 11)];
+  const result = transformFinancialData(candles, { kind: "renko", brickSize: 1, reversalBricks: 1 });
+  assert.deepEqual(result.elements.map((item) => item.kind === "bar" ? [item.open, item.close] : null), [[10, 11], [11, 12], [12, 11]]);
+  assert.equal(result.elements.at(-1)?.sourceEndIndex, 2);
+});
+
 test("Renko ATR sizing uses only previously completed candles", () => {
   const candles = [candle(0, 10, 10, 12, 8), candle(1, 11, 10, 12, 8), candle(2, 18, 11, 19, 10)];
   const result = transformFinancialData(candles, { kind: "renko", brickSize: "atr", atrPeriod: 2, source: "close" });
@@ -43,6 +51,13 @@ test("Kagi close reversal produces a completed prior leg and a developing revers
   assert.equal(result.elements.length, 2);
   assert.deepEqual(result.elements.map((item) => item.kind === "kagi-segment" ? [item.fromPrice, item.toPrice, item.direction, item.provisional] : null), [[10, 13, 1, false], [13, 10, -1, true]]);
   assert.equal(sourceRangeForDerived(result, 0)?.sourceEndIndex, 1);
+});
+
+test("Kagi thickness changes when an active leg crosses a prior shoulder or waist", () => {
+  const candles = [candle(0, 10), candle(1, 13), candle(2, 10), candle(3, 8)];
+  const result = transformFinancialData(candles, { kind: "kagi", reversal: 2 });
+  const segments = result.elements.filter((item) => item.kind === "kagi-segment");
+  assert.deepEqual(segments.map((item) => item.kind === "kagi-segment" ? [item.fromPrice, item.toPrice, item.thickness, item.provisional] : null), [[10, 13, "yang", false], [13, 8, "yin", true]]);
 });
 
 test("Line Break applies a three-line close reversal and excludes unconfirmed points", () => {
@@ -215,4 +230,141 @@ test("deterministic update sequences match fresh reconstruction for every transf
     }
     engine.dispose();
   }
+});
+
+test("checkpointed mutations match the independent reconstruction for 1,000 mixed operations per transform", () => {
+  const definitions: readonly FinancialTransformationSettings[] = [
+    { kind: "renko", brickSize: 1.25, reversalBricks: 2, showDeveloping: true },
+    { kind: "renko", brickSize: "atr", atrPeriod: 7, source: "high-low" },
+    { kind: "kagi", reversal: 1.5, reversalMode: "absolute", source: "high-low" },
+    { kind: "kagi", reversal: 2.5, reversalMode: "percent" },
+    { kind: "line-break", lineCount: 7 },
+    { kind: "point-and-figure", boxSize: 0.5, reversalBoxes: 4, source: "high-low" },
+    { kind: "range-bars", range: 0.75, showDeveloping: true },
+  ];
+  for (const [definitionIndex, definition] of definitions.entries()) {
+    let randomState = (0x4a31_5eed ^ definitionIndex) >>> 0;
+    const random = (): number => { randomState = (randomState * 1_664_525 + 1_013_904_223) >>> 0; return randomState / 0x1_0000_0000; };
+    const history: Candle[] = Array.from({ length: 96 }, (_, index) => {
+      const base = 65 + Math.sin(index / 5) * 4 + Math.sin(index / 13) * 2;
+      const open = index === 0 ? base : historyClose(index - 1);
+      const close = Math.max(2, base + (random() - 0.5) * 2);
+      return candle(index, close, open, Math.max(open, close) + 0.7, Math.min(open, close) - 0.7, Math.round(random() * 1_000));
+    });
+    const engine = new FinancialTransformationEngine(definition);
+    engine.setData(history);
+    const verify = (label: string): void => {
+      const actual = engine.getResult();
+      const expected = transformFinancialData(history, definition);
+      assert.equal(actual.sourceCount, history.length, `${definition.kind} ${label} source count`);
+      assert.deepEqual(actual.elements, expected.elements, `${definition.kind} ${label}`);
+      for (const item of actual.elements) {
+        assert.ok(item.sourceStartIndex <= item.sourceEndIndex);
+        assert.equal(item.sourceStartTime, history[item.sourceStartIndex]?.time);
+        assert.equal(item.sourceEndTime, history[item.sourceEndIndex]?.time);
+      }
+    };
+    for (let operation = 0; operation < 1_000; operation += 1) {
+      const kind = operation % 5;
+      if (kind === 0) {
+        const previous = history.at(-1)!;
+        const close = Math.max(2, previous.close + (random() - 0.5) * 4);
+        const next = { time: previous.time + 60_000, open: previous.close, high: Math.max(previous.close, close) + 0.6, low: Math.min(previous.close, close) - 0.6, close, volume: Math.round(random() * 1_000) };
+        history.push(next);
+        engine.appendIncremental(next);
+        verify(`append ${operation}`);
+      } else if (kind === 1) {
+        const latest = history.at(-1)!;
+        const close = Math.max(2, latest.close + (random() - 0.5) * 1.2);
+        const next = { ...latest, close, high: Math.max(latest.open, close, latest.high), low: Math.min(latest.open, close, latest.low) };
+        history[history.length - 1] = next;
+        engine.replaceLatestIncremental(next);
+        verify(`replacement ${operation}`);
+      } else if (kind === 2) {
+        const index = operation % 15 === 2 ? 0 : operation % 15 === 7 ? Math.floor(history.length / 2) : history.length - 1;
+        const prior = history[index]!;
+        const close = Math.max(2, prior.close + (random() - 0.5) * 0.8);
+        const next = { ...prior, close, high: Math.max(prior.open, close, prior.high), low: Math.min(prior.open, close, prior.low) };
+        history[index] = next;
+        engine.correctIncremental(index, next);
+        verify(`correction ${operation}`);
+      } else if (kind === 3) {
+        const index = 1 + (operation % (history.length - 2));
+        const before = history[index - 1]!;
+        const after = history[index]!;
+        if (after.time - before.time > 2) {
+          const time = before.time + Math.floor((after.time - before.time) / 2);
+          const close = Math.max(2, before.close + (random() - 0.5) * 2);
+          const next = { time, open: before.close, high: Math.max(before.close, close) + 0.5, low: Math.min(before.close, close) - 0.5, close, volume: Math.round(random() * 1_000) };
+          history.splice(index, 0, next);
+          engine.insertIncremental(index, next);
+        }
+        verify(`insertion ${operation}`);
+      } else {
+        const position = Math.floor(history.length * (0.25 + random() * 0.65));
+        engine.setReplayPosition(position);
+        assert.deepEqual(engine.getResult().elements, transformFinancialData(history.slice(0, position), definition).elements, `${definition.kind} replay prefix ${operation}`);
+        engine.advanceReplay(Math.min(2, history.length - position));
+        const advanced = Math.min(history.length, position + 2);
+        assert.deepEqual(engine.getResult().elements, transformFinancialData(history.slice(0, advanced), definition).elements, `${definition.kind} replay advance ${operation}`);
+        engine.rewindReplay(1);
+        assert.deepEqual(engine.getResult().elements, transformFinancialData(history.slice(0, Math.max(0, advanced - 1)), definition).elements, `${definition.kind} replay rewind ${operation}`);
+        engine.setReplayPosition(history.length);
+        verify(`replay reset ${operation}`);
+      }
+    }
+    engine.dispose();
+  }
+
+  function historyClose(index: number): number { return 65 + Math.sin(index / 5) * 4 + Math.sin(index / 13) * 2; }
+});
+
+test("synthetic display mapping handles repeated source timestamps and stable variable widths", () => {
+  const source = [candle(0, 10, 10, 10, 10, 0), candle(1, 15, 10, 15, 10, 100), candle(2, 15, 15, 15, 15)];
+  const result = transformFinancialData(source, { kind: "renko", brickSize: 2, showDeveloping: true });
+  const widths = equivolumeWidths(result, source);
+  const domain = new FinancialDisplayDomain(result, { mode: "variable-width", widths });
+  assert.ok(domain.length >= 2);
+  const sourceMapping = domain.sourceToDisplayRange(1);
+  assert.ok(sourceMapping !== null);
+  assert.ok(sourceMapping.to > sourceMapping.from, "one source candle can map to multiple generated bricks");
+  const first = domain.elements[sourceMapping.from]!;
+  const viewport = { left: 0, pixelsPerUnit: 8, screenLeft: 52 };
+  const screen = domain.displayToScreen(first.displayIndex, viewport);
+  assert.notEqual(screen, null);
+  assert.equal(domain.screenToDisplay(screen!, viewport), first.displayIndex);
+  assert.deepEqual(domain.screenToSource(screen!, viewport)?.value, first.value);
+  assert.deepEqual(domain.visibleDisplayRange(first.displayPosition, first.displayPosition + first.displayWidth), { from: first.displayIndex, to: first.displayIndex });
+  assert.ok(widths.every((width) => Number.isFinite(width) && width > 0));
+
+  const repeatedTimes = result.elements.filter((item) => item.sourceEndTime === source[1]!.time);
+  assert.ok(repeatedTimes.length >= 2);
+  const timed = new FinancialDisplayDomain(result, { mode: "time-aligned" });
+  assert.equal(timed.elements.filter((item) => item.displayPosition === source[1]!.time).length, repeatedTimes.length);
+  assert.equal(equivolumeWidths({ ...result, elements: [{ ...result.elements[0]!, sourceStartIndex: 2, sourceEndIndex: 2 }] }, source)[0], 0.45);
+});
+
+test("financial display deltas update only their suffix and match fresh domain reconstruction", () => {
+  const source = [candle(0, 10), candle(1, 13), candle(2, 9), candle(3, 14), candle(4, 12)];
+  const engine = new FinancialTransformationEngine({ kind: "renko", brickSize: 1.5, showDeveloping: true });
+  engine.setData(source);
+  const domain = new FinancialDisplayDomain(engine.getResult());
+  const verify = (delta: ReturnType<FinancialTransformationEngine["appendIncremental"]>): void => {
+    domain.applyDelta(delta);
+    const fresh = new FinancialDisplayDomain(engine.getResult());
+    assert.deepEqual(domain.elements, fresh.elements);
+    for (let index = 0; index < domain.length; index += 1) {
+      assert.deepEqual(domain.displayToSource(index), fresh.displayToSource(index));
+    }
+  };
+
+  const next = candle(5, 15, 12, 15, 12);
+  verify(engine.appendIncremental(next));
+  const replacement = { ...next, high: 16, close: 13 };
+  verify(engine.replaceLatestIncremental(replacement));
+  const early = { ...source[1]!, close: 11, high: 13, low: 11 };
+  verify(engine.correctIncremental(1, early));
+  const inserted = { ...candle(2, 12), time: source[1]!.time + 30_000 };
+  verify(engine.insertIncremental(2, inserted));
+  engine.dispose();
 });
