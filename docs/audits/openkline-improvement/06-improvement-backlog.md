@@ -546,3 +546,40 @@ Implementation and verification details are recorded in
   the compatibility matrix, and the million-candle responsiveness regression
   have an owner-reviewed closure plan.** No stable API, package, release,
   commercial clearance, or hosted deployment is implied.
+
+## Task 15.1 status update
+
+Current implementation and full per-style acceptance matrix are recorded in
+[`20-task-15-implementation-and-verification.md`](20-task-15-implementation-and-verification.md).
+
+- **Financial calculations — COMPLETE for the documented experimental
+  constructions.** Renko, Kagi, Line Break, Point and Figure, and Range Bars
+  now have stateful incremental updates, checkpoint suffix reconstruction,
+  replay-prefix reconstruction, source mappings, and differential fixtures.
+  Range Bars remain an explicit deterministic OHLC approximation.
+- **Interactive synthetic chart slice — PARTIAL.** The Workbench and docs
+  Playground use one Canvas2D synthetic chart surface with source timestamp
+  readouts, hit testing, pan/zoom, drawings, theme updates, and source-based
+  indicator overlays. Renko has a repeated browser interaction test. The other
+  synthetic types have interactive docs routes but no dedicated interaction
+  matrix.
+- **Existing display styles — PARTIAL.** Step Line, Line with Markers,
+  High-Low, High-Low-Close, Price Columns, and Equivolume have interactive
+  Workbench/Playground and docs surfaces. Equivolume now uses cumulative
+  volume-derived widths and inverse hit mapping. Native synthetic WebGL2,
+  complete marker interaction, formal Workspace persistence, and one shared
+  selector across all five applications remain open.
+- **Large-load responsiveness — RECOVERED for the matched Playground
+  workflow.** The 1m action-to-screenshot sample is 1,108.4 ms with a 129 ms
+  largest main-thread task, compared with Task 14's 1,381.4/1,264 ms and Task
+  15's 1,515.5/1,443 ms. The full timing boundary and memory data are in the
+  Task 15.1 report and private evidence manifest.
+- **Verification — PASS for the measured gates.** Core Chromium passed twice
+  at 125 passed/6 existing skips. Core Firefox, WebKit, Mobile Chrome, and
+  Mobile Safari passed in the pinned browser container; React compatibility
+  passed 489 with one existing skip, its Chromium suite passed 100, and its
+  production integration passed 2. Documentation verification passed with 46
+  examples and no browser or severe axe errors.
+- **Task 16 — NOT STARTED.** The Task 15.1 broad adoption gaps remain. Owner
+  review is required for public API promotion, cross-app persistence and
+  interaction contracts, commercial redistribution, and any stable adoption.

@@ -913,7 +913,7 @@
       "name": "Chart",
       "kind": "runtime",
       "module": "./chart.js",
-      "signatureHash": "b33161b1032baabc0e385557638eca0d4e458bbd758a209758f5e64052ebac55"
+      "signatureHash": "3a532f754cfb90c713d12e657625444f0dcc3d422b32c476ba7e0667b4ef306a"
     },
     {
       "package": "openkline",
@@ -6079,7 +6079,7 @@
       "name": "RestDatafeedOptions",
       "kind": "type",
       "module": "./datafeed-rest.js",
-      "signatureHash": "792eebddd9d226c1473c5c70ae6762fa5c6bee95feff43f44e9c338dfb526102"
+      "signatureHash": "52cf7cb25c6cf256bfdfb9cf203edeb64ffb44389a20eab2ba534da46512bf3b"
     },
     {
       "package": "openkline",
@@ -7451,7 +7451,7 @@
       "name": "TradingCalendarDefinition",
       "kind": "type",
       "module": "./trading-calendar.js",
-      "signatureHash": "8ac72cad8e4efe34548f242cfb343b8a93d004b36780afb5450fab082ca55d1d"
+      "signatureHash": "515ae481dc5d118116ebc7c8e7560fe886988acf0baea1484dda1633c258c3a3"
     },
     {
       "package": "openkline",
@@ -8524,7 +8524,7 @@
       "name": "Chart",
       "kind": "runtime",
       "module": "./chart.js",
-      "signatureHash": "b33161b1032baabc0e385557638eca0d4e458bbd758a209758f5e64052ebac55"
+      "signatureHash": "3a532f754cfb90c713d12e657625444f0dcc3d422b32c476ba7e0667b4ef306a"
     },
     {
       "package": "openkline",
@@ -14819,7 +14819,7 @@
       "name": "RestDatafeedOptions",
       "kind": "type",
       "module": "./datafeed-rest.js",
-      "signatureHash": "792eebddd9d226c1473c5c70ae6762fa5c6bee95feff43f44e9c338dfb526102"
+      "signatureHash": "52cf7cb25c6cf256bfdfb9cf203edeb64ffb44389a20eab2ba534da46512bf3b"
     },
     {
       "package": "openkline",
@@ -15764,7 +15764,7 @@
       "name": "TradingCalendarDefinition",
       "kind": "type",
       "module": "./trading-calendar.js",
-      "signatureHash": "8ac72cad8e4efe34548f242cfb343b8a93d004b36780afb5450fab082ca55d1d"
+      "signatureHash": "515ae481dc5d118116ebc7c8e7560fe886988acf0baea1484dda1633c258c3a3"
     },
     {
       "package": "openkline",

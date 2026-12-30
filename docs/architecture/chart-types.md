@@ -55,8 +55,10 @@ changing viewport or price-scale ownership.
 Time-aligned experimental presentation modes now use the shared Canvas2D and
 WebGL2 renderers through the unpublished `openkline/experimental/chart-styles`
 entry. The root `SeriesType` union and Workspace version remain unchanged. The
-Workbench exposes Step Line and High-Low; the Playground catalog additionally
-exposes Line with Markers, High-Low-Close, Price Columns, and Equivolume.
+Workbench and Playground expose all six display styles. Canvas2D provides
+their visible geometry and hit testing. Shared WebGL2 geometry covers Step
+Line, Line with Markers, High-Low, High-Low-Close, and Price Columns;
+Equivolume uses the explicit Canvas2D path.
 
 - **Step Line** uses close points at original timestamps. The prior close is
   held horizontally until the next point. Autoscaling, crosshair lookup, gaps,
@@ -67,12 +69,12 @@ exposes Line with Markers, High-Low-Close, Price Columns, and Equivolume.
   for crosshair and tooltip reads and use source high/low for autoscaling.
 - **Price Columns** paints a filled high-to-low column with source direction
   coloring while retaining time alignment.
-- **Equivolume preview** scales width proportionally to source volume relative
-  to the visible range's mean defined volume. Missing and zero volume produce
-  no column. Horizontal position still follows time and its width scale is
-  view-dependent, so it is a relative-volume preview rather than a fully
-  volume-reflowed Equivolume axis. Variable-width hit testing and non-uniform
-  navigation remain unimplemented.
+- **Equivolume** allocates cumulative horizontal positions from volume-derived
+  element widths. Widths use source volume aggregated over each element's
+  source range, remain fixed while navigating, and use the minimum width for
+  zero or unavailable volume. Variable-width hit testing maps back to the
+  matching source range. Its custom Canvas2D surface does not claim native
+  WebGL2 support.
 
 LOD remains display-only and preserves each pixel column's close and high/low
 envelope. Renderer modes stay outside public `SeriesStyle` values and clear
@@ -81,52 +83,54 @@ types. Workbench persists its view only in its own local example settings;
 Playground stores experimental selections in its separate version-2 local
 configuration. Standard Workspace documents do not yet serialize these styles.
 
-## Experimental price-derived calculation layer
+## Experimental price-derived chart layer
 
 `openkline/experimental/financial-transformations` provides deterministic
 calculation and explicit source mappings for Renko, Kagi, Line Break, Point
-and Figure, and Range Bars. It is not a second renderer. Results use stable
-ordinals and original source times; they do not mutate candles or invent
-timestamps. Append, replacement, insertion, settings changes, and historical
-correction currently rebuild from source history exactly. Output caps throw
-instead of silently truncating. See
+and Figure, and Range Bars. Append uses per-algorithm state without copying the
+full source. Latest replacement, insertion, and historical correction rebuild
+from the nearest 256-observation checkpoint through the affected suffix.
+Output caps throw instead of silently truncating. Public result snapshots
+remain defensive copies. See
 [Financial transformation rules](./financial-transformations.md).
 
-These derived elements are not connected to the shared time/price coordinate
-system, crosshair, drawing anchors, replay UI, Workspace schema, or chart
-renderer. They remain experimental calculation outputs and must not become
-implicit indicator or execution inputs.
+`FinancialDisplayDomain` provides original-time, synthetic-index, and
+variable-width coordinates with source-range and screen hit mapping.
+`SyntheticFinancialChart` supplies first-party Canvas2D geometry and generic
+crosshair, source tooltip, hit test, pan, zoom, fit, resize, theme, drawing, and
+indicator interactions. The Workbench and Playground use this surface. It is
+not native WebGL2 and does not change `SeriesType` or Workspace v1. Replay
+state, ambiguous drawing anchors, and complete style restoration across the
+other application shells remain partial. Derived display prices must not
+become implicit indicator or execution inputs.
 
-## Future synthetic-price architecture
+## Remaining synthetic-price adoption gaps
 
-Renko, Kagi, Point and Figure, Range Bars and Line Break require a derived-bar
-layer. A renderer-only transformation of regular candles would break their
-event sequence and replay semantics. A future design must keep immutable raw
-source candles and versioned derived bars with explicit source ranges:
+The experimental layer now implements source ranges, incremental mutations,
+checkpoint reconstruction, synthetic and variable-width coordinates, and
+Canvas2D interactions. The following product contracts remain open:
 
-1. A derived bar identifies its source start/end and the source revision used
-   to build it. One source candle may close zero, one or several derived bars.
-2. A correction invalidates the earliest affected source mapping and rebuilds
-   all later stateful bars deterministically. Equal-time replacement has the
-   same correction behavior; out-of-order insertion is ordered before rebuild.
-3. Replay reveals only derived bars causally completed by the visible source
-   candle. A bar created by later source data cannot appear in an earlier
-   replay frame.
-4. Time scale policy must say whether derived bars use completion time,
-   source-range midpoint, or ordinal spacing. Price scale uses derived prices
-   while raw OHLC remains available for source inspection.
-5. Drawing anchors retain a source timestamp plus an explicit derived-bar
-   affinity so rebuilds can remap them without guessing an array index.
-6. Crosshair identifies the derived bar and its complete source range, and
-   exposes the corresponding raw source candle separately.
-7. Indicator configuration must declare whether calculation uses raw candles,
-   derived bars, or both. The existing indicator engine remains unchanged;
-   derived inputs use an explicit adapter and timestamp identity policy.
-8. Datafeed contracts continue to deliver raw candles. Derived bars are a
-   deterministic local projection unless a future versioned provider contract
-   is explicitly added.
-9. Workspace data stores the transform configuration and source references,
-   not a trusted opaque cache of derived values. Restore validates the version
-   and deterministically rebuilds the projection.
-10. Renderer LOD operates on derived bars after causal derivation and cannot
-    merge away reversal, box, or pattern boundaries.
+1. Widget, Studio, and Terminal do not use the synthetic renderer or shared
+   style-selection experience. Workbench and the documentation Playground are
+   the implemented application boundaries.
+2. Drawing source anchors can be retained while temporarily unrepresentable,
+   but complete remapping through corrections and style switches still needs
+   an application-level identity contract.
+3. Indicators in these examples calculate from original candles and overlay
+   by source time. Duplicate timestamps and many-to-one output policies need
+   an explicit adopted contract before broader application integration.
+4. The engine can reconstruct replay prefixes causally, but the synthetic
+   chart examples do not yet bind a replay controller to prefix updates.
+5. Experimental chart settings use opt-in application state. Workspace v1 and
+   the protected root TypeScript unions remain unchanged; persistent support
+   needs an owner-reviewed versioned extension and migration policy.
+6. Synthetic financial geometry uses Canvas2D. Native WebGL2 geometry and
+   hardware-backed visual parity are not implemented for those styles.
+7. Trading and research APIs continue to receive raw source candles. The
+   synthetic renderer does not provide execution, alert, screening, or
+   backtesting values.
+
+Original timestamps remain attached only as source metadata. Synthetic
+positions use element ordinals; Equivolume uses cumulative variable-width
+positions. Corrections replay the affected source suffix from an algorithm
+checkpoint, while visual-only settings reuse the existing calculation.

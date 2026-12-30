@@ -1,5 +1,7 @@
 # Task 15 — Advanced Financial Chart Engine, Rendering and Chart Types
 
+> This first section records the historical Task 15 review. The Task 15.1 addendum at the end is the current implementation and verification record and supersedes the earlier open-gap status where evidence differs.
+
 Status: **PARTIAL / NO-GO for broad chart-engine adoption.** Experimental time-aligned renderer modes and a deterministic calculation-only transformation layer are implemented. Synthetic chart interaction integration is not implemented. No stable Core API or Workspace schema changed.
 
 ## Baseline and compatibility
@@ -151,3 +153,102 @@ npm run docs:dev
 Open `http://127.0.0.1:4210/` for the documentation home and `http://127.0.0.1:4210/playground` for the chart Playground. To validate the generated app and its examples, run `npm run docs:verify`, `npm run docs:basepaths`, and `npm run docs:examples:check`. The Chart Workbench can be reviewed with `npm run dev` at `http://127.0.0.1:4173/examples/chart-workbench/`.
 
 Durable visual and benchmark evidence is stored outside the repository at `/home/akira/.codex/evidence/openkline-task15/`; its manifest is `/home/akira/.codex/evidence/openkline-task15/MANIFEST.md`.
+
+## Task 15.1 closure and verification addendum
+
+Date: 2026-12-30. Work started on the existing `staging` branch at `6ea6da3dfbb85bd6a53b2b9833a5154129f8b1de`. No branch was created and Task 16 was not started. The final implementation remains **PARTIAL** against the full Task 15.1 request: the Workbench and documentation Playground now use a shared experimental catalog and real synthetic chart engine, while Widget, Studio, Terminal, native WebGL2 for synthetic styles, and a public Workspace contract remain open.
+
+### Implemented changes
+
+- `FinancialTransformationEngine` now keeps appendable source/output storage and algorithm state. Append emits a delta without copying the complete source or derived arrays. Latest replacement and correction resume from the nearest 256-source checkpoint and rebuild the mathematically affected suffix. Insertion/prepending copy source once and rebuild from the preceding checkpoint. Replay seek, step, and rewind rebuild only from a safe checkpoint at or before the requested source prefix; later checkpoints are dropped while replay is active. Public result and source snapshots remain defensive.
+- Renko, Kagi, Line Break, Point and Figure, and Range Bars have a private synthetic display domain with source-index/time ranges, display positions and widths, confirmation state, binary-search mappings, and correct provisional replacement. The first-party Canvas2D chart draws each type and provides price/time axes, crosshair, source tooltip, hit testing, pan, zoom, fit, resize, theme updates, drawing anchors, source-based indicator overlays, and disposal.
+- Workbench live append, latest replacement, correction, and insertion consume transformation deltas. The opt-in million-candle Playground uses a dedicated preparation Worker, transferable typed columns, cancellable 25k-row main-thread mapping chunks, progress, stale-request suppression, retry, and ownership-aware chart data adoption.
+- Step Line, Line with Markers, High-Low, High-Low-Close, and Price Columns use the existing Canvas2D renderer and shared WebGL geometry. Equivolume uses cumulative variable-width coordinates based on source-volume aggregation, a stable inverse hit map, and explicit minimum-width handling for zero or missing volume.
+- The documentation gallery now has 46 routes: 35 existing examples and interactive routes for all eleven Task 15 chart types. Their generated snippets use named `openkline/experimental/*` package entries and do not import repository-private modules. Calculation rules and limitations are documented in the financial transformation guide.
+- The API inventory scanner now ignores brace characters in comments and quoted declarations. Comparing the unchanged Task 15 source against the corrected scanner produced the same hashes for `Chart`, `RestDatafeedOptions`, and `TradingCalendarDefinition`; the three stale duplicated hashes in the protected snapshot were corrected without changing the baseline commit.
+
+### Task 15.1 acceptance matrix
+
+`COMPLETE` is limited to the exact capability named in a cell. Application coverage means Workbench, Widget, Studio, Terminal, and Playground in that order. `N/A` means the capability does not apply to the requested style.
+
+| Chart type | Calculation and mutations | Source mapping and display coordinates | Canvas2D / native WebGL2 / fallback | Crosshair, tooltip, hit test, pan and zoom | Drawings, indicators and replay | Settings and persistence | Applications, docs and tests |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Renko | **COMPLETE**: fixed and ATR bricks, reversal, gaps, tick rounding, provisional output, append, replacement, correction, insertion, settings, reset, disposal | **COMPLETE**: source ranges/times and synthetic ordinal; multiple bricks per source | **COMPLETE** Canvas2D / **NOT IMPLEMENTED** native WebGL2 / **N/A** fallback because Canvas2D is the selected backend | **COMPLETE** in the synthetic chart | **PARTIAL**: supported drawing anchors and raw-source indicator overlay; replay engine is causal but chart UI is not bound to replay | **PARTIAL**: Workbench extension and Playground local config; no Workspace v1 field | **PARTIAL**: Workbench + Playground; Widget/Studio/Terminal absent; docs route and calculation tests complete; browser interaction test covers Renko |
+| Kagi | **COMPLETE**: absolute/percentage reversal, shoulder/waist thickness, provisional leg, append and checkpoint suffix reconstruction | **COMPLETE**: source ranges/times and synthetic ordinal | **COMPLETE** Canvas2D / **NOT IMPLEMENTED** native WebGL2 / **N/A** direct Canvas2D backend | **COMPLETE** in the synthetic chart | **PARTIAL**: drawing/indicator adapter exists; no chart replay binding | **PARTIAL**: opt-in app state only | **PARTIAL**: Workbench + Playground; docs route and calculation tests; no dedicated browser interaction test |
+| Line Break | **COMPLETE**: configurable line count, continuation, reversal, equal-price behavior, developing output, checkpoint reconstruction | **COMPLETE**: source ranges/times and synthetic ordinal | **COMPLETE** Canvas2D / **NOT IMPLEMENTED** native WebGL2 / **N/A** direct Canvas2D backend | **COMPLETE** in the synthetic chart | **PARTIAL**: drawing/indicator adapter exists; no chart replay binding | **PARTIAL**: opt-in app state only | **PARTIAL**: Workbench + Playground; docs route and calculation tests; no dedicated browser interaction test |
+| Point and Figure | **COMPLETE**: X/O columns, box alignment, reversal count, multiple boxes and deterministic rounding | **COMPLETE**: source ranges/times and synthetic ordinal | **COMPLETE** Canvas2D / **NOT IMPLEMENTED** native WebGL2 / **N/A** direct Canvas2D backend | **COMPLETE** in the synthetic chart | **PARTIAL**: drawing/indicator adapter exists; no chart replay binding | **PARTIAL**: opt-in app state only | **PARTIAL**: Workbench + Playground; docs route and calculation tests; no dedicated browser interaction test |
+| Range Bars | **COMPLETE** for the documented deterministic OHLC approximation; not exact tick-derived bars; supports gap policy and provisional output | **COMPLETE**: source ranges/times and synthetic ordinal | **COMPLETE** Canvas2D / **NOT IMPLEMENTED** native WebGL2 / **N/A** direct Canvas2D backend | **COMPLETE** in the synthetic chart | **PARTIAL**: drawing/indicator adapter exists; no chart replay binding | **PARTIAL**: opt-in app state only | **PARTIAL**: Workbench + Playground; docs route and calculation tests; no dedicated browser interaction test |
+| Step Line | **N/A** financial transform; **COMPLETE** source-close display and data updates | **COMPLETE** original timestamp coordinates | **COMPLETE** Canvas2D / **PARTIAL** native WebGL2 geometry, real-device parity unverified / **COMPLETE** Canvas2D fallback | **COMPLETE** through the existing Chart interaction model | **PARTIAL** across app persistence/replay boundaries | **PARTIAL**: app-level state only | **PARTIAL**: Workbench + Playground; docs route; geometry tests, not a per-style browser matrix |
+| Line with Markers | **N/A** financial transform; **COMPLETE** source-close display and data updates | **COMPLETE** original timestamp coordinates | **COMPLETE** Canvas2D / **PARTIAL** native WebGL2 geometry, real-device parity unverified / **COMPLETE** Canvas2D fallback | **PARTIAL**: chart hit testing works, marker-specific selection behavior needs a dedicated test | **PARTIAL** across app persistence/replay boundaries | **PARTIAL**: app-level state only | **PARTIAL**: Workbench + Playground; docs route; no marker-specific browser test |
+| High-Low | **N/A** financial transform; **COMPLETE** source OHLC display and data updates | **COMPLETE** original timestamp coordinates | **COMPLETE** Canvas2D / **PARTIAL** native WebGL2 geometry, real-device parity unverified / **COMPLETE** Canvas2D fallback | **COMPLETE** through the existing Chart interaction model | **PARTIAL** across app persistence/replay boundaries | **PARTIAL**: app-level state only | **PARTIAL**: Workbench + Playground; docs route and renderer tests |
+| High-Low-Close | **N/A** financial transform; **COMPLETE** source OHLC display and data updates | **COMPLETE** original timestamp coordinates | **COMPLETE** Canvas2D / **PARTIAL** native WebGL2 geometry, real-device parity unverified / **COMPLETE** Canvas2D fallback | **COMPLETE** through the existing Chart interaction model | **PARTIAL** across app persistence/replay boundaries | **PARTIAL**: app-level state only | **PARTIAL**: Workbench + Playground; docs route and renderer tests |
+| Price Columns | **N/A** financial transform; **COMPLETE** source OHLC display and data updates | **COMPLETE** original timestamp coordinates | **COMPLETE** Canvas2D / **PARTIAL** native WebGL2 geometry, real-device parity unverified / **COMPLETE** Canvas2D fallback | **COMPLETE** through the existing Chart interaction model | **PARTIAL** across app persistence/replay boundaries | **PARTIAL**: app-level state only | **PARTIAL**: Workbench + Playground; docs route and renderer tests |
+| Equivolume | **COMPLETE** volume-based widths, cumulative positions, zero/missing-volume minimum width; **PARTIAL** full volume reflow on updates is not separately benchmarked | **COMPLETE** variable-width source/display/screen mappings and inverse hit testing | **COMPLETE** Canvas2D / **NOT IMPLEMENTED** native WebGL2 / **N/A** direct Canvas2D backend | **COMPLETE** in the synthetic chart | **PARTIAL**: source-based indicator overlay; drawing and replay persistence not adopted | **PARTIAL**: opt-in app state only | **PARTIAL**: Workbench + Playground; docs route and mapping tests; no dedicated browser interaction test |
+
+For all eleven rows, `Widget`, `Studio`, and `Terminal` integration is **NOT IMPLEMENTED**. The shared catalog supplies style identity, categories, descriptions, icons, and experimental status, but the complete selector UI is not yet a single shared experience across all five applications. `WorkspaceDocument` v1 and the protected root `SeriesType` union remain unchanged.
+
+### Financial correctness and performance
+
+- `npm test` passed 572/572. The transformation suite includes independent hand-calculated fixtures, deterministic edge cases, and 1,000 mixed append/replacement/correction/insertion/replay operations per algorithm configuration. It checks full reconstruction equality, source anchors, replay prefix causality, transactional errors, and source-data immutability.
+- `financial-transformations-final.json` contains 30 measured samples after three warmups. At one million source candles:
+
+| Transformation | Derived elements | Initial p50 | Initial p95 |
+| --- | ---: | ---: | ---: |
+| Renko fixed | 113,718 | 97.90 ms | 108.91 ms |
+| Renko ATR(14) | 145,659 | 149.28 ms | 178.29 ms |
+| Kagi absolute | 71,297 | 120.71 ms | 137.96 ms |
+| Line Break 3 | 458,617 | 126.03 ms | 139.17 ms |
+| Point and Figure | 104,913 | 139.58 ms | 146.84 ms |
+| Range Bars | 202,878 | 163.57 ms | 174.12 ms |
+
+- At 100k, p95 early/middle/recent correction times were 6.33/6.33/0.03 ms for fixed Renko, 10.67/6.07/0.02 ms for ATR Renko, 9.52/6.00/0.02 ms for Kagi, 36.86/9.69/0.02 ms for Line Break, 10.17/4.81/0.02 ms for Point and Figure, and 13.56/6.10/0.02 ms for Range Bars. Five-correction p95 was 15.86–37.69 ms. Append and latest replacement were separately measured; append rounds to 0.00 ms at the benchmark's two-decimal precision. Defensive snapshots were measured separately. One-million historical correction and prepend benchmarks remain open.
+- Matched million-candle Playground runs measured Task 14 at 1,381.4 ms action-to-screenshot / 1,264 ms largest main-thread task, Task 15 at 1,515.5 ms / 1,443 ms, and Task 15.1 at 1,108.4 ms / 129 ms. The current action-to-screenshot result is 19.8% faster than Task 14 and 26.9% faster than Task 15; it is not GPU completion time. Time to first useful chart was 1,006.9 ms and to fully interactive 1,010.3 ms. Worker preparation took 213 ms; 40 main-thread mapping chunks had p50 1.0 ms, p95 2.4 ms, max 4.1 ms. The 100k workflow's largest task was 150 ms.
+- The final 1m browser sample recorded sampled process RSS of 871,452,672 bytes, CDP heap used of 273,964,636 bytes, backing storage of 52,324,412 bytes, and embedder heap of 2,728,520 bytes. CDP does not expose a separate external-memory field. The independent Node transformation benchmark reported final heap 197,444,136 bytes, external 1,683,596 bytes, ArrayBuffers 137,487 bytes, current RSS 629,977,088 bytes, and process high-water RSS 1,481,629,696 bytes across the benchmark run.
+- Cancellation, retry after supersession, and keeping the previous chart on cancellation passed. Fifty dataset switches measured p50 81.3 ms / p95 97.1 ms; 20 indicator add/remove cycles p50 233.0 ms / p95 237.9 ms; 30 theme changes p50 83.0 ms / p95 83.3 ms. Thirty open/close cycles ended with zero canvases. Synthetic mapping lookup, dense pan/zoom, per-style rendering, 1m corrections, and long-run memory slope are not fully benchmarked.
+
+### Final verification
+
+| Verification | Result |
+| --- | --- |
+| `npm run typecheck` | Pass |
+| `npm test` | 572 passed, 0 failed |
+| `npm run api:check` | Pass; zero removed, changed, or additive root exports after correcting the declaration scanner/snapshot hashes |
+| `npm run studio:check` | Pass; Core remains framework-independent |
+| `npm run package:portability` | Pass; zero Core, React, and Widget runtime dependencies |
+| `npm run package:smoke` / `npm run package:check` | Pass; clean ESM consumer install; 921.9 kB tarball, 5.5 MB unpacked |
+| `npm run docs:verify` | Pass; 32 docs routes, 157 reference documents, 46 examples, 1,155 public root exports |
+| `npm run docs:api:check` | Pass; 1,155 protected root exports |
+| `npm run docs:basepaths` | Pass at `/`, `/openkline/`, and `/products/charts/openkline/`; no browser errors or severe axe violations |
+| `npm run docs:examples:check` | Pass; 46 interactive examples, seven framework templates parsed, 10 viewport sizes, zero severe axe violations and browser errors |
+| `npm run docs:performance` | Pass; 1m action-to-screenshot 1,108.4 ms and largest main-thread long task 129 ms |
+| Core Chromium | Two consecutive full runs: 125 passed, 6 existing skips each |
+| Core Firefox / WebKit / Mobile Chrome / Mobile Safari | 111/20 skips; 121/10; 113/18; 113/18 respectively. The first combined run exposed that mobile WebKit does not support Playwright `mouse.wheel`; the Renko mobile check now exercises keyboard zoom and the complete Mobile Safari rerun passed. |
+| Renko interaction and workspace menu | 20 consecutive focused passes each; Renko also passed in the full Core and Mobile Safari runs |
+| React compatibility Chromium / Firefox / WebKit / Mobile Chrome / Mobile Safari | 98; 98; 97 passed + 1 existing skip; 98; 98 passed |
+| React Chromium browser suite | 100 passed |
+| React production integration | Next.js build passed; Widget and portfolio production tests 2/2 passed |
+
+### API proposal and remaining decisions
+
+The current opt-in entries are `openkline/experimental/chart-styles`, `openkline/experimental/financial-transformations`, `openkline/experimental/financial-display-domain`, `openkline/experimental/synthetic-financial-chart`, and `openkline/experimental/prepared-chart-data`. The proposed owner-reviewed surface includes the existing `ExperimentalChartStyleController`, the five settings/result/mapping contracts and `FinancialTransformationEngine`, `FinancialDisplayDomain`, `SyntheticFinancialChart`, transformation delta types, and the prepared-data adoption adapter. These remain named experimental imports; no root `SeriesType`, `CandleSeriesType`, `SeriesStyle`, or Workspace v1 field is added.
+
+Adoption review should decide stable names and whether these types/methods graduate from experimental entries; how duplicate source timestamps, many-to-one indicator mapping, drawing remapping, synthetic replay UI, and settings persistence are represented; whether prepared-data ownership transfer is acceptable; and whether Widget, Studio, and Terminal should expose the styles. Consumer migration is opt-in. The additional ESM subpaths add no Core runtime dependency; the local tarball grew to 921.9 kB. Commercial redistribution and licensing remain **NOT DETERMINED**.
+
+### Recommendations
+
+- **A. Task 15 engineering closure — PARTIAL.** The transformation engine, synthetic mapping, Canvas2D vertical slice, Worker preparation, and docs gallery are implemented. Cross-application selector adoption, native synthetic WebGL2, formal persistence, and complete interactions across all five applications remain open.
+- **B. Advanced chart interaction readiness — PARTIAL.** Renko is verified end to end in Workbench and Playground; the other synthetic types share its Canvas2D interaction path. Drawing identity and app-level replay integration need adoption work.
+- **C. Financial calculation readiness — COMPLETE for the documented experimental constructions.** Differential fixtures and randomized mutation sequences pass. Range Bars are explicitly OHLC-approximated rather than tick-exact. This is not a recommendation to use synthetic values for trading or research execution.
+- **D. Visual rendering readiness — PARTIAL.** Canvas2D styles have real chart surfaces and inspected screenshots. Synthetic native WebGL2, hardware parity, complete DPR/viewport per-style matrix, and physical-device verification remain open.
+- **E. Task 16 development — NO-GO for broad work in this closure.** Task 16 was not started. Revisit only after owner review of these remaining Task 15 contracts.
+- **F. Public API adoption — OWNER REVIEW REQUIRED.** Experimental subpaths work without changing the protected root API baseline; do not promote them to root exports until the coordinate, replay, drawing, persistence, ownership, and app contracts are accepted.
+- **G. Commercial redistribution — NOT DETERMINED.** No package was published and no release, tag, or commercial clearance was created.
+
+### Local review
+
+```sh
+npm run dev
+npm run docs:dev
+```
+
+Open the Workbench at `http://127.0.0.1:4173/examples/chart-workbench/`, the documentation home at `http://127.0.0.1:4210/`, and the Playground at `http://127.0.0.1:4210/playground`. Visual comparison pairs and raw browser/performance artifacts are indexed in `/home/akira/.codex/evidence/openkline-task15/MANIFEST.md`.

@@ -49,10 +49,34 @@ function findDeclaration(text, name) {
   }
   let depth = 0;
   let quote = null;
+  let lineComment = false;
+  let blockComment = false;
   for (let index = bodyStart; index < text.length; index += 1) {
     const character = text[index];
+    const next = text[index + 1];
+    if (lineComment) {
+      if (character === "\n") lineComment = false;
+      continue;
+    }
+    if (blockComment) {
+      if (character === "*" && next === "/") {
+        blockComment = false;
+        index += 1;
+      }
+      continue;
+    }
     if (quote !== null) {
       if (character === quote && text[index - 1] !== "\\") quote = null;
+      continue;
+    }
+    if (character === "/" && next === "/") {
+      lineComment = true;
+      index += 1;
+      continue;
+    }
+    if (character === "/" && next === "*") {
+      blockComment = true;
+      index += 1;
       continue;
     }
     if (character === "\"" || character === "'" || character === "`") {

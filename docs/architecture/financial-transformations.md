@@ -1,10 +1,11 @@
 # Experimental financial transformations
 
-This document describes the unpublished calculation layer at
-`openkline/experimental/financial-transformations`. It transforms a validated
-copy of chronological raw OHLCV candles into financial elements with explicit
-source mappings. It does not update chart geometry, market timestamps, replay,
-indicators, drawings, backtests, or execution inputs.
+This document describes the experimental financial engine at
+`openkline/experimental/financial-transformations` and its internal display
+adapter. It transforms chronological raw OHLCV candles into financial
+elements with explicit source mappings. The calculations remain separate from
+market timestamps and trading inputs. Workbench and the documentation
+Playground can render these elements through a dedicated Canvas2D surface.
 
 ## Shared contracts
 
@@ -22,11 +23,26 @@ published. Instance methods calculate a candidate first and then replace
 source/settings/result together, so failed rebuilds leave the prior state
 intact. Public results and raw-data reads are defensive snapshots.
 
-Updates currently rebuild the complete derived sequence. This is exact for
-historical correction and replay prefixes, but does not yet provide
-checkpointed incremental speed. Large historical corrections can therefore be
-expensive. The chart applications do not currently present these derived
-elements as a time-axis series.
+`FinancialTransformationEngine` keeps algorithm state and checkpoints every
+256 source observations. Ordinary append mutates the owned source tail and
+derives only newly confirmed output plus the developing element; it does not
+copy the complete source or derived arrays. Latest replacement, historical
+correction, and insertion choose the preceding checkpoint and rebuild the
+affected suffix. An early correction can therefore require replaying most of
+the history. Candidate state is committed only after calculation succeeds.
+`getResult()` and `getSourceData()` remain defensive linear snapshots; internal
+consumers should use delta methods when they only need changed output.
+
+Replay resumes from the latest checkpoint at or before the requested source
+prefix and evaluates only that suffix. Checkpoints after the replay position
+are discarded, so a later step can only use observations already admitted to
+the replay. Rewind and seek match fresh prefix reconstruction. The Workbench
+and Playground show interactive synthetic coordinates, source readouts, pan,
+zoom, drawings, and source-based indicator overlays. Workbench live append,
+latest replacement, and historical correction consume engine deltas and update
+the display-domain suffix; full snapshots remain for explicit result reads and
+settings changes. The 5 ms chart-level append target has not been separately
+benchmarked and is not claimed.
 
 ## Renko
 
@@ -63,7 +79,9 @@ An active leg is returned as provisional. When an opposite move reaches its
 threshold, the previous extreme is finalized and a new leg begins at that
 extreme. New highs update the prior-high shoulder; new lows update the
 prior-low waist. Segment thickness is marked `yin` or `yang` from those
-transitions. One leg may map to many source candles.
+transitions. One leg may map to many source candles. The Canvas2D renderer
+connects adjacent legs and changes line thickness at shoulder and waist
+transitions.
 
 ## Line Break
 
@@ -94,13 +112,24 @@ high-to-low range reaches the configured size; remaining source movement can
 create more bars. This output is not equivalent to exact tick-derived Range
 Bars. It keeps original timestamps in source mappings only.
 
-## Integration boundary
+## Internal display and interaction boundary
 
-The existing Chart time scale expects unique chronological timestamps. A
-single source candle can emit multiple derived elements, so those elements
-cannot be inserted as fake millisecond timestamps. A future derived-series
-integration needs a display-index coordinate domain, a source-range-aware
-crosshair, completion-causal replay, hit testing, drawing-anchor affinity,
-derived-indicator opt-in, history-load rebuild rules, and Workspace migration
-design. Until then, raw source candles remain authoritative in every existing
-chart, indicator, research, replay, and trading path.
+`FinancialDisplayDomain` supports time-aligned, synthetic-index, and
+variable-width elements without inventing timestamps. It keeps source ranges,
+timestamps, display positions and widths, and confirmation state. Source and
+display lookups use binary search. `SyntheticFinancialChart` draws Renko,
+Kagi, Line Break, Point and Figure, Range Bars, and Equivolume with Canvas2D;
+its reported backend is explicitly `canvas2d`. It supports crosshair/source
+readouts, tooltip, hit testing, pan, zoom, fit, resize, theme updates, drawing
+anchors, indicator overlays, and disposal. Native WebGL2 geometry for these
+synthetic types is not implemented.
+
+The experimental surface does not change the existing Chart time scale or
+Workspace v1 schema. It does not automatically transfer drawings or replay
+state between time and synthetic domains. Applications retain original
+anchors and report unrepresented drawings while a style cannot map them.
+Indicators in the current adapter use their original source points. Synthetic
+display values remain presentation data and are not inputs to fills, alerts,
+screening, backtests, or execution. Widget, Studio, and Terminal do not yet
+adopt this synthetic surface, and persistence remains an opt-in application
+extension rather than a Core workspace field.
