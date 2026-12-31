@@ -176,7 +176,8 @@ export class FinancialTransformationEngine {
     const before = this.source[index - 1];
     const after = this.source[index];
     if ((before !== undefined && next.time <= before.time) || (after !== undefined && next.time >= after.time)) throw new Error("Inserted source timestamps must preserve strict chronological order");
-    const source = [...this.source.slice(0, index), next, ...this.source.slice(index)];
+    const source = this.source.slice();
+    source.splice(index, 0, next);
     return this.rebuildMutation(index, source);
   }
 

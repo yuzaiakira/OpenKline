@@ -57,7 +57,11 @@ export interface WebGl2RendererCallbacks {
 export class WebGl2Renderer implements ChartRenderer {
   public readonly capabilities: RendererCapabilities = {
     backend: "webgl2-series",
-    seriesTypes: ["candlestick", "ohlc", "hollow-candlestick", "heikin-ashi", "line", "area", "baseline", "volume", "histogram"],
+    seriesTypes: [
+      "candlestick", "hollow-candlestick", "ohlc", "heikin-ashi", "line", "area", "baseline", "volume", "histogram",
+      "step-line", "line-markers", "high-low", "high-low-close", "price-columns", "equivolume",
+      "renko", "kagi", "line-break", "point-and-figure", "range-bars",
+    ],
     panes: true,
     drawings: false,
     pluginOverlays: false,
@@ -89,6 +93,7 @@ export class WebGl2Renderer implements ChartRenderer {
   private geometryBuildCount = 0;
   private geometryCacheHits = 0;
   private sceneRevision = 0;
+  private uploadedVertexCount = 0;
   private readonly paneGeometryCache = new Map<string, PaneGeometryCache>();
   private readonly sourceIdentityIds = new WeakMap<object, number>();
   private nextSourceIdentityId = 1;
@@ -119,6 +124,7 @@ export class WebGl2Renderer implements ChartRenderer {
     if (!webGlContextPool.acquire()) throw new Error(`WebGL2 context limit reached (${webGlContextPool.limit})`);
     this.ownsContextSlot = true;
     const canvas = document.createElement("canvas");
+    canvas.dataset.openklineRenderer = "webgl2-series";
     canvas.style.display = "block";
     canvas.style.position = "absolute";
     canvas.style.inset = "0";
@@ -170,6 +176,54 @@ export class WebGl2Renderer implements ChartRenderer {
   public setAccessibilityLabel(label: string): void { this.canvas?.setAttribute("aria-label", label); }
 
   public setCursor(_cursor: string): void { /* The stable wrapper owns pointer and cursor state. */ }
+
+  /** @internal Draws geometry projected by an experimental financial domain through the shared GPU resources. */
+  public renderProjectedGeometry(
+    vertices: Float32Array | null,
+    size: CoordinateSize,
+    revision: number,
+    clip: PaneBounds,
+  ): boolean {
+    this.sceneRevision = revision;
+    const gl = this.gl;
+    const canvas = this.canvas;
+    if (this.disposed || this.status !== "ready" || gl === null || canvas === null) return false;
+    try {
+      this.resize(size);
+      gl.bindVertexArray(this.vertexArray);
+      gl.useProgram(this.program);
+      gl.uniform2f(this.resolutionLocation, size.width, size.height);
+      gl.enable(gl.BLEND);
+      gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+      gl.disable(gl.SCISSOR_TEST);
+      gl.clearColor(0, 0, 0, 0);
+      gl.clear(gl.COLOR_BUFFER_BIT);
+      const ratioX = canvas.width / Math.max(1, size.width);
+      const ratioY = canvas.height / Math.max(1, size.height);
+      const x = Math.max(0, Math.floor(clip.left * ratioX));
+      const y = Math.max(0, Math.floor(canvas.height - clip.bottom * ratioY));
+      const right = Math.min(canvas.width, Math.ceil(clip.right * ratioX));
+      const top = Math.min(canvas.height, Math.ceil(canvas.height - clip.top * ratioY));
+      gl.enable(gl.SCISSOR_TEST);
+      gl.scissor(x, y, Math.max(0, right - x), Math.max(0, top - y));
+      if (vertices !== null) {
+        this.upload(vertices);
+        this.uploadedVertexCount = vertices.length / 6;
+      }
+      this.drawCalls = 0;
+      this.renderCount += 1;
+      if (this.uploadedVertexCount > 0) {
+        gl.drawArrays(gl.TRIANGLES, 0, this.uploadedVertexCount);
+        this.drawCalls = 1;
+      }
+      gl.disable(gl.SCISSOR_TEST);
+      gl.bindVertexArray(null);
+      return true;
+    } catch (error) {
+      this.callbacks.onFailure?.(`WebGL2 projected geometry rendering failed: ${errorMessage(error)}`);
+      return false;
+    }
+  }
 
   public render(frame: RendererFrame): void {
     this.latestFrame = frame;
@@ -304,6 +358,7 @@ export class WebGl2Renderer implements ChartRenderer {
       this.vertexArray = vertexArray;
       this.resolutionLocation = resolutionLocation;
       this.capacityBytes = 0;
+      this.uploadedVertexCount = 0;
       this.resourceSetCount += 1;
     } catch (error) {
       if (vertexArray !== null) gl.deleteVertexArray(vertexArray);
@@ -384,6 +439,7 @@ export class WebGl2Renderer implements ChartRenderer {
     this.vertexArray = null;
     this.buffer = null;
     this.program = null;
+    this.uploadedVertexCount = 0;
     this.resolutionLocation = null;
     this.contextLossExtension = null;
     this.gl = null;

@@ -490,8 +490,10 @@ export class Chart {
         outputId: output.id,
         title: output.title,
         kind: output.kind,
+        bandRole: output.bandRole,
         overlay: indicator.instance.metadata.overlay === true,
         color: indicator.outputStyles[output.id]?.color,
+        visible: indicator.outputStyles[output.id]?.visible !== false,
         points: output.points,
       }));
     }));

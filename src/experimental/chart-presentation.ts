@@ -47,8 +47,10 @@ export class ExperimentalChartPresentation {
   private syntheticMode: "synthetic-index" | "variable-width" | null = null;
   private replaySourceCount: number | null = null;
   private readonly indicatorUnsubscribe: () => void;
+  private readonly dataUnsubscribe: () => void;
   private readonly crosshairUnsubscribe: () => void;
   private readonly viewportUnsubscribe: () => void;
+  private readonly drawingSelectionUnsubscribe: () => void;
   private disposed = false;
 
   public constructor(
@@ -69,17 +71,21 @@ export class ExperimentalChartPresentation {
     });
     this.source = chart.getData();
     this.indicatorUnsubscribe = chart.subscribe("indicatorChange", () => this.syncIndicators());
+    this.dataUnsubscribe = chart.subscribe("dataUpdated", () => this.syncIndicators());
     this.crosshairUnsubscribe = chart.subscribe("crosshairMove", (event) => this.synthetic?.setCrosshairSourceTime(event.time, event.price));
     this.viewportUnsubscribe = chart.subscribe("viewportChange", () => {
       const range = chart.getVisibleTimeRange();
       if (range.from !== null && range.to !== null) this.synthetic?.setSourceVisibleTimeRange({ from: range.from, to: range.to });
+    });
+    this.drawingSelectionUnsubscribe = chart.subscribe("drawingSelection", () => {
+      this.synthetic?.setSelectedDrawings(this.chart.getSelectedDrawingIds());
     });
     this.setStyle(this.selectedStyle, options.financialSettings);
   }
 
   public getStyle(): ChartStyleId { this.assertAlive(); return this.selectedStyle; }
 
-  public getRendererBackend(): "chart-renderer" | "canvas2d" {
+  public getRendererBackend(): "chart-renderer" | "canvas2d" | "webgl2" | "canvas2d-fallback" {
     this.assertAlive();
     return this.synthetic === null ? "chart-renderer" : this.synthetic.backend;
   }
@@ -228,7 +234,8 @@ export class ExperimentalChartPresentation {
     const before = this.source[index - 1];
     const after = this.source[index];
     if ((before !== undefined && before.time >= candle.time) || (after !== undefined && after.time <= candle.time)) throw new RangeError("Inserted candle must preserve strict source-time ordering");
-    const candidate = [...this.source.slice(0, index), { ...candle }, ...this.source.slice(index)];
+    const candidate = this.source.slice();
+    candidate.splice(index, 0, { ...candle });
     if (isSyntheticFinancialStyle(this.selectedStyle)) {
       const delta = this.requireEngine().insertIncremental(index, candle);
       this.styles.setData(candidate);
@@ -254,6 +261,7 @@ export class ExperimentalChartPresentation {
   public setDrawings(drawings: readonly SyntheticFinancialDrawing[]): void {
     this.assertAlive();
     this.synthetic?.setDrawings(drawings);
+    this.synthetic?.setSelectedDrawings(this.chart.getSelectedDrawingIds());
   }
 
   public fitContent(): void { this.assertAlive(); this.synthetic?.fitContent(); }
@@ -315,8 +323,10 @@ export class ExperimentalChartPresentation {
     this.destroySynthetic();
     this.styles.dispose();
     this.indicatorUnsubscribe();
+    this.dataUnsubscribe();
     this.crosshairUnsubscribe();
     this.viewportUnsubscribe();
+    this.drawingSelectionUnsubscribe();
     this.source = [];
   }
 
@@ -334,16 +344,22 @@ export class ExperimentalChartPresentation {
           this.chart.setCrosshairAtTime(mapping?.sourceTime ?? null);
           onCrosshair?.(mapping);
         },
+        onDrawingEdit: (id, points) => {
+          this.chart.setDrawingPoints(id, points);
+          this.syncDrawings();
+        },
         onVisibleSourceRangeChange: (range) => {
           if (range !== null) this.chart.setVisibleTimeRange(range);
           onVisibleSourceRangeChange?.(range);
         },
       });
+      this.syncDrawings();
     }
     if (settings === null) {
       this.engine?.dispose();
       this.engine = null;
       this.renderEquivolume();
+      this.syncIndicators();
       return;
     }
     this.ensureEngine(settings);
@@ -384,18 +400,27 @@ export class ExperimentalChartPresentation {
   }
 
   private syncIndicators(): void {
-    if (this.disposed || this.synthetic === null || this.syntheticMode !== "synthetic-index") return;
+    if (this.disposed || this.synthetic === null || this.syntheticMode === null) return;
     const visibleSourceCount = this.replaySourceCount;
     const cutoff = visibleSourceCount === null ? Number.POSITIVE_INFINITY : this.source[visibleSourceCount - 1]?.time ?? Number.NEGATIVE_INFINITY;
-    const primaryPane = this.chart.getPaneIds()[0] ?? "main";
-    this.synthetic.setIndicators(readChartIndicatorOutputs(this.chart)
-      .filter((output) => output.overlay && output.paneId === primaryPane)
-      .map((output) => ({
+    this.synthetic.adoptIndicatorReferences(readChartIndicatorOutputs(this.chart).filter((output) => output.visible).map((output) => ({
         id: `${output.id}:${output.outputId}`,
+        indicatorId: output.id,
+        paneId: output.paneId,
         title: output.title,
         color: output.color ?? "#4d9cfa",
-        points: output.points.filter((point) => point.time <= cutoff),
+        kind: output.kind,
+        ...(output.bandRole === undefined ? {} : { bandRole: output.bandRole }),
+        overlay: output.overlay,
+        visibleUntilTime: cutoff,
+        points: output.points,
       })));
+  }
+
+  private syncDrawings(): void {
+    if (this.synthetic === null) return;
+    this.synthetic.setDrawings(this.chart.getDrawings());
+    this.synthetic.setSelectedDrawings(this.chart.getSelectedDrawingIds());
   }
 
   private destroySynthetic(): void {

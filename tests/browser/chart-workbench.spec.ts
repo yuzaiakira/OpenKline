@@ -144,6 +144,343 @@ test.describe("independently designed OpenKline example", () => {
     }
   });
 
+  test("native WebGL2 submits financial geometry for all six synthetic and variable-width styles", async ({ page }, testInfo) => {
+    test.setTimeout(90_000);
+    const available = await page.evaluate(() => {
+      const canvas = document.createElement("canvas");
+      const context = canvas.getContext("webgl2");
+      context?.getExtension("WEBGL_lose_context")?.loseContext();
+      return context !== null;
+    });
+    test.skip(!available, "This browser has no WebGL2 context; the Canvas2D contract remains independently tested.");
+    const errors: string[] = [];
+    page.on("pageerror", (error) => errors.push(error.message));
+    await page.goto(`${route}?financialRenderer=webgl2`, { waitUntil: "networkidle" });
+    await page.locator("#replay-button").click();
+    const styles = [
+      ["equivolume", "Equivolume"],
+      ["renko", "Renko"],
+      ["kagi", "Kagi"],
+      ["line-break", "Line Break"],
+      ["point-and-figure", "Point and Figure"],
+      ["range-bars", "Range Bars"],
+    ] as const;
+    for (const [style, label] of styles) {
+      await selectWorkbenchChartStyle(page, style, label);
+      await expect.poll(() => page.evaluate(() => (window.__openklineDemo as any).syntheticChart.backend)).toBe("webgl2");
+      const diagnostics = await page.evaluate(() => ({
+        backend: (window.__openklineDemo as any).syntheticChart.backend,
+        renderer: document.querySelector<HTMLCanvasElement>("#chart-host canvas[data-openkline-renderer='webgl2-series']")?.dataset.openklineRenderer,
+        gpu: (window.__openklineDemo as any).syntheticChart.getRendererDiagnostics(),
+      }));
+      expect(diagnostics.backend, label).toBe("webgl2");
+      expect(diagnostics.renderer, label).toBe("webgl2-series");
+      expect(diagnostics.gpu.contextStatus, label).toBe("ready");
+      expect(diagnostics.gpu.drawCalls, label).toBeGreaterThan(0);
+      expect(diagnostics.gpu.uploadedBytes, label).toBeGreaterThan(0);
+      const beforeCrosshairBytes = await page.evaluate(async () => {
+        await new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+        return (window.__openklineDemo as any).syntheticChart.getRendererDiagnostics().uploadedBytes;
+      });
+      const canvas = page.locator("#chart-host canvas[data-openkline-synthetic='true']");
+      const bounds = await canvas.boundingBox();
+      expect(bounds).not.toBeNull();
+      await page.mouse.move(bounds!.x + bounds!.width * 0.62, bounds!.y + bounds!.height * 0.4);
+      await expect.poll(() => canvas.getAttribute("data-crosshair-time")).not.toBeNull();
+      await expect(page.locator("#chart-host .openkline-synthetic-tooltip")).toBeVisible();
+      await page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+      expect(await page.evaluate(() => (window.__openklineDemo as any).syntheticChart.getRendererDiagnostics().uploadedBytes), `${label} crosshair update`).toBe(beforeCrosshairBytes);
+      expect(errors, `${label} browser errors`).toEqual([]);
+      await page.evaluate(() => document.querySelector("#toast-region")?.replaceChildren());
+      await page.screenshot({ path: testInfo.outputPath(`task15-3-webgl-${style}.png`), animations: "disabled" });
+    }
+
+    await selectWorkbenchChartStyle(page, "renko", "Renko");
+    const restored = await page.evaluate(async () => {
+      const rendererCanvas = document.querySelector<HTMLCanvasElement>("#chart-host canvas[data-openkline-renderer='webgl2-series']");
+      const gl = rendererCanvas?.getContext("webgl2");
+      const extension = gl?.getExtension("WEBGL_lose_context");
+      if (extension === undefined || extension === null) return false;
+      extension.loseContext();
+      const chart = (window.__openklineDemo as any).syntheticChart;
+      const lost = await new Promise<boolean>((resolve) => {
+        const deadline = performance.now() + 1500;
+        const check = () => {
+          if (chart.backend === "canvas2d-fallback") resolve(true);
+          else if (performance.now() > deadline) resolve(false);
+          else requestAnimationFrame(check);
+        };
+        check();
+      });
+      extension.restoreContext();
+      const recovered = await new Promise<boolean>((resolve) => {
+        const deadline = performance.now() + 2500;
+        const check = () => {
+          if (chart.backend === "webgl2" && chart.getRendererDiagnostics()?.drawCalls > 0) resolve(true);
+          else if (performance.now() > deadline) resolve(false);
+          else requestAnimationFrame(check);
+        };
+        check();
+      });
+      return lost && recovered;
+    });
+    expect(restored).toBe(true);
+    expect(errors).toEqual([]);
+  });
+
+  test("synthetic drawing handles edit canonical source anchors and restore across standard domains", async ({ page }) => {
+    await page.goto(route, { waitUntil: "networkidle" });
+    await page.locator("#replay-button").click();
+    await selectWorkbenchChartStyle(page, "renko", "Renko");
+    const fixture = await page.evaluate(() => {
+      const chart = (window.__openklineDemo as any).chart;
+      const display = (window.__openklineDemo as any).syntheticChart;
+      const visible = display.getViewState().visibleRange;
+      const range = visible ?? { from: 0, to: Math.min(20, display.domain.length - 1) };
+      const firstDisplay = Math.min(range.to, range.from + Math.max(2, Math.floor((range.to - range.from) * 0.2)));
+      const secondDisplay = Math.min(range.to, firstDisplay + Math.max(2, Math.floor((range.to - range.from) * 0.25)));
+      const firstElement = display.domain.elements[firstDisplay];
+      const secondElement = display.domain.elements[secondDisplay];
+      const first = { time: firstElement.sourceEndTime, price: display.priceMin + (display.priceMax - display.priceMin) * 0.42 };
+      const second = { time: secondElement.sourceEndTime, price: display.priceMin + (display.priceMax - display.priceMin) * 0.61 };
+      const drawing = chart.addDrawing("trend-line", { points: [first, second], style: { color: "#f2bd52", lineWidth: 2 } });
+      const view = display.getViewState();
+      const plot = display.plotBounds();
+      const sourceIndex = display.source.findIndex((candle: any) => candle.time === first.time);
+      const mapped = display.domain.sourceToDisplayRange(sourceIndex);
+      const x = display.domain.displayToScreen(mapped.to, { left: view.left, pixelsPerUnit: view.pixelsPerUnit, screenLeft: plot.left });
+      const y = plot.bottom - (first.price - display.priceMin) / (display.priceMax - display.priceMin) * plot.height;
+      return { id: drawing.id, before: drawing.getSnapshot(), x, y, sourceIndex };
+    });
+    await expect.poll(() => page.locator("#chart-host canvas[data-openkline-synthetic='true']").getAttribute("data-projected-drawing-count")).toBe("1");
+    const canvas = page.locator("#chart-host canvas[data-openkline-synthetic='true']");
+    const canvasBounds = await canvas.boundingBox();
+    expect(canvasBounds).not.toBeNull();
+    await page.mouse.move(canvasBounds!.x + fixture.x, canvasBounds!.y + fixture.y);
+    await page.mouse.down();
+    await page.mouse.move(canvasBounds!.x + fixture.x + 28, canvasBounds!.y + fixture.y - 20, { steps: 4 });
+    await page.mouse.up();
+    const afterEdit = await page.evaluate((id) => (window.__openklineDemo as any).chart.getDrawings().find((drawing: any) => drawing.id === id), fixture.id);
+    expect(afterEdit.points[0]).not.toEqual(fixture.before.points[0]);
+    expect(afterEdit.points[1]).toEqual(fixture.before.points[1]);
+    expect(afterEdit.style.color).toBe("#f2bd52");
+    await selectWorkbenchChartStyle(page, "candlestick");
+    const standardDrawing = await page.evaluate(() => {
+      const demo = window.__openklineDemo as any;
+      return { style: demo.state.chartType, drawings: demo.chart.getDrawings(), documentDrawings: demo.chart.serializeWorkspace().drawings, chartSame: demo.chart === window.__openklineChartWorkbenchChart };
+    });
+    expect(standardDrawing.drawings.find((drawing: any) => drawing.id === fixture.id), JSON.stringify(standardDrawing)).toEqual(afterEdit);
+    await selectWorkbenchChartStyle(page, "renko", "Renko");
+    await expect.poll(() => page.locator("#chart-host canvas[data-openkline-synthetic='true']").getAttribute("data-projected-drawing-count")).toBe("1");
+    const restored = await page.evaluate((id) => {
+      const demo = window.__openklineDemo as any;
+      const canvas = document.querySelector<HTMLCanvasElement>("#chart-host canvas[data-openkline-synthetic='true']");
+      return { drawing: demo.chart.getDrawings().find((item: any) => item.id === id), projectionCount: canvas?.dataset.projectedDrawingCount, unrepresented: canvas?.dataset.unrepresentedDrawingCount, style: demo.state.chartType, synthetic: demo.syntheticChart !== null };
+    }, fixture.id);
+    expect(restored, JSON.stringify(restored)).toEqual({ drawing: afterEdit, projectionCount: "1", unrepresented: "0", style: "renko", synthetic: true });
+  });
+
+  test("synthetic overlays preserve source indicator outputs and render lines, bands, and histograms", async ({ page }) => {
+    await page.goto(route, { waitUntil: "networkidle" });
+    const expected = await page.evaluate(() => {
+      const chart = (window.__openklineDemo as any).chart;
+      const bands = chart.addIndicator("BOLLINGER_BANDS", { id: "task153-bands", pane: "main", parameters: { period: 5, standardDeviations: 2 } });
+      const macd = chart.addIndicator("MACD", { id: "task153-macd", pane: "new", parameters: { fastPeriod: 2, slowPeriod: 4, signalPeriod: 2 } });
+      (window as any).__task153Indicators = { bands, macd };
+      return { bands: bands.getResult(), macd: macd.getResult(), source: chart.getData() };
+    });
+    await selectWorkbenchChartStyle(page, "renko", "Renko");
+    const visible = await page.evaluate(() => {
+      const canvas = document.querySelector<HTMLCanvasElement>("#chart-host canvas[data-openkline-synthetic='true']");
+      const demo = window.__openklineDemo as any;
+      const APIs = demo.chart.serializeWorkspace().indicators.map((item: any) => item.id);
+      const display = demo.syntheticChart;
+      const visibleRange = display.getViewState().visibleRange ?? { from: 0, to: Math.min(20, display.domain.length - 1) };
+      const displayIndex = Math.min(visibleRange.to, visibleRange.from + Math.max(12, Math.floor((visibleRange.to - visibleRange.from) * 0.4)));
+      const element = display.domain.elements[displayIndex];
+      const plot = display.plotBounds();
+      const view = display.getViewState();
+      const x = display.domain.displayToScreen(displayIndex, { left: view.left, pixelsPerUnit: view.pixelsPerUnit, screenLeft: plot.left });
+      const y = plot.top + plot.height * 0.45;
+      const rectangle = canvas?.getBoundingClientRect();
+      return {
+        outputs: canvas?.dataset.indicatorOutputCount,
+        projectedPoints: canvas?.dataset.indicatorProjectedPointCount,
+        projectionBuilds: canvas?.dataset.indicatorProjectionBuildCount,
+        rangeCalculations: canvas?.dataset.indicatorRangeCalculationCount,
+        displayIndex,
+        sourceTime: element?.sourceEndTime,
+        point: rectangle === undefined ? null : { x: rectangle.x + (x ?? 0), y: rectangle.y + y },
+        resultIds: APIs,
+      };
+    });
+    expect(visible.resultIds).toEqual(["task153-bands", "task153-macd"]);
+    await expect.poll(() => page.locator("#chart-host canvas[data-openkline-synthetic='true']").getAttribute("data-indicator-output-count")).toBe("6");
+    await expect.poll(() => page.locator("#chart-host canvas[data-openkline-synthetic='true']").getAttribute("data-indicator-projected-point-count")).not.toBe("0");
+    expect(visible.point).not.toBeNull();
+    await page.mouse.move(visible.point!.x, visible.point!.y);
+    await expect(page.locator("#chart-host .openkline-synthetic-tooltip")).toContainText("Indicators");
+    const afterCrosshair = await page.locator("#chart-host canvas[data-openkline-synthetic='true']").evaluate((element) => ({
+      projectionBuilds: element.dataset.indicatorProjectionBuildCount,
+      rangeCalculations: element.dataset.indicatorRangeCalculationCount,
+    }));
+    expect(afterCrosshair.projectionBuilds).toBe(visible.projectionBuilds);
+    expect(afterCrosshair.rangeCalculations).toBe(visible.rangeCalculations);
+    await selectWorkbenchChartStyle(page, "kagi", "Kagi");
+    await selectWorkbenchChartStyle(page, "renko", "Renko");
+    const afterStyleSwitches = await page.evaluate(() => {
+      const chart = (window.__openklineDemo as any).chart;
+      return {
+        source: chart.getData(),
+        indicators: chart.serializeWorkspace().indicators.map((item: any) => ({ id: item.id, indicatorId: item.indicatorId, paneId: item.paneId })),
+        visibleOutputs: document.querySelector<HTMLCanvasElement>("#chart-host canvas[data-openkline-synthetic='true']")?.dataset.indicatorOutputCount,
+        bands: (window as any).__task153Indicators.bands.getResult(),
+        macd: (window as any).__task153Indicators.macd.getResult(),
+      };
+    });
+    expect(afterStyleSwitches.source).toEqual(expected.source);
+    expect(afterStyleSwitches.indicators).toEqual([
+      { id: "task153-bands", indicatorId: "BOLLINGER_BANDS", paneId: "main" },
+      { id: "task153-macd", indicatorId: "MACD", paneId: expect.any(String) },
+    ]);
+    expect(afterStyleSwitches.visibleOutputs).toBe("6");
+    expect(afterStyleSwitches.bands).toEqual(expected.bands);
+    expect(afterStyleSwitches.macd).toEqual(expected.macd);
+  });
+
+  test("all 29 built-in indicators project their unchanged source results through all seven financial domains", async ({ page }) => {
+    await page.goto("/examples/vanilla/index.html");
+    const matrix = await page.evaluate(async () => {
+      const { createDefaultIndicatorRegistry, builtInIndicatorDefinitions } = await import("../../dist/src/indicators/index.js");
+      const { FinancialTransformationEngine } = await import("../../dist/src/experimental/financial-transformations.js");
+      const { createTimeAlignedFinancialResult, equivolumeWidths } = await import("../../dist/src/experimental/financial-display-domain.js");
+      const { SyntheticFinancialChart } = await import("../../dist/src/experimental/synthetic-financial-chart.js");
+      const source = Array.from({ length: 240 }, (_, index) => {
+        const time = Date.UTC(2026, 0, 1) + index * 60_000;
+        const close = 92 + index * 0.045 + Math.sin(index / 4) * 2.4 + Math.cos(index / 17) * 1.1;
+        const open = close - Math.sin(index / 2.3) * 0.8;
+        return { time, open, high: Math.max(open, close) + 0.7, low: Math.min(open, close) - 0.65, close, volume: 300 + index * 5 };
+      });
+      const registry = createDefaultIndicatorRegistry();
+      const instances = builtInIndicatorDefinitions.map((definition) => {
+        const parameters = Object.fromEntries(definition.metadata.parameters.map((parameter) => [
+          parameter.name,
+          parameter.defaultValue ?? (parameter.name === "anchorTime" ? source[0]!.time : parameter.values?.[0] ?? 2),
+        ]));
+        const instance = registry.create(definition.metadata.id, parameters);
+        instance.setInput(source);
+        return { definition, instance, result: instance.getResultReference?.() ?? instance.getResult() };
+      });
+      const expectedResults = instances.map(({ instance }) => JSON.stringify(instance.getResult()));
+      const outputLines = instances.flatMap(({ definition, result }) => result.outputs.map((output, index) => ({
+        id: `${definition.metadata.id}:${output.id}`,
+        indicatorId: definition.metadata.id,
+        paneId: definition.metadata.overlay ? "main" : `all-built-in-${definition.metadata.category ?? "oscillator"}`,
+        title: output.title,
+        color: `hsl(${(index * 71 + definition.metadata.id.length * 19) % 360} 65% 52%)`,
+        kind: output.kind,
+        ...(output.bandRole === undefined ? {} : { bandRole: output.bandRole }),
+        overlay: definition.metadata.overlay ?? false,
+        visibleUntilTime: source.at(-1)!.time,
+        points: output.points,
+      })));
+      const host = document.createElement("div");
+      host.style.cssText = "position:relative;width:920px;height:560px";
+      document.body.append(host);
+      const surface = new SyntheticFinancialChart(host);
+      const results = [] as Array<{ domain: string; definitions: number; outputs: number; projectedPoints: number; resultCount: number }>;
+      surface.setData(createTimeAlignedFinancialResult(source), source);
+      surface.adoptIndicatorReferences(outputLines);
+      const record = (domain: string) => {
+        const canvas = host.querySelector<HTMLCanvasElement>("canvas[data-openkline-synthetic='true']")!;
+        results.push({ domain, definitions: instances.length, outputs: outputLines.length, projectedPoints: Number(canvas.dataset.indicatorProjectedPointCount), resultCount: Number(canvas.dataset.indicatorOutputCount) });
+      };
+      await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+      record("standard");
+      const standardCanvas = host.querySelector<HTMLCanvasElement>("canvas[data-openkline-synthetic='true']")!;
+      const cachedProjectionBuilds = standardCanvas.dataset.indicatorProjectionBuildCount;
+      const cachedRangeCalculations = standardCanvas.dataset.indicatorRangeCalculationCount;
+      surface.setCrosshairSourceTime(source[120]!.time, source[120]!.close);
+      await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+      const crosshairCacheStable = standardCanvas.dataset.indicatorProjectionBuildCount === cachedProjectionBuilds
+        && standardCanvas.dataset.indicatorRangeCalculationCount === cachedRangeCalculations;
+      surface.setData(createTimeAlignedFinancialResult(source), source, equivolumeWidths(createTimeAlignedFinancialResult(source), source));
+      surface.adoptIndicatorReferences(outputLines);
+      await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+      record("equivolume");
+      const settings = [
+        { kind: "renko", brickSize: 1, reversalBricks: 2, showDeveloping: true },
+        { kind: "kagi", reversal: 1.2, reversalMode: "absolute", source: "high-low" },
+        { kind: "line-break", lineCount: 3 },
+        { kind: "point-and-figure", boxSize: 0.5, reversalBoxes: 3, source: "high-low" },
+        { kind: "range-bars", range: 1.5, showDeveloping: true },
+      ] as const;
+      for (const setting of settings) {
+        const engine = new FinancialTransformationEngine(setting);
+        surface.setData(engine.setData(source), source);
+        surface.adoptIndicatorReferences(outputLines);
+        await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+        record(setting.kind);
+        engine.dispose();
+      }
+      const unchanged = instances.every(({ instance }, index) => JSON.stringify(instance.getResult()) === expectedResults[index]);
+      surface.destroy();
+      for (const { instance } of instances) instance.dispose();
+      host.remove();
+      return { results, unchanged, crosshairCacheStable, canonicalCount: builtInIndicatorDefinitions.length };
+    });
+    expect(matrix.canonicalCount).toBe(29);
+    expect(matrix.unchanged).toBe(true);
+    expect(matrix.crosshairCacheStable).toBe(true);
+    expect(matrix.results).toHaveLength(7);
+    for (const row of matrix.results) {
+      expect(row.definitions, row.domain).toBe(29);
+      expect(row.outputs, row.domain).toBeGreaterThanOrEqual(29);
+      expect(row.resultCount, row.domain).toBe(row.outputs);
+      expect(row.projectedPoints, row.domain).toBeGreaterThan(0);
+    }
+  });
+
+  test("sparse synthetic content centers during fit and source-time viewport mapping", async ({ page }) => {
+    await page.goto("/examples/vanilla/index.html");
+    const positions = await page.evaluate(async () => {
+      const { createTimeAlignedFinancialResult } = await import("../../dist/src/experimental/financial-display-domain.js");
+      const { SyntheticFinancialChart } = await import("../../dist/src/experimental/synthetic-financial-chart.js");
+      const time = Date.UTC(2026, 0, 1);
+      const source = [{ time, open: 100, high: 102, low: 98, close: 101, volume: 100 }];
+      const host = document.createElement("div");
+      host.style.cssText = "position:relative;width:640px;height:360px";
+      document.body.append(host);
+      const surface: any = new SyntheticFinancialChart(host);
+      surface.setData(createTimeAlignedFinancialResult(source), source);
+      const measure = () => {
+        const plot = surface.plotBounds();
+        const view = surface.getViewState();
+        return { x: surface.domain.displayToScreen(0, { left: view.left, pixelsPerUnit: view.pixelsPerUnit, screenLeft: plot.left }), center: plot.left + plot.width / 2 };
+      };
+      const fit = measure();
+      surface.setSourceVisibleTimeRange({ from: time, to: time });
+      await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+      const sourceRange = measure();
+      const count = surface.domain.length;
+      const axisLabels = {
+        count: Number(surface.canvas.dataset.axisTimeLabelCount),
+        times: surface.canvas.dataset.axisTimeLabelTimes?.split(",").filter(Boolean) ?? [],
+        positions: surface.canvas.dataset.axisTimeLabelPositions?.split(",").filter(Boolean).map(Number) ?? [],
+      };
+      surface.destroy();
+      host.remove();
+      return { fit, sourceRange, count, axisLabels };
+    });
+    expect(positions.count).toBe(1);
+    expect(Math.abs(positions.fit.x - positions.fit.center)).toBeLessThan(2);
+    expect(Math.abs(positions.sourceRange.x - positions.sourceRange.center)).toBeLessThan(2);
+    expect(positions.axisLabels.count).toBe(1);
+    expect(positions.axisLabels.times).toHaveLength(1);
+    expect(new Set(positions.axisLabels.times).size).toBe(positions.axisLabels.count);
+    expect(positions.axisLabels.positions).toHaveLength(1);
+  });
+
   test("experimental style switching owns only the active projection and disposes it", async ({ page }) => {
     await page.goto(route, { waitUntil: "networkidle" });
     const result = await page.evaluate(async () => {

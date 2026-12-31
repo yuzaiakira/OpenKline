@@ -1,4 +1,4 @@
-import type { IndicatorOutputKind, IndicatorPoint } from "../indicators/types.js";
+import type { IndicatorBandRole, IndicatorOutputKind, IndicatorPoint } from "../indicators/types.js";
 
 export interface ChartIndicatorOutputSnapshot {
   readonly id: string;
@@ -7,8 +7,10 @@ export interface ChartIndicatorOutputSnapshot {
   readonly outputId: string;
   readonly title: string;
   readonly kind: IndicatorOutputKind;
+  readonly bandRole: IndicatorBandRole | undefined;
   readonly overlay: boolean;
   readonly color: string | undefined;
+  readonly visible: boolean;
   readonly points: readonly IndicatorPoint[];
 }
 

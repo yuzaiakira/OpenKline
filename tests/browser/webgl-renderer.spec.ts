@@ -79,6 +79,120 @@ test("WebGL2 batches all built-in series and keeps crosshair rendering on the Ca
   expect(result.hostClean).toBe(true);
 });
 
+test("WebGL2 submits every Task 15 added display geometry mode", async ({ page }, testInfo) => {
+  await page.goto("/examples/vanilla/index.html");
+  test.skip(!(await webgl2Available(page)), "This browser environment has no WebGL2 context; the Canvas2D path is verified separately.");
+  const result = await page.evaluate(async () => {
+    const { createChart } = await import("../../dist/src/index.js");
+    const { withRendererModeOverride, getInternalRendererControl } = await import("../../dist/src/renderer/renderer-factory.js");
+    const { withExperimentalRenderMode } = await import("../../dist/src/internal/experimental-series-style.js");
+    const host = document.createElement("div");
+    host.style.width = "720px";
+    host.style.height = "420px";
+    document.body.appendChild(host);
+    const chart = withRendererModeOverride(host, "webgl2", () => createChart(host, { autoSize: false, width: 720, height: 420 }));
+    const data = Array.from({ length: 180 }, (_, index) => {
+      const time = 1_700_000_000_000 + index * 60_000;
+      const open = 100 + Math.sin(index / 8) * 8 + index * 0.02;
+      const close = open + Math.cos(index / 5) * 3;
+      return { time, open, high: Math.max(open, close) + 2, low: Math.min(open, close) - 2, close, volume: index % 17 === 0 ? 0 : 100 + index };
+    });
+    chart.setData(data);
+    const candleId = chart.getSeriesIds()[0]!;
+    const line = chart.addLineSeries({ id: "task15-display-line" });
+    line.setData(data.map((bar) => ({ time: bar.time, value: bar.close })));
+    const modes = [
+      ["step-line", line.id], ["line-markers", line.id], ["high-low", candleId],
+      ["high-low-close", candleId], ["price-columns", candleId], ["equivolume", candleId],
+    ] as const;
+    const control = getInternalRendererControl(host)!;
+    const measurements: Array<{ readonly mode: string; readonly builds: number; readonly uploadedBytes: number; readonly drawCalls: number }> = [];
+    for (const [mode, seriesId] of modes) {
+      chart.setSeriesStyle(seriesId, withExperimentalRenderMode({ visible: true }, mode));
+      await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+      const state = control.diagnostics.webgl;
+      measurements.push({ mode, builds: state?.geometryBuildCount ?? 0, uploadedBytes: state?.uploadedBytes ?? 0, drawCalls: state?.drawCalls ?? 0 });
+    }
+    (window as any).__task15DisplayChart = chart;
+    host.dataset.task15DisplayStyles = "webgl2";
+    return measurements;
+  });
+  expect(result.map((item) => item.mode)).toEqual(["step-line", "line-markers", "high-low", "high-low-close", "price-columns", "equivolume"]);
+  for (const item of result) {
+    expect(item.builds, item.mode).toBeGreaterThan(0);
+    expect(item.uploadedBytes, item.mode).toBeGreaterThan(0);
+    expect(item.drawCalls, item.mode).toBeGreaterThan(0);
+  }
+  await page.screenshot({ path: testInfo.outputPath("task15-display-webgl2-representative.png"), animations: "disabled" });
+  await page.evaluate(() => {
+    (window as any).__task15DisplayChart?.destroy();
+    delete (window as any).__task15DisplayChart;
+    document.querySelector("[data-task15-display-styles]")?.remove();
+  });
+});
+
+test("synthetic presentation adopts updated indicator outputs without a result snapshot copy", async ({ page }) => {
+  await page.goto("/examples/vanilla/index.html");
+  const result = await page.evaluate(async () => {
+    const { createChart } = await import("../../dist/src/index.js");
+    const { ExperimentalChartPresentation } = await import("../../dist/src/experimental/chart-presentation.js");
+    const host = document.createElement("div");
+    host.style.width = "720px";
+    host.style.height = "420px";
+    document.body.appendChild(host);
+    const chart = createChart(host, { autoSize: false, width: 720, height: 420 });
+    const data = Array.from({ length: 60 }, (_, index) => {
+      const time = 1_700_000_000_000 + index * 60_000;
+      const close = 80 + Math.sin(index / 4) * 5 + index * 0.1;
+      const open = close - Math.cos(index / 3) * 0.7;
+      return { time, open, high: Math.max(open, close) + 1, low: Math.min(open, close) - 1, close, volume: 100 + index * 5 };
+    });
+    chart.setData(data);
+    const indicator = chart.addIndicator("RSI", { id: "presentation-rsi", pane: "new", parameters: { period: 5 } });
+    const presentation = new ExperimentalChartPresentation(chart, host, data, {
+      style: "renko",
+      financialSettings: { kind: "renko", brickSize: 0.5, reversalBricks: 2, showDeveloping: true },
+    });
+    const before = indicator.getResult();
+    const latest = data.at(-1)!;
+    const close = latest.close + 0.65;
+    const next = { ...latest, close, high: Math.max(latest.high, close), low: Math.min(latest.low, close) };
+    chart.update(next);
+    presentation.adoptUpdate(next);
+    const after = indicator.getResult();
+    chart.setCrosshairAtTime(next.time);
+    await new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+    const canvas = host.querySelector<HTMLCanvasElement>("canvas[data-openkline-synthetic='true']")!;
+    const tooltip = host.querySelector<HTMLElement>(".openkline-synthetic-tooltip")!;
+    const resultValue = after.outputs[0]!.points.at(-1)!.value;
+    const valueText = resultValue === null ? null : resultValue.toLocaleString("en-US", { maximumFractionDigits: 6 });
+    const snapshot = {
+      backend: presentation.getRendererBackend(),
+      outputCount: canvas.dataset.indicatorOutputCount,
+      projectedPoints: canvas.dataset.indicatorProjectedPointCount,
+      crosshairTime: canvas.dataset.crosshairTime,
+      tooltip: tooltip.textContent,
+      valueText,
+      lastInputClose: chart.getData().at(-1)?.close,
+      resultChanged: JSON.stringify(before.outputs) !== JSON.stringify(after.outputs),
+    };
+    presentation.dispose();
+    chart.destroy();
+    host.remove();
+    return snapshot;
+  });
+  expect(result.backend).toBe("canvas2d");
+  expect(result.outputCount).toBe("1");
+  expect(Number(result.projectedPoints)).toBeGreaterThan(0);
+  expect(result.crosshairTime).not.toBeUndefined();
+  expect(result.tooltip).toContain("Indicators");
+  expect(result.tooltip).toContain("RSI");
+  expect(result.valueText).not.toBeNull();
+  expect(result.tooltip).toContain(result.valueText!);
+  expect(result.lastInputClose).toBeGreaterThan(0);
+  expect(result.resultChanged).toBe(true);
+});
+
 test("WebGL2 initialization failure falls back on the same accessible interaction host", async ({ page }) => {
   await page.goto("/examples/vanilla/index.html");
   const result = await page.evaluate(async () => {

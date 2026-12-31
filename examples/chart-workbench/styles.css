@@ -16,7 +16,7 @@ button { color: inherit; }
 button:focus-visible, input:focus-visible, select:focus-visible, [tabindex]:focus-visible { outline: 2px solid var(--blue); outline-offset: 1px; }
 
 .app-shell { display: grid; grid-template-rows: 52px minmax(0, 1fr) 34px auto 22px; height: 100dvh; min-width: 0; background: var(--page); }
-.topbar { display: flex; align-items: center; min-width: 0; gap: 10px; padding: 0 10px; border-bottom: 1px solid var(--line); background: var(--surface); z-index: 20; }
+.topbar { display: flex; align-items: center; min-width: 0; gap: 10px; padding: 0 10px; border-bottom: 1px solid var(--line); background: var(--surface); z-index: 40; }
 .brand-lockup { display: flex; align-items: center; gap: 7px; min-width: 183px; white-space: nowrap; }
 .brand-mark { display: grid; place-items: center; width: 25px; height: 25px; border: 1px solid color-mix(in srgb, var(--color-accent) 70%, transparent); border-radius: 7px; color: var(--color-accent); font-size: 16px; box-shadow: var(--shadow-brand); }
 .brand-name { font-size: 14px; font-weight: 700; letter-spacing: .1px; }

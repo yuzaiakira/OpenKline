@@ -1,5 +1,6 @@
 import { builtInIndicatorDefinitions, createChart } from "../../dist/src/index.js";
 import { withExperimentalRenderMode } from "../../dist/src/internal/experimental-series-style.js";
+import { readChartIndicatorOutputs } from "../../dist/src/internal/chart-indicator-output-access.js";
 import { FinancialTransformationEngine } from "../../dist/src/experimental/financial-transformations.js";
 import { SyntheticFinancialChart } from "../../dist/src/experimental/synthetic-financial-chart.js";
 import { createTimeAlignedFinancialResult, equivolumeWidths } from "../../dist/src/experimental/financial-display-domain.js";
@@ -685,10 +686,15 @@ function syncSyntheticChartType() {
   if (!equivolume) result = runtime.financialEngine.getResult();
   if (runtime.syntheticChart === null) {
     runtime.syntheticChart = new SyntheticFinancialChart(chartHost, {
+      rendererMode: new URLSearchParams(location.search).get("financialRenderer") === "webgl2" ? "webgl2" : "canvas2d",
       locale: state.uiDirection === "rtl" ? "fa-IR" : "en-US",
       timeZone: state.timezone,
       theme: { background: buildChartTheme().background, grid: buildChartTheme().grid, text: buildChartTheme().text, upColor: chartCandleColors().up, downColor: chartCandleColors().down, crosshair: buildChartTheme().crosshair },
       onDrawingSelect: (id) => runtime.chart?.selectDrawing(id),
+      onDrawingEdit: (id, points) => {
+        runtime.chart?.setDrawingPoints(id, points);
+        runtime.syntheticChart?.setDrawings(syntheticDrawingSnapshots());
+      },
       onDrawingAnchor: (anchor) => {
         const type = runtime.activeTool;
         if (type === null) return;
@@ -712,7 +718,7 @@ function syncSyntheticChartType() {
   runtime.syntheticChart.setTheme({ background: buildChartTheme().background, grid: buildChartTheme().grid, text: buildChartTheme().text, upColor: chartCandleColors().up, downColor: chartCandleColors().down, crosshair: buildChartTheme().crosshair });
   runtime.syntheticChart.setData(result, runtime.candles);
   if (equivolume) runtime.syntheticChart.setWidths(equivolumeWidths(result, runtime.candles));
-  runtime.syntheticChart.setIndicators(syntheticIndicatorLines());
+  runtime.syntheticChart.adoptIndicatorReferences(syntheticIndicatorLines());
   runtime.syntheticChart.setDrawings(syntheticDrawingSnapshots());
 }
 
@@ -733,23 +739,22 @@ function finishSyntheticDrawing() {
 }
 
 function syntheticIndicatorLines() {
-  const indicators = runtime.chart?.serializeWorkspace().indicators ?? [];
-  return indicators.flatMap((indicator) => {
-    const definition = INDICATORS.find((item) => item.id === indicator.indicatorId);
-    if (definition === undefined) return [];
-    const api = runtime.indicatorApis.get(indicator.id);
-    if (api === undefined) return [];
-    try {
-      return api.getResult().outputs.flatMap((output) => {
-        if (indicator.outputStyles[output.id]?.visible === false) return [];
-        return [{ id: `${indicator.id}:${output.id}`, title: `${definition.name} ${output.title}`, color: indicator.outputStyles[output.id]?.color ?? definition.color, points: output.points.map((point) => ({ time: point.time, value: point.value })) }];
-      });
-    } catch { return []; }
-  });
+  if (runtime.chart === null) return [];
+  return readChartIndicatorOutputs(runtime.chart).filter((output) => output.visible).map((output) => ({
+    id: `${output.id}:${output.outputId}`,
+    indicatorId: output.id,
+    paneId: output.paneId,
+    title: output.title,
+    color: output.color ?? INDICATORS.find((item) => item.id === output.indicatorId)?.color ?? "#4d9cfa",
+    kind: output.kind,
+    ...(output.bandRole === undefined ? {} : { bandRole: output.bandRole }),
+    overlay: output.overlay,
+    points: output.points,
+  }));
 }
 
 function syntheticDrawingSnapshots() {
-  return (runtime.chart?.getDrawings() ?? []).map((drawing) => ({ id: drawing.id, type: drawing.type, points: drawing.points.map((point) => ({ time: point.time, price: point.price })), ...(drawing.style.color === undefined ? {} : { color: drawing.style.color }), ...(drawing.style.lineWidth === undefined ? {} : { lineWidth: drawing.style.lineWidth }), ...(drawing.style.visible === undefined ? {} : { visible: drawing.style.visible }) }));
+  return runtime.chart?.getDrawings() ?? [];
 }
 
 function updateSummary() {
@@ -931,7 +936,7 @@ function initializeChart(savedChart) {
       if (event.active && window.innerWidth > 820) toast(`${event.type.replaceAll("-", " ")} selected · click the chart to place anchors`);
       renderDevDiagnostics();
     }),
-    chart.subscribe("indicatorChange", () => { syncIndicatorState(); renderSidebar(); renderIndicatorLegend(); runtime.syntheticChart?.setIndicators(syntheticIndicatorLines()); scheduleSave(); }),
+      chart.subscribe("indicatorChange", () => { syncIndicatorState(); renderSidebar(); renderIndicatorLegend(); runtime.syntheticChart?.adoptIndicatorReferences(syntheticIndicatorLines()); scheduleSave(); }),
     chart.subscribe("dataUpdated", updateSummary),
     chart.subscribe("themeChange", () => updateSummary()),
     chart.subscribe("priceScaleChange", () => { updatePriceScaleMenu(); $("#scale-button").textContent = priceScaleLabel(state.scaleMode); }),
@@ -998,7 +1003,7 @@ function startStreaming() {
         const delta = runtime.financialEngine.replaceLatestIncremental(next);
         runtime.syntheticChart.applyDelta(delta, { kind: "replace-latest", candle: next });
       }
-      runtime.syntheticChart.setIndicators(syntheticIndicatorLines());
+      runtime.syntheticChart.adoptIndicatorReferences(syntheticIndicatorLines());
     }
     if (state.comparisonSymbol !== null && runtime.comparisonCandles.length > 0) {
       const comparisonNext = nextStreamingCandle(runtime.comparisonCandles, state.comparisonSymbol, state.timeframe);
@@ -2491,7 +2496,10 @@ function bindChrome() {
     if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "a" && !["INPUT", "TEXTAREA"].includes(document.activeElement?.tagName)) { event.preventDefault(); runtime.chart?.selectAllDrawings?.(); renderSidebar(); renderDrawingToolbar(); }
     if ((event.ctrlKey || event.metaKey) && !event.shiftKey && event.key.toLowerCase() === "g" && !["INPUT", "TEXTAREA"].includes(document.activeElement?.tagName)) { event.preventDefault(); const groups = runtime.chart?.getDrawingGroups?.() ?? []; const id = groups[0]?.id ?? runtime.chart?.createDrawingGroup?.("Annotations")?.id; if (id) runtime.chart?.groupSelectedDrawings?.(id); renderSidebar(); scheduleSave(); }
     if ((event.ctrlKey || event.metaKey) && event.shiftKey && event.key.toLowerCase() === "g" && !["INPUT", "TEXTAREA"].includes(document.activeElement?.tagName)) { event.preventDefault(); runtime.chart?.ungroupSelectedDrawings?.(); renderSidebar(); scheduleSave(); }
-    if (event.key === "Delete" && !["INPUT", "TEXTAREA"].includes(document.activeElement?.tagName)) deleteSelectedDrawing();
+    const target = event.target instanceof Element ? event.target : null;
+    const typingTarget = target !== null && target.closest("input,textarea,select,[contenteditable='true'],[role='textbox'],[role='searchbox']") !== null;
+    const controlTarget = target !== null && target.closest("button,[role='button'],[role='menuitem'],[data-chart-style-selector]") !== null;
+    if (event.key === "Delete" && !typingTarget && !controlTarget) deleteSelectedDrawing();
   });
 }
 

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { CHART_STYLE_REGISTRY, getChartStyleDefinition, validateChartStyleSettings } from "../src/experimental/chart-styles.js";
+import { WebGl2Renderer } from "../src/renderer/webgl/webgl2-renderer.js";
 
 const expected = [
   "candlestick", "hollow-candlestick", "ohlc", "heikin-ashi", "line", "area", "baseline", "volume", "histogram",
@@ -29,6 +30,13 @@ test("registry definitions describe source requirements, domain, rendering and f
   assert.equal(getChartStyleDefinition("volume")?.role, "auxiliary");
   for (const id of ["renko", "kagi", "line-break", "point-and-figure", "range-bars"] as const) assert.equal(getChartStyleDefinition(id)?.replayCompatibility, true);
   assert.equal(getChartStyleDefinition("missing"), null);
+});
+
+test("every Task 15 style with native GPU geometry appears in the shared WebGL renderer capabilities", () => {
+  const renderer = new WebGl2Renderer();
+  const nativeStyles = CHART_STYLE_REGISTRY.filter((style) => style.nativeWebgl2);
+  for (const style of nativeStyles) assert.ok(renderer.capabilities.seriesTypes.includes(style.id), `${style.id} is missing native WebGL2 renderer coverage`);
+  assert.equal(nativeStyles.length, 20);
 });
 
 test("style settings default, validate bounds and reject unknown or invalid values", () => {
