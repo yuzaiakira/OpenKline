@@ -11,7 +11,7 @@ entry-module byte sizes with `npm run experimental:surface:inventory`. Run
 | Package path | Runtime exports | Type exports | Intended consumer and supported use | Internal dependencies and bundle notes |
 | --- | --- | --- | --- | --- |
 | `openkline/experimental/widget` | `createOpenKlineWidget`, `WidgetLifecycleError`, `WIDGET_CSS` | `InternalWidget`, `WidgetChartSnapshot`, `WidgetChartType`, `WidgetDataIdentity`, `WidgetDatafeedQuery`, `WidgetDiagnostics`, `WidgetEvent`, `WidgetFeatureVisibility`, `WidgetIdentityStatus`, `WidgetLabels`, `WidgetLayout`, `WidgetOptions`, `WidgetSnapshot`, `WidgetStatus`, `WidgetStorage`, `WidgetSyncOptions`, `WidgetChartComposition`, `WidgetComparisonComposition`, `WidgetCompositionDocument`, `WidgetSyncComposition` | Widget hosts using the existing experimental controller and explicit CSS entry | Forwards `src/widget`; uses Core and browser APIs at construction. CSS is scoped. This is a package bridge, not a second Widget implementation. |
-| `openkline/experimental/chart-styles` | `CHART_STYLE_REGISTRY`, `getChartStyleDefinition`, `validateChartStyleSettings`, `ChartStyleSelector`, `mountChartStyleSelector`, `financialSettingsForChartStyle`, `seriesStyleFromChartStyleSettings`, `ExperimentalChartPresentation`, `getExperimentalChartStyleCatalog`, `ExperimentalChartStyleController`, `isSyntheticFinancialStyle`, `createExperimentalChartStyleController` | `ExperimentalChartStyleId`, `ExperimentalChartStyleDefinition`, `ChartStyleSelectorOptions`, `ChartStyleId`, `ChartStyleSettingValue`, `ExperimentalChartPresentationOptions`, `ExperimentalChartStyleControllerOptions` | Shared style catalog and selector; application presentation adapter over an existing Core `Chart` | Imports Core chart types, renderer style adapters, transformations, display domain, synthetic financial renderer (Canvas2D default, opt-in WebGL2) and selector DOM code. Bundle impact by individual export is not currently measured. |
+| `openkline/experimental/chart-styles` | `CHART_STYLE_REGISTRY`, `getChartStyleDefinition`, `validateChartStyleSettings`, `ChartStyleSelector`, `mountChartStyleSelector`, `financialSettingsForChartStyle`, `seriesStyleFromChartStyleSettings`, `createExperimentalChartWorkspaceState`, `parseExperimentalChartWorkspaceState`, `serializeExperimentalChartWorkspaceState`, `ExperimentalChartPresentation`, `getExperimentalChartStyleCatalog`, `ExperimentalChartStyleController`, `isSyntheticFinancialStyle`, `createExperimentalChartStyleController` | `ExperimentalChartStyleId`, `ExperimentalChartStyleDefinition`, `ChartStyleSelectorOptions`, `ChartStyleId`, `ChartStyleSettingValue`, `ExperimentalChartPresentationOptions`, `ExperimentalChartStyleControllerOptions`, `ExperimentalChartWorkspaceEntry`, `ExperimentalChartWorkspaceState`, `ExperimentalChartWorkspaceStateInput`, `ExperimentalReplayPosition` | Shared style catalog and selector; application presentation adapter and validated workspace extension over an existing Core `Chart` | Imports Core chart types, renderer style adapters, transformations, display domain, synthetic financial renderer (Canvas2D default, opt-in WebGL2), workspace-state validation, and selector DOM code. Bundle impact by individual export is not currently measured. |
 | `openkline/experimental/financial-transformations` | `GeneratedOutputLimitError`, `FinancialTransformationEngine`, `transformFinancialData`, `derivedIndicesForSource`, `sourceRangeForDerived` | `TransformationSource`, `FinancialTransformationSettings`, `SourceRangeMapping`, `DerivedBar`, `KagiSegment`, `PointAndFigureColumn`, `DerivedFinancialElement`, `FinancialTransformationResult`, `FinancialTransformationDelta` | Calculation-only financial construction over validated source candles | Depends on Core candle types and internal appendable/checkpoint storage. It does not construct DOM or import a renderer. |
 | `openkline/experimental/financial-display-domain` | `createTimeAlignedFinancialResult`, `FinancialDisplayDomain`, `equivolumeWidths` | `FinancialDisplayDomainMode`, `FinancialDisplayDomainElement`, `FinancialDisplayViewport`, `FinancialSourceMapping` | Source, synthetic-index, and variable-width coordinate mapping | Depends on transformation result contracts and source candles; does not implement a renderer. |
 | `openkline/experimental/synthetic-financial-chart` | `SyntheticFinancialChart` | `SyntheticFinancialChartTheme`, `SyntheticFinancialIndicatorLine`, `SyntheticFinancialDrawing`, `SyntheticFinancialChartOptions`, `SyntheticFinancialSourceMutation` | Experimental first-party financial display surface consuming transformed elements and source mappings; Canvas2D default, opt-in WebGL2 financial geometry | Composes the display domain, shared RenderScheduler, shared WebGL2 renderer/context pool, shared Canvas annotation painter, and first-party GPU geometry writer. This experimental subpath does not change the protected root API. |
@@ -86,3 +86,55 @@ the matched mutation runs. Synthetic coordinate projection and pointer
 interaction remain domain-specific; this is an incremental composition over
 the shared renderer infrastructure rather than a fully unified coordinate
 and input engine.
+
+## Task 15.4 replay, persistence, synchronization, and lifecycle update — 2026-12-31
+
+The focused Task 15.4 changes keep replay ownership in Core `Chart` and bind
+that source-bar cursor to the experimental presentation. The display adapter
+advances or rewinds synthetic calculations incrementally and carries an
+explicit source count into the synthetic surface. This avoids making a copied
+source prefix for each replay callback. Workbench uses the same Chart-owned
+source cursor and synthetic prefix boundary. Widget, Studio, Terminal,
+Workbench, and Playground have replay controls, with host-specific differences
+in state ownership and restore. Widget and Studio save an opt-in versioned
+application-level extension; Playground saves a validated paused source
+timestamp in its versioned local configuration. Workbench and Terminal do not
+persist replay position.
+
+Studio mixed-domain synchronization was exercised with four panels: standard
+candles, Renko, Kagi, and Equivolume. Crosshair, visible ranges, and replay
+positions map through source time. Display indices are not compared across
+domains. The active panel is the replay leader; each recipient selects the
+latest source candle at or before the leader timestamp. Missing earlier source
+data leaves that recipient out of sync. Follower status does not echo back to
+the leader.
+
+The host integration now refreshes the synthetic drawing snapshot when the
+owner Chart changes selection, and synthetic hit selection routes back to the
+owner Chart. A command-level lifecycle contract covers all 96 canonical tools
+across seven domains (672 combinations) for anchor edits, lock and visibility,
+undo/redo, style round trips, and teardown. Browser pointer tests cover
+representative line, channel, shape, Fibonacci, freehand, and text tools across
+the six synthetic/variable-width domains. This is not exhaustive pointer
+workflow coverage for every drawing definition, host, or backend.
+
+An individual-output browser contract checks every registered indicator and
+each output across seven domains, including kind, pane, warmup gaps, mapped
+source values, and visible projected point counts. This supplements the
+aggregate Task 15.3 matrix. Append/correction/replay lifecycle assertions for
+every individual output and renderer/backend combinations remain incomplete.
+
+Focused Chromium tests passed for source-prefix behavior across Renko, Kagi,
+Line Break, Point and Figure, Range Bars, and Equivolume; Widget paused replay
+restore; Workbench source-prefix replay and return to full history; Studio
+paused replay restoration; four-chart source-time synchronization; Terminal
+speed endpoints; and drawing pointer selection/movement. Task 15.4 adds a
+versioned top-level Studio `replayPositionSync` preference without changing
+Workspace v1. Cross-browser replay-sync and replay-control checks run in the
+pinned Playwright container. The final status and remaining limits are in
+[`22-task-15-4-integrated-replay-workspace-sync.md`](../audits/openkline-improvement/22-task-15-4-integrated-replay-workspace-sync.md).
+
+All-96 pointer workflows, every-indicator mutation/replay lifecycle, fully
+shared synthetic pointer/coordinate ownership, all-host replay-position
+persistence, and the complete browser/backend/DPR visual matrix remain
+partial.

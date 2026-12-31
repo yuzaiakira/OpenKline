@@ -759,3 +759,52 @@ Task 15.3 does not begin Task 15.4 or Task 16.
   matrix passed in the pinned container. The detailed evidence and remaining
   drawing/indicator/renderer limits are in
   [`21-task-15-3-rendering-closure.md`](21-task-15-3-rendering-closure.md).
+
+## Task 15.4 integrated replay and workspace update — 2026-12-31
+
+The implementation and consolidated acceptance status are recorded in
+[`22-task-15-4-integrated-replay-workspace-sync.md`](22-task-15-4-integrated-replay-workspace-sync.md).
+
+- **Source-position replay — IMPLEMENTED.** The shared presentation binds
+  Chart replay to source-candle prefixes for Renko, Kagi, Line Break, Point
+  and Figure, Range Bars, and Equivolume. All five application hosts expose
+  replay controls or an owned API path. Differential prefix, style-switch,
+  disposal, and host tests pass.
+- **Workspace extension — IMPLEMENTED, PARTIAL COVERAGE.** A validated
+  versioned experimental envelope stores chart style state, source replay
+  timestamps, and Studio replay-position synchronization without changing
+  Workspace v1. All-host import/export, storage-quota, interrupted-restore,
+  and every settings persistence path remain open.
+- **Mixed-domain replay sync — IMPLEMENTED IN STUDIO.** The active panel
+  publishes source timestamps and followers floor them into local source
+  history without copying display indices or echoing changes. Four-panel
+  standard/Renko/Kagi/Equivolume coverage passes. Cross-host and the complete
+  symbol/timeframe/calendar matrix remain open.
+- **Drawing and indicator matrices — PARTIAL.** 672 canonical drawing/domain
+  command-level lifecycle cases pass; representative real pointer edits pass
+  across nonstandard domains. All 29 built-in indicators are individually
+  checked across seven domains (203+ output/domain assertions); exhaustive
+  every-output mutation and replay coverage remains open.
+- **Studio retaining path — UNRESOLVED.** The controlled 30-cycle probe
+  retains a roughly 0.43 MiB/cycle post-GC slope on the new/restore path. The
+  current heap root reaches a quote-provider callback closure, but it does not
+  identify the growing arrays or prove causation. No zero-leakage claim is
+  made.
+- **Performance — BELOW THE MAIN-THREAD CEILING.** The refreshed one-run
+  million-candle Playground measurement is 1,085.9 ms action-to-screenshot
+  with a 90 ms largest task, versus Task 15.3's 1,073.9 ms / 99 ms. It is
+  within the 250 ms ceiling, 12 ms slower overall, and 9 ms lower for the
+  largest task. A separate 100k standard-chart replay sample measured
+  multi-indicator random seek p95 at 829.9 ms (four seek targets); this is a
+  measured performance issue outside the synthetic sequential-step path. It
+  is not a 30-sample distribution.
+- **Final gates — PASS.** Typecheck; 584/584 unit tests; API, Studio,
+  portability, installed ESM tarball, package dry-run, documentation, and
+  five-project pinned Core/React browser matrices pass. Core reported 661
+  passed, 74 existing project-specific skips, and zero failures; React
+  reported 509 passed, one existing skip, and zero failures. The final Widget
+  source-time and Terminal UTC readout regression cases passed 45/45 and 5/5
+  across the pinned browser projects. The full Task 15
+  closure remains **PARTIAL** because retention, exhaustive overlay/pointer
+  interactions, host-wide persistence/synchronization, and full visual parity
+  are not all closed. Task 16 has not started.
