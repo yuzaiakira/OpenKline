@@ -161,6 +161,11 @@ tracked repository at
 - Documentation gates — build, route verification, generated API, examples, basepaths, and performance passed. Performance reproduced the million-candle result above.
 - Host WebKit compatibility was blocked by missing host `libicu74` and `libflite1`; the complete pinned container matrix passed. No host packages were changed.
 
+The documentation build still emits its 500 kB chunk advisory for
+`openkline-engine` (766.53 kB minified, 188.42 kB gzip). No matched prior
+bundle measurement was captured, so this run does not attribute the size to
+Task 15.3.
+
 The exact browser logs and screenshots are in the private evidence directory.
 No private artifact is tracked in this repository. A visual reference pair
 uses the Task 15.2 Canvas2D captures in `task15-2/evidence/core-all-styles-
