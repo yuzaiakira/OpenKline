@@ -813,3 +813,52 @@ The implementation and consolidated acceptance status are recorded in
   closure remains **PARTIAL** because retention, exhaustive overlay/pointer
   interactions, host-wide persistence/synchronization, and full visual parity
   are not all closed. Task 16 has not started.
+
+## Task 15.5 financial replay and data safety — 2027-01-01
+
+The focused implementation and acceptance record is
+[`23-task-15-5-financial-replay-data-safety.md`](23-task-15-5-financial-replay-data-safety.md).
+
+- **Source revisions — FIXED FOR THE CONFIRMED STALE-SAME-LENGTH PATH.** An
+  internal Chart raw-candle revision now distinguishes authoritative source
+  changes from style changes. Presentation sync adopts same-length revisions,
+  blocks source mutation during replay, and Widget does not adopt replay
+  prefixes as provider data. Controlled replacement/reconnect checks pass.
+- **Replay causality — PASS FOR THE TESTED MATRIX.** Two histories with an
+  identical prefix and divergent futures compare equal for eight display
+  styles at five prefixes (40 cases), including source candles, synthetic
+  elements, indicators, visible range, price scale, last price, crosshair,
+  and tooltip values.
+- **Indicator mutation — PASS FOR CALCULATION/PROJECTION CONTRACT.** The
+  29-definition matrix checks all outputs through append, replacement,
+  historical correction, insertion, replay prefixes, restore, and eight
+  display domains. Negative controls catch missing output, changed timestamp,
+  corrupted value, and future output. Full per-output browser rendering and
+  crosshair coverage remains incomplete.
+- **Workspace safety — PARTIAL.** Invalid JSON now preserves the active
+  workspace and reports the specific error. An injected quota error preserves
+  the prior single-key collection containing Workspace v1 and its extension.
+  Disabled/read-failing storage, interrupted restore, and all-host recovery
+  remain open.
+- **Provider edge cases and synchronization — PARTIAL.** Replay suspension,
+  stale callback suppression, corrected same-length reconnect data, and
+  subscription cleanup pass. Out-of-order provider responses, every
+  symbol/timeframe race, and cross-host synchronization groups remain
+  unverified.
+- **Replay seek — MAJOR performance issue.** A 30-target three-indicator
+  benchmark measured 100k overall p50/p95 at 177.4/833.1 ms. Short forward
+  seeks are 6.2/8.8 ms and repeated cursor requests are no-ops; 100k random
+  seek p95 misses the 250 ms target. Task 15.4's four-target 829.9 ms p95 is
+  not a sufficient statistical comparison.
+- **Studio retained memory — UNRESOLVED.** The corrected no-diagnostics
+  30-cycle probe retains about 0.431 MiB per new/restore cycle; idle control is
+  flat and DOM ownership returns to baseline. Heap snapshots do not establish
+  a concrete application retainer path. No zero-leak claim is made.
+- **Performance and verification — PASS WITH RECORDED EXCEPTION.** The final
+  million-candle measurement is 1,081.7 ms action-to-screenshot with a 94 ms
+  largest task. Unit tests pass 586/586; React's pinned five-project matrix
+  passes 514 plus one existing skip. Core reports 690 passes, 74 existing
+  skips, and one Firefox timeout under parallel load; the affected spec passes
+  2/2 when rerun by itself. Package, production React, and documentation gates
+  pass. Task 15.5 is **PARTIAL** until the workspace/provider failure matrix
+  and Studio retention attribution are addressed.
