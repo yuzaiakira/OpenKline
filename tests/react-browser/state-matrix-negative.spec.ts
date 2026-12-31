@@ -87,10 +87,12 @@ test("Locking a selected drawing updates locked state while selection control re
   await expect(studioChartCanvas(page)).toHaveCount(1);
 });
 
-test("Pressed chart-type control exposes aria-pressed and meets hover/pressed text contrast", async ({ page }) => {
+test("Selected chart-style option exposes aria-selected and meets hover text contrast", async ({ page }) => {
   await page.goto("/");
-  const candles = page.getByRole("button", { name: "Candles", exact: true });
-  await expect(candles).toHaveAttribute("aria-pressed", "true");
+  const selector = page.locator(".openkline-chart-style-selector-host");
+  await selector.getByRole("button").first().click();
+  const candles = selector.locator('[data-style-id="candlestick"]');
+  await expect(candles).toHaveAttribute("aria-selected", "true");
   await candles.hover();
   const sample = await candles.evaluate((element, helpersSource) => {
     // eslint-disable-next-line no-new-func
@@ -101,11 +103,11 @@ test("Pressed chart-type control exposes aria-pressed and meets hover/pressed te
       parseColor: (value: string) => { r: number; g: number; b: number; a: number };
     };
     const style = getComputedStyle(element);
-    const text = helpers.sampleText("pressed chart type", element);
-    const border = helpers.sampleNonText("pressed border", style.borderTopColor, helpers.backgroundFor(element.parentElement ?? element));
-    return { text, border, background: style.backgroundColor, pressed: element.getAttribute("aria-pressed") };
+    const text = helpers.sampleText("selected chart style", element);
+    const border = helpers.sampleNonText("selected style border", style.borderTopColor, helpers.backgroundFor(element.parentElement ?? element));
+    return { text, border, background: style.backgroundColor, selected: element.getAttribute("aria-selected") };
   }, contrastPageHelpers);
-  expect(sample.pressed).toBe("true");
+  expect(sample.selected).toBe("true");
   expect(sample.text.pass, JSON.stringify(sample.text)).toBe(true);
   expect(sample.border.pass, JSON.stringify(sample.border)).toBe(true);
 });

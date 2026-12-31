@@ -5,6 +5,7 @@ import type { CSSProperties, PointerEvent as ReactPointerEvent, ReactNode } from
 import { FinancialChart } from "@openkline/react";
 import type { AlertDefinition, Candle, Chart, ChartIndicatorApi, CrosshairMoveEvent, DrawingSnapshot, DrawingSnapMode, DrawingStyle, IndicatorMetadata, IndicatorResult, ReplayApi, ReplayStatus, SeriesStyle, StudioAppliedIndicatorRef, WorkspaceDocument, WorkspaceIndicator } from "openkline";
 import { builtInDrawingTools, createDefaultIndicatorRegistry } from "openkline";
+import { ExperimentalChartPresentation, validateChartStyleSettings, type ChartStyleId, type ChartStyleSettingValue } from "openkline/experimental/chart-styles";
 import { iconForTool } from "../../../../dist/src/design-system/icon-registry.js";
 import { OpenKlineIcon } from "../shared-icon";
 import { StrategyTester } from "../strategy-tester";
@@ -17,8 +18,9 @@ import { TrustedPluginPanel } from "../trusted-plugin-panel";
 import { useChartCrosshair } from "../chart-crosshair-hook";
 import styles from "./terminal.module.css";
 import { TerminalMultiChart, type TerminalPanelConfig } from "./terminal-multi-chart";
+import { ChartStyleSelectorHost } from "../chart-style-selector-host";
 import { applicationDirection, applicationText, type ApplicationLocale } from "../application-locale";
-import { buildCandles, DEFAULT_SYMBOL, DEFAULT_TIMEFRAME, formatPrice, linePoints, quoteFor, symbolInfo, SYMBOLS, TIMEFRAMES, volumePoints, type ChartType, type Timeframe } from "./terminal-data";
+import { buildCandles, DEFAULT_SYMBOL, DEFAULT_TIMEFRAME, financialSettingsFor, formatPrice, linePoints, quoteFor, registryChartStyle, seriesStyleFor, settingsForStyle, symbolInfo, SYMBOLS, terminalChartType, TIMEFRAMES, volumePoints, type ChartType, type Timeframe } from "./terminal-data";
 import {
   DEFAULT_SHORTCUT_MAP,
   DEFAULT_TOOLBAR_ORDER,
@@ -202,6 +204,30 @@ const DRAWING_STYLE_PRESETS: Readonly<Record<string, DrawingStyle>> = {
 
 const CHART_SERIES_IDS = ["terminal-price", "terminal-ohlc", "terminal-hollow", "terminal-heikin", "terminal-line", "terminal-area", "terminal-baseline"] as const;
 
+function storedChartStyleSettings(): Partial<Record<ChartStyleId, Readonly<Record<string, ChartStyleSettingValue>>>> {
+  if (typeof window === "undefined") return {};
+  try {
+    const raw: unknown = JSON.parse(window.localStorage.getItem("openkline-terminal-chart-style-settings-v1") ?? "null");
+    if (typeof raw !== "object" || raw === null || Array.isArray(raw)) return {};
+    const result: Partial<Record<ChartStyleId, Readonly<Record<string, ChartStyleSettingValue>>>> = {};
+    for (const [style, settings] of Object.entries(raw)) {
+      try { result[style as ChartStyleId] = validateChartStyleSettings(style as ChartStyleId, settings as Record<string, unknown>); }
+      catch { /* Invalid per-style settings fall back to registry defaults. */ }
+    }
+    return result;
+  } catch { return {}; }
+}
+
+function syntheticDrawingSnapshot(chart: Chart): Array<{ id: string; type: string; points: Array<{ time: number; price: number }>; color?: string; lineWidth?: number; visible?: boolean }> {
+  return chart.getDrawings().map((drawing) => ({
+    id: drawing.id,
+    type: drawing.type,
+    points: drawing.points.map((point) => ({ time: point.time, price: point.price })),
+    ...(drawing.style.color === undefined ? {} : { color: drawing.style.color }),
+    ...(drawing.style.lineWidth === undefined ? {} : { lineWidth: drawing.style.lineWidth }),
+    ...(drawing.style.visible === undefined ? {} : { visible: drawing.style.visible }),
+  }));
+}
 
 function indicatorId(indicator: string): string {
   return `terminal-indicator-${indicator.toLowerCase()}`;
@@ -308,13 +334,25 @@ export default function TerminalClient() {
   const crosshairStore = crosshairStoreRef.current;
   const publishCrosshair = useCallback((event: CrosshairMoveEvent | null): void => crosshairStore.publish(event), [crosshairStore]);
   const chartRef = useRef<Chart | null>(null);
+  const chartPresentationRef = useRef<ExperimentalChartPresentation | null>(null);
+  const singleChartHostRef = useRef<HTMLDivElement | null>(null);
+  const sourceCandlesRef = useRef<Candle[]>([]);
+  const syntheticDrawingPointsRef = useRef<Array<{ time: number; price: number }>>([]);
+  const activeToolRef = useRef<string | null>(null);
+  const symbolRef = useRef(DEFAULT_SYMBOL);
   const seriesRef = useRef<TerminalSeries>({});
   const replayRef = useRef<ReplayApi | null>(null);
   const panelWorkspacesRef = useRef(new Map<string, WorkspaceDocument>());
   const unsubscribeRef = useRef<(() => void)[]>([]);
   const [symbol, setSymbol] = useState(DEFAULT_SYMBOL);
+  symbolRef.current = symbol;
   const [timeframe, setTimeframe] = useState<Timeframe>(DEFAULT_TIMEFRAME);
   const [chartType, setChartType] = useState<ChartType>("candles");
+  const [chartStyleSettings, setChartStyleSettings] = useState(storedChartStyleSettings);
+  useEffect(() => {
+    try { window.localStorage.setItem("openkline-terminal-chart-style-settings-v1", JSON.stringify(chartStyleSettings)); }
+    catch { setNotice("Style settings could not be saved in this browser session."); }
+  }, [chartStyleSettings]);
   const [theme, setTheme] = useState<ThemeName>("dark");
   const [applicationLocale, setApplicationLocale] = useState<ApplicationLocale>("en-US");
   const text = (key: Parameters<typeof applicationText>[1]): string => applicationText(applicationLocale, key);
@@ -334,6 +372,8 @@ export default function TerminalClient() {
   const [drawingCatalogSearch, setDrawingCatalogSearch] = useState("");
   const [drawingCatalogCategory, setDrawingCatalogCategory] = useState("all");
   const [activeTool, setActiveTool] = useState<string | null>(null);
+  activeToolRef.current = activeTool;
+  symbolRef.current = symbol;
   const [drawingSnapMode, setDrawingSnapMode] = useState<DrawingSnapMode>("visible-ohlc");
   const [selectedDrawing, setSelectedDrawing] = useState<string | null>(null);
   const [enabledIndicators, setEnabledIndicators] = useState<string[]>(["SMA", "RSI"]);
@@ -583,6 +623,7 @@ export default function TerminalClient() {
       volume: volume as unknown as SeriesController,
     };
     const initialData = buildCandles(DEFAULT_SYMBOL, DEFAULT_TIMEFRAME);
+    sourceCandlesRef.current = initialData;
     seriesRef.current.price?.setData(initialData);
     seriesRef.current.ohlc?.setData(initialData);
     seriesRef.current.hollow?.setData(initialData);
@@ -591,6 +632,47 @@ export default function TerminalClient() {
     seriesRef.current.area?.setData(linePoints(initialData));
     seriesRef.current.baseline?.setData(linePoints(initialData));
     seriesRef.current.volume?.setData(volumePoints(initialData));
+    const presentationHost = singleChartHostRef.current;
+    if (presentationHost !== null) {
+      chartPresentationRef.current?.dispose();
+      chartPresentationRef.current = new ExperimentalChartPresentation(chart, presentationHost, initialData, {
+        idPrefix: "terminal-presentation",
+        style: "candlestick",
+        synthetic: {
+          theme: { background: theme === "dark" ? "#101820" : "#f6f8fa", grid: theme === "dark" ? "#293642" : "#d8dee5", text: theme === "dark" ? "#a9b5c3" : "#536171", upColor: "#22c55e", downColor: "#ef4444" },
+          onCrosshair: (mapping) => {
+            const source = mapping === null ? undefined : sourceCandlesRef.current[mapping.sourceIndex];
+            if (source === undefined) { crosshairStore.publish(null); return; }
+            crosshairStore.publish({ time: source.time, price: source.close, formattedPrice: formatPrice(source.close, symbolRef.current), x: 0, y: 0, series: [{ id: "terminal-price", type: "candlestick", title: "Source OHLC", value: source }] });
+          },
+          onDrawingSelect: (id) => chart.selectDrawing(id),
+          onDrawingAnchor: (anchor) => {
+            const active = activeToolRef.current;
+            if (active === null) return;
+            syntheticDrawingPointsRef.current.push({ time: anchor.time, price: anchor.price });
+            const definition = builtInDrawingTools.find((tool) => (tool.canonicalType ?? tool.type) === active);
+            if (definition !== undefined && syntheticDrawingPointsRef.current.length >= definition.maxPoints) {
+              chart.addDrawing(active, { points: syntheticDrawingPointsRef.current });
+              syntheticDrawingPointsRef.current = [];
+              chartPresentationRef.current?.setDrawings(syntheticDrawingSnapshot(chart));
+              refreshDrawingSelection(chart);
+            }
+          },
+          onDrawingFinish: () => {
+            const active = activeToolRef.current;
+            if (active === null) return;
+            const definition = builtInDrawingTools.find((tool) => (tool.canonicalType ?? tool.type) === active);
+            if (definition !== undefined && syntheticDrawingPointsRef.current.length >= definition.minPoints) {
+              chart.addDrawing(active, { points: syntheticDrawingPointsRef.current });
+              chartPresentationRef.current?.setDrawings(syntheticDrawingSnapshot(chart));
+            }
+            syntheticDrawingPointsRef.current = [];
+            setActiveTool(null);
+          },
+          onDrawingCancel: () => { syntheticDrawingPointsRef.current = []; setActiveTool(null); },
+        },
+      });
+    }
     for (const definition of INDICATORS.filter((item) => item.id === "SMA" || item.id === "RSI")) {
       try {
         const api = chart.addIndicator(definition.id, { id: indicatorId(definition.id), pane: definition.pane, parameters: { ...definition.parameters } });
@@ -626,6 +708,8 @@ export default function TerminalClient() {
   useEffect(() => () => {
     for (const unsubscribe of unsubscribeRef.current) unsubscribe();
     unsubscribeRef.current = [];
+    chartPresentationRef.current?.dispose();
+    chartPresentationRef.current = null;
     replayRef.current?.dispose();
     replayRef.current = null;
     indicatorRefsRef.current.clear();
@@ -637,6 +721,8 @@ export default function TerminalClient() {
     for (const unsubscribe of unsubscribeRef.current) unsubscribe();
     unsubscribeRef.current = [];
     exitReplay();
+    chartPresentationRef.current?.dispose();
+    chartPresentationRef.current = null;
     chartRef.current = null;
     seriesRef.current = {};
     indicatorRefsRef.current.clear();
@@ -705,6 +791,7 @@ export default function TerminalClient() {
     const chart = chartRef.current;
     if (layout !== "1" || !chartReady || chart === null) return;
     const next = buildCandles(symbol, timeframe);
+    sourceCandlesRef.current = next;
     seriesRef.current.price?.setData(next);
     seriesRef.current.ohlc?.setData(next);
     seriesRef.current.hollow?.setData(next);
@@ -713,6 +800,7 @@ export default function TerminalClient() {
     seriesRef.current.area?.setData(linePoints(next));
     seriesRef.current.baseline?.setData(linePoints(next));
     seriesRef.current.volume?.setData(volumePoints(next));
+    chartPresentationRef.current?.setData(next);
     chart.setSeriesStyle("terminal-baseline", { baseline: next[0]?.close ?? 0 });
     chart.resetView();
     chart.setPriceScaleOptions({ autoScale: true });
@@ -723,6 +811,17 @@ export default function TerminalClient() {
   useEffect(() => {
     const chart = chartRef.current;
     if (!chartReady || chart === null) return;
+    if (layout === "1" && chartPresentationRef.current !== null) {
+      const style = registryChartStyle(chartType);
+      const settings = settingsForStyle(style, chartStyleSettings);
+      chartPresentationRef.current.setStyle(style, financialSettingsFor(style, settings), seriesStyleFor(settings));
+      chartPresentationRef.current.setTheme({ background: theme === "dark" ? "#101820" : "#f6f8fa", grid: theme === "dark" ? "#293642" : "#d8dee5", text: theme === "dark" ? "#a9b5c3" : "#536171", upColor: typeof settings.upColor === "string" ? settings.upColor : "#22c55e", downColor: typeof settings.downColor === "string" ? settings.downColor : "#ef4444" });
+      chartPresentationRef.current.setDrawings(syntheticDrawingSnapshot(chart));
+      const volumeVisibleForStyle = volumeVisible && style !== "volume" && style !== "histogram";
+      chart.setSeriesStyle("terminal-volume", { visible: volumeVisibleForStyle });
+      setNotice(style + " view enabled");
+      return;
+    }
     const prefix = layout === "1" ? "terminal" : activePanelId;
     const ids = layout === "1" ? CHART_SERIES_IDS : ["price", "ohlc", "hollow", "heikin", "line", "area", "baseline"].map((suffix) => `${prefix}-${suffix}`);
     const visibility: Record<string, boolean> = {
@@ -736,7 +835,7 @@ export default function TerminalClient() {
     };
     for (const [index, key] of ["price", "ohlc", "hollow", "heikin", "line", "area", "baseline"].entries()) chart.setSeriesStyle(ids[index]!, { visible: visibility[key]! });
     setNotice(`${chartType === "candles" ? "Candlesticks" : chartType} view enabled`);
-  }, [activePanelId, chartReady, chartType, layout]);
+  }, [activePanelId, chartStyleSettings, chartReady, chartType, layout, theme, volumeVisible]);
 
   useEffect(() => {
     const chart = chartRef.current;
@@ -1476,6 +1575,16 @@ export default function TerminalClient() {
     }
   }, []);
 
+  const updatePanelStyle = useCallback((panelId: string, nextStyle: ChartType, style: ChartStyleId, settings: Readonly<Record<string, ChartStyleSettingValue>>): void => {
+    setPanels((current) => current.map((panel) => panel.id === panelId ? { ...panel, chartType: nextStyle } : panel));
+    setChartStyleSettings((current) => ({ ...current, [style]: settings }));
+    setNotice(`${panelId} · ${nextStyle} view enabled`);
+  }, []);
+
+  const updateStyleSettings = useCallback((style: ChartStyleId, settings: Readonly<Record<string, ChartStyleSettingValue>>): void => {
+    setChartStyleSettings((current) => ({ ...current, [style]: settings }));
+  }, []);
+
   const handleActiveChart = useCallback((chart: Chart, panelId: string): void => {
     chartRef.current = chart;
     setDrawingSnapMode(chart.getDrawingWorkspaceState().snapMode);
@@ -1694,7 +1803,19 @@ export default function TerminalClient() {
 
         <div className={styles.toolbarGroup} aria-label="Chart controls">
           <label className={styles.compactSelect}><span>{text("timeframe")}</span><select aria-label={applicationLocale === "fa-IR" ? text("timeframe") : "Terminal timeframe"} value={timeframe} onChange={(event) => selectTimeframe(event.target.value as Timeframe)}>{TIMEFRAMES.map(([value, label]) => <option key={value} value={value}>{value.toUpperCase()} · {label}</option>)}</select></label>
-          <label className={styles.compactSelect}><span>{text("chartType")}</span><select aria-label={text("chartType")} value={chartType} onChange={(event) => setChartType(event.target.value as ChartType)}>{([["candles", "Candles"], ["ohlc", "OHLC"], ["hollow", "Hollow candles"], ["heikin", "Heikin-Ashi"], ["line", "Line"], ["area", "Area"], ["baseline", "Baseline"]] as const).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>
+          <ChartStyleSelectorHost
+            value={registryChartStyle(chartType)}
+            settings={settingsForStyle(registryChartStyle(chartType), chartStyleSettings)}
+            theme={theme}
+            direction={applicationDirection(applicationLocale)}
+            label={text("chartType")}
+            onSelect={(style, settings) => {
+              setChartStyleSettings((current) => ({ ...current, [style]: settings }));
+              setChartType(terminalChartType(style));
+              setPanels((current) => current.map((panel) => ({ ...panel, chartType: undefined })));
+            }}
+            onSettingsChange={(style, settings) => setChartStyleSettings((current) => ({ ...current, [style]: settings }))}
+          />
           <label className={styles.compactSelect}><span>Magnet</span><select aria-label="Drawing snap mode" value={drawingSnapMode} onChange={(event) => { const mode = event.target.value as DrawingSnapMode; const chart = chartRef.current; chart?.setDrawingSnapMode(mode); setDrawingSnapMode(mode); if (chart !== null) saveWorkspace(); }}>{([["none", "Off"], ["weak", "Weak · 8 px"], ["strong", "Strong · 24 px"], ["visible-ohlc", "Visible OHLC · 24 px"], ["indicator", "Indicator · 12 px"]] as const).map(([mode, label]) => <option key={mode} value={mode}>{label}</option>)}</select></label>
           {visibleToolbarTools.map((tool) => renderToolbarTool(tool))}
         </div>
@@ -1746,7 +1867,7 @@ export default function TerminalClient() {
             <TerminalOhlcReadout store={crosshairStore} symbol={symbol} latestCandle={latestCandle} lastPrice={displayLast} positive={currentChangePositive} />
             <div className={`${styles.priceChange} ${currentChangePositive ? styles.upText : styles.downText}`}><strong>{formatPrice(displayLast, symbol)}</strong><span>{currentChangePositive ? "+" : ""}{displayChange.toFixed(2)} ({currentChangePositive ? "+" : ""}{displayPercent.toFixed(2)}%)</span></div>
           </div>
-          <div className={styles.chartCanvasFrame} data-terminal-chart-surface="true">{layout === "1" ? <FinancialChart autoSize theme={theme} locale={applicationLocale} timeZone="UTC" pricePrecision={symbol === "EURUSD" ? 4 : 2} interaction={{ wheelZoom: true, pointerPan: true, crosshair: true, keyboardShortcuts: true }} onChartReady={initializeChart} onCrosshairMove={publishCrosshair} style={{ height: "100%" }} /> : <TerminalMultiChart panels={panels} activePanelId={activePanelId} theme={theme} chartType={chartType} volumeVisible={volumeVisible} onActivate={activatePanel} onPanelChange={updatePanel} onActiveChart={handleActiveChart} onPanelWorkspace={savePanelWorkspace} restoredWorkspaces={restoredPanelWorkspaces} onNotice={setNotice} />}</div>
+          <div ref={singleChartHostRef} className={styles.chartCanvasFrame} data-terminal-chart-surface="true">{layout === "1" ? <FinancialChart autoSize theme={theme} locale={applicationLocale} timeZone="UTC" pricePrecision={symbol === "EURUSD" ? 4 : 2} interaction={{ wheelZoom: true, pointerPan: true, crosshair: true, keyboardShortcuts: true }} onChartReady={initializeChart} onCrosshairMove={publishCrosshair} style={{ height: "100%" }} /> : <TerminalMultiChart panels={panels} activePanelId={activePanelId} theme={theme} chartType={chartType} styleSettings={chartStyleSettings} volumeVisible={volumeVisible} onActivate={activatePanel} onPanelChange={updatePanel} onPanelStyleChange={updatePanelStyle} onStyleSettingsChange={updateStyleSettings} onActiveChart={handleActiveChart} onPanelWorkspace={savePanelWorkspace} restoredWorkspaces={restoredPanelWorkspaces} onNotice={setNotice} />}</div>
           <div className={styles.chartFooter}><TerminalCrosshairTime store={crosshairStore} /><span className={styles.footerHint} role="status" aria-live="polite">{workspaceNotice ?? notice}</span><span>OpenKline canvas · no exchange connection</span></div>
         </section>
 

@@ -17,6 +17,9 @@
     "paths": {
       "openkline": [
         "../../src/studio-entry.ts"
+      ],
+      "openkline/experimental/*": [
+        "../../src/experimental/*"
       ]
     },
     "resolveJsonModule": true,

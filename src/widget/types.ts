@@ -7,16 +7,11 @@ import type { WatchlistDocument, WatchlistQuote, QuoteProvider } from "../studio
 import type { ComparisonNormalizationMode } from "../comparison.js";
 import type { ReplayApi, ReplayStatus } from "../replay/types.js";
 import type { WidgetCompositionDocument } from "./composition.js";
+import type { ChartStyleId } from "../experimental/chart-style-registry.js";
 
 /** Internal Phase 16.4.0 widget foundation. Deliberately absent from the root package exports. */
-export type WidgetChartType =
-  | "candlestick"
-  | "ohlc"
-  | "hollow-candlestick"
-  | "heikin-ashi"
-  | "line"
-  | "area"
-  | "baseline";
+/** Experimental Widget chart catalog mirrors the shared Task 15 registry. */
+export type WidgetChartType = ChartStyleId;
 
 export type WidgetStatus = "idle" | "loading" | "ready" | "empty" | "error" | "destroyed";
 

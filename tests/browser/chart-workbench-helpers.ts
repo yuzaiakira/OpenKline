@@ -1,4 +1,4 @@
-import type { Page } from "@playwright/test";
+import { expect, type Page } from "@playwright/test";
 
 type MouseButton = "left" | "right" | "middle";
 
@@ -47,12 +47,24 @@ export async function clickChartPriceAxis(page: Page, yFraction = 0.5): Promise<
   await page.mouse.click(point.x, point.y, { button: "right" });
 }
 
+export async function selectWorkbenchChartStyle(page: Page, style: string, search?: string): Promise<void> {
+  const host = page.locator("#chart-style-selector-host");
+  const trigger = host.locator("button.trigger");
+  if (await trigger.getAttribute("aria-expanded") !== "true") await trigger.click();
+  await expect(trigger).toHaveAttribute("aria-expanded", "true");
+  const searchbox = host.getByRole("searchbox", { name: "Search chart styles" });
+  await expect(searchbox).toBeVisible();
+  await searchbox.fill(search ?? "");
+  await host.locator(`[data-style-id="${style}"]`).click();
+}
+
 /** Release the real demo chart before the browser context is discarded. */
 export async function disposeWorkbenchChart(page: Page): Promise<void> {
   if (page.isClosed()) return;
   try {
     await page.evaluate(() => {
-      const host = globalThis as typeof globalThis & { __openklineChartWorkbenchChart?: { destroy?: () => void }; __openklineDemo?: { syntheticChart?: { destroy?: () => void }; financialEngine?: { dispose?: () => void } } };
+      const host = globalThis as typeof globalThis & { __openklineChartWorkbenchChart?: { destroy?: () => void }; __openklineDemo?: { syntheticChart?: { destroy?: () => void }; financialEngine?: { dispose?: () => void }; chartStyleSelector?: { destroy?: () => void } } };
+      host.__openklineDemo?.chartStyleSelector?.destroy?.();
       host.__openklineDemo?.syntheticChart?.destroy?.();
       host.__openklineDemo?.financialEngine?.dispose?.();
       host.__openklineChartWorkbenchChart?.destroy?.();

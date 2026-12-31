@@ -4,11 +4,19 @@ import { useCallback, useEffect, useMemo, useRef } from "react";
 import { FinancialChart } from "@openkline/react";
 import { ChartSynchronizationController } from "openkline";
 import type { Chart, WorkspaceDocument } from "openkline";
+import { ExperimentalChartPresentation } from "openkline/experimental/chart-styles";
+import type { ChartStyleId, ChartStyleSettingValue } from "openkline/experimental/chart-styles";
+import { ChartStyleSelectorHost } from "../chart-style-selector-host";
 import styles from "./terminal.module.css";
 import {
   buildCandles,
+  financialSettingsFor,
   linePoints,
+  settingsForStyle,
+  registryChartStyle,
+  seriesStyleFor,
   SYMBOLS,
+  terminalChartType,
   TIMEFRAMES,
   volumePoints,
   type ChartType,
@@ -19,6 +27,7 @@ export interface TerminalPanelConfig {
   readonly id: string;
   readonly symbol: string;
   readonly timeframe: Timeframe;
+  readonly chartType?: ChartType;
 }
 
 interface TerminalMultiChartProps {
@@ -26,9 +35,12 @@ interface TerminalMultiChartProps {
   readonly activePanelId: string;
   readonly theme: "dark" | "light";
   readonly chartType: ChartType;
+  readonly styleSettings: Partial<Record<ChartStyleId, Readonly<Record<string, ChartStyleSettingValue>>>>;
   readonly volumeVisible: boolean;
   readonly onActivate: (panelId: string) => void;
   readonly onPanelChange: (panelId: string, patch: Partial<Pick<TerminalPanelConfig, "symbol" | "timeframe">>) => void;
+  readonly onPanelStyleChange: (panelId: string, chartType: ChartType, style: ChartStyleId, settings: Readonly<Record<string, ChartStyleSettingValue>>) => void;
+  readonly onStyleSettingsChange: (style: ChartStyleId, settings: Readonly<Record<string, ChartStyleSettingValue>>) => void;
   readonly onActiveChart: (chart: Chart, panelId: string) => void;
   readonly onPanelWorkspace?: (panelId: string, workspace: WorkspaceDocument) => void;
   readonly restoredWorkspaces?: Readonly<Record<string, WorkspaceDocument>>;
@@ -94,7 +106,7 @@ function ensurePresentationData(state: MultiSeriesState, chartType: ChartType, v
     series.price.setData(data.candles);
     loaded.add("price");
   }
-  const activeKey: keyof MultiSeries = chartType === "candles" ? "price" : chartType === "ohlc" ? "ohlc" : chartType === "hollow" ? "hollow" : chartType === "heikin" ? "heikin" : chartType;
+  const activeKey: keyof MultiSeries = chartType === "ohlc" ? "ohlc" : chartType === "hollow" || chartType === "hollow-candlestick" ? "hollow" : chartType === "heikin" || chartType === "heikin-ashi" ? "heikin" : chartType === "line" ? "line" : chartType === "area" ? "area" : chartType === "baseline" ? "baseline" : "price";
   if (!loaded.has(activeKey)) {
     if (activeKey === "ohlc") series.ohlc.setData(data.candles);
     else if (activeKey === "hollow") series.hollow.setData(data.candles);
@@ -139,10 +151,13 @@ function TerminalChartPanel({
   active,
   theme,
   chartType,
+  styleSettings,
   volumeVisible,
   synchronization,
   onActivate,
   onPanelChange,
+  onPanelStyleChange,
+  onStyleSettingsChange,
   onActiveChart,
   onPanelWorkspace,
   restoredWorkspace,
@@ -152,10 +167,13 @@ function TerminalChartPanel({
   readonly active: boolean;
   readonly theme: "dark" | "light";
   readonly chartType: ChartType;
+  readonly styleSettings: Partial<Record<ChartStyleId, Readonly<Record<string, ChartStyleSettingValue>>>>;
   readonly volumeVisible: boolean;
   readonly synchronization: ChartSynchronizationController;
   readonly onActivate: () => void;
   readonly onPanelChange: TerminalMultiChartProps["onPanelChange"];
+  readonly onPanelStyleChange: TerminalMultiChartProps["onPanelStyleChange"];
+  readonly onStyleSettingsChange: TerminalMultiChartProps["onStyleSettingsChange"];
   readonly onActiveChart: TerminalMultiChartProps["onActiveChart"];
   readonly onPanelWorkspace?: TerminalMultiChartProps["onPanelWorkspace"];
   readonly restoredWorkspace?: WorkspaceDocument;
@@ -163,6 +181,9 @@ function TerminalChartPanel({
 }) {
   const chartRef = useRef<Chart | null>(null);
   const seriesRef = useRef<MultiSeriesState | null>(null);
+  const presentationRef = useRef<ExperimentalChartPresentation | null>(null);
+  const syncingPresentationRef = useRef(false);
+  const hostRef = useRef<HTMLDivElement | null>(null);
   const unregisterRef = useRef<(() => void) | null>(null);
   const subscriptionsRef = useRef<(() => void)[]>([]);
   const lastPanelKey = useRef(`${panel.symbol}:${panel.timeframe}`);
@@ -170,11 +191,15 @@ function TerminalChartPanel({
     const candles = buildCandles(panel.symbol, panel.timeframe);
     state.data = { candles, line: linePoints(candles), volume: volumePoints(candles) };
     state.loaded.clear();
-    ensurePresentationData(state, chartType, volumeVisible);
+    const selected = panel.chartType ?? chartType;
+    ensurePresentationData(state, selected, volumeVisible);
+    syncingPresentationRef.current = true;
+    try { presentationRef.current?.setData(candles); }
+    finally { syncingPresentationRef.current = false; }
     chart.resetView();
     chart.setPriceScaleOptions({ autoScale: true });
     onNotice(`${panel.id}: ${panel.symbol} · ${panel.timeframe} loaded with 240 deterministic bars`);
-  }, [chartType, onNotice, panel.id, panel.symbol, panel.timeframe, volumeVisible]);
+  }, [chartType, onNotice, panel.chartType, panel.id, panel.symbol, panel.timeframe, volumeVisible]);
 
   const publishWorkspace = useCallback((chart: Chart): void => {
     onPanelWorkspace?.(panel.id, chart.serializeWorkspace({ symbol: panel.symbol, timeframe: panel.timeframe }));
@@ -186,7 +211,8 @@ function TerminalChartPanel({
     unregisterRef.current?.();
     unregisterRef.current = null;
     chartRef.current = chart;
-    seriesRef.current = seedSeries(chart, panel, chartType, volumeVisible);
+    const selected = panel.chartType ?? chartType;
+    seriesRef.current = seedSeries(chart, panel, selected, volumeVisible);
     let restored = false;
     if (restoredWorkspace !== undefined) {
       try {
@@ -197,21 +223,67 @@ function TerminalChartPanel({
     const state = seriesRef.current;
     if (state !== null) {
       if (restored) (Object.keys(state.series) as Array<keyof MultiSeries>).forEach((key) => state.loaded.add(key));
-      else ensurePresentationData(state, chartType, volumeVisible);
+      else ensurePresentationData(state, selected, volumeVisible);
     }
-    applyPresentation(chart, panel.id, chartType, volumeVisible);
+    const candles = state?.data.candles ?? buildCandles(panel.symbol, panel.timeframe);
+    const presentationHost = hostRef.current;
+    if (presentationHost !== null) {
+      presentationRef.current?.dispose();
+      const style = registryChartStyle(selected);
+      const settings = settingsForStyle(style, styleSettings);
+      presentationRef.current = new ExperimentalChartPresentation(chart, presentationHost, candles, {
+        idPrefix: `${panel.id}-presentation`,
+        style,
+        financialSettings: financialSettingsFor(style, settings),
+        seriesStyle: seriesStyleFor(settings),
+          synthetic: {
+            onCrosshair: (mapping) => synchronization.syncCrosshair(panel.id, mapping?.sourceTime ?? null),
+            onVisibleSourceRangeChange: (range) => { if (range !== null) synchronization.syncVisibleRange(panel.id, range); },
+          },
+      });
+      presentationRef.current.setTheme({ background: theme === "dark" ? "#101820" : "#f6f8fa", grid: theme === "dark" ? "#293642" : "#d8dee5", text: theme === "dark" ? "#a9b5c3" : "#536171", upColor: typeof settings.upColor === "string" ? settings.upColor : "#22c55e", downColor: typeof settings.downColor === "string" ? settings.downColor : "#ef4444" });
+    }
+    applyPresentation(chart, panel.id, selected, volumeVisible);
     unregisterRef.current = synchronization.addChart(panel.id, chart);
     const publish = () => publishWorkspace(chart);
-    subscriptionsRef.current = [chart.subscribe("indicatorChange", publish), chart.subscribe("dataUpdated", publish)];
+    subscriptionsRef.current = [
+      chart.subscribe("indicatorChange", publish),
+      chart.subscribe("replayChange", (status) => {
+        if (status.state === "idle") presentationRef.current?.resetReplay();
+      }),
+      chart.subscribe("dataUpdated", (event) => {
+        publish();
+        const presentation = presentationRef.current;
+        if (presentation === null || syncingPresentationRef.current) return;
+        const candles = chart.getData();
+        syncingPresentationRef.current = true;
+        try {
+          if (event.kind === "update") {
+            const candle = candles.find((item) => item.time === event.time);
+            if (candle !== undefined) presentation.adoptUpdate(candle);
+            return;
+          }
+          const currentCount = presentation.getSourceCount();
+          const last = candles.at(-1);
+          const expected = candles.length === 0 ? null : presentation.getSourceCandle(candles.length - 1);
+          const prefixMatches = candles.length === 0 || (expected?.time === last?.time && candles[0]?.time === presentation.getSourceCandle(0)?.time);
+          if (candles.length < currentCount && prefixMatches) presentation.setReplayPosition(candles.length);
+          else if (candles.length === currentCount && prefixMatches) presentation.resetReplay();
+          else presentation.adoptData(candles);
+        } finally { syncingPresentationRef.current = false; }
+      }),
+    ];
     publish();
     if (active) onActiveChart(chart, panel.id);
-  }, [active, chartType, onActiveChart, onNotice, panel, publishWorkspace, restoredWorkspace, synchronization, volumeVisible]);
+  }, [active, chartType, onActiveChart, onNotice, panel, publishWorkspace, restoredWorkspace, styleSettings, synchronization, theme, volumeVisible]);
 
   useEffect(() => () => {
     for (const unsubscribe of subscriptionsRef.current) unsubscribe();
     subscriptionsRef.current = [];
     unregisterRef.current?.();
     unregisterRef.current = null;
+    presentationRef.current?.dispose();
+    presentationRef.current = null;
     chartRef.current = null;
     seriesRef.current = null;
   }, []);
@@ -227,23 +299,31 @@ function TerminalChartPanel({
 
   useEffect(() => {
     if (chartRef.current !== null && seriesRef.current !== null) {
-      ensurePresentationData(seriesRef.current, chartType, volumeVisible);
-      applyPresentation(chartRef.current, panel.id, chartType, volumeVisible);
+      const selected = panel.chartType ?? chartType;
+      const style = registryChartStyle(selected);
+      const settings = settingsForStyle(style, styleSettings);
+      ensurePresentationData(seriesRef.current, selected, volumeVisible);
+      syncingPresentationRef.current = true;
+      try { presentationRef.current?.setStyle(style, financialSettingsFor(style, settings), seriesStyleFor(settings)); }
+      finally { syncingPresentationRef.current = false; }
+      presentationRef.current?.setTheme({ background: theme === "dark" ? "#101820" : "#f6f8fa", grid: theme === "dark" ? "#293642" : "#d8dee5", text: theme === "dark" ? "#a9b5c3" : "#536171", upColor: typeof settings.upColor === "string" ? settings.upColor : "#22c55e", downColor: typeof settings.downColor === "string" ? settings.downColor : "#ef4444" });
+      applyPresentation(chartRef.current, panel.id, selected, volumeVisible);
     }
-  }, [chartType, panel.id, volumeVisible]);
+  }, [chartType, panel.chartType, panel.id, styleSettings, theme, volumeVisible]);
 
-  return <article className={`${styles.multiChartPanel} ${active ? styles.multiChartPanelActive : ""}`} data-panel-id={panel.id} onPointerDown={() => { onActivate(); if (chartRef.current !== null) onActiveChart(chartRef.current, panel.id); }}>
+  return <article className={`${styles.multiChartPanel} ${active ? styles.multiChartPanelActive : ""}`} data-panel-id={panel.id} data-chart-style={registryChartStyle(panel.chartType ?? chartType)} onPointerDown={() => { onActivate(); if (chartRef.current !== null) onActiveChart(chartRef.current, panel.id); }}>
     <header className={styles.multiChartPanelHeader}>
       <button type="button" className={styles.multiChartPanelSelect} aria-label={`Activate ${panel.id}`} aria-pressed={active} onClick={onActivate}>{panel.id} {active ? "· Active" : ""}</button>
       <label><span className={styles.visuallyHidden}>Symbol for {panel.id}</span><select aria-label={`Symbol for ${panel.id}`} value={panel.symbol} onChange={(event) => onPanelChange(panel.id, { symbol: event.target.value })}>{SYMBOLS.map((item) => <option key={item.symbol} value={item.symbol}>{item.symbol}</option>)}</select></label>
       <label><span className={styles.visuallyHidden}>Timeframe for {panel.id}</span><select aria-label={`Timeframe for ${panel.id}`} value={panel.timeframe} onChange={(event) => onPanelChange(panel.id, { timeframe: event.target.value as Timeframe })}>{TIMEFRAMES.map(([value]) => <option key={value} value={value}>{value}</option>)}</select></label>
+      <ChartStyleSelectorHost value={registryChartStyle(panel.chartType ?? chartType)} settings={settingsForStyle(registryChartStyle(panel.chartType ?? chartType), styleSettings)} theme={theme} label={`Chart style for ${panel.id}`} onSelect={(style, settings) => onPanelStyleChange(panel.id, terminalChartType(style), style, settings)} onSettingsChange={onStyleSettingsChange} />
       <span className={styles.multiChartSyncBadge}>SYNC</span>
     </header>
-    <div className={styles.multiChartCanvas}><FinancialChart autoSize theme={theme} locale="en-US" timeZone="UTC" pricePrecision={panel.symbol === "EURUSD" ? 4 : 2} interaction={{ wheelZoom: true, pointerPan: true, crosshair: true, keyboardShortcuts: true }} onChartReady={onReady} style={{ height: "100%" }} /></div>
+    <div ref={hostRef} className={styles.multiChartCanvas}><FinancialChart autoSize theme={theme} locale="en-US" timeZone="UTC" pricePrecision={panel.symbol === "EURUSD" ? 4 : 2} interaction={{ wheelZoom: true, pointerPan: true, crosshair: true, keyboardShortcuts: true }} onChartReady={onReady} style={{ height: "100%" }} /></div>
   </article>;
 }
 
-export function TerminalMultiChart({ panels, activePanelId, theme, chartType, volumeVisible, onActivate, onPanelChange, onActiveChart, onPanelWorkspace, restoredWorkspaces, onNotice }: TerminalMultiChartProps) {
+export function TerminalMultiChart({ panels, activePanelId, theme, chartType, styleSettings, volumeVisible, onActivate, onPanelChange, onPanelStyleChange, onStyleSettingsChange, onActiveChart, onPanelWorkspace, restoredWorkspaces, onNotice }: TerminalMultiChartProps) {
   const synchronization = useMemo(() => new ChartSynchronizationController({ crosshair: true, visibleRange: true }), []);
   const destroyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(() => {
@@ -259,6 +339,6 @@ export function TerminalMultiChart({ panels, activePanelId, theme, chartType, vo
     };
   }, [synchronization]);
   return <div className={styles.multiChartGrid} data-chart-count={panels.length}>
-    {panels.map((panel) => <TerminalChartPanel key={panel.id} panel={panel} active={panel.id === activePanelId} theme={theme} chartType={chartType} volumeVisible={volumeVisible} synchronization={synchronization} onActivate={() => onActivate(panel.id)} onPanelChange={onPanelChange} onActiveChart={onActiveChart} onPanelWorkspace={onPanelWorkspace} restoredWorkspace={restoredWorkspaces?.[panel.id]} onNotice={onNotice} />)}
+    {panels.map((panel) => <TerminalChartPanel key={panel.id} panel={panel} active={panel.id === activePanelId} theme={theme} chartType={chartType} styleSettings={styleSettings} volumeVisible={volumeVisible} synchronization={synchronization} onActivate={() => onActivate(panel.id)} onPanelChange={onPanelChange} onPanelStyleChange={onPanelStyleChange} onStyleSettingsChange={onStyleSettingsChange} onActiveChart={onActiveChart} onPanelWorkspace={onPanelWorkspace} restoredWorkspace={restoredWorkspaces?.[panel.id]} onNotice={onNotice} />)}
   </div>;
 }

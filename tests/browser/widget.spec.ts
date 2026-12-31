@@ -24,27 +24,28 @@ test("internal widget supports offline controls, keyboard access, RTL and cleanu
     host.style.height = "420px";
     document.body.append(host);
     const styleCountBefore = document.querySelectorAll("style[data-openkline-widget-style]").length;
+    const storageValues = new Map<string, string>();
     const widget = createOpenKlineWidget({
       container: host,
       data: inputCandles,
       dataIdentity: { symbol: "BTC-USD", timeframe: "1h" },
       chartOptions: { theme: "dark", direction: "ltr", autoSize: true },
       storage: {
-        value: null as string | null,
-        async load(_key: string) { return this.value; },
-        async save(_key: string, value: string) { this.value = value; },
+        async load(key: string) { return storageValues.get(key) ?? null; },
+        async save(key: string, value: string) { storageValues.set(key, value); },
       },
     });
-    const chartType = host.querySelector<HTMLSelectElement>('select[aria-label="Chart type"]');
+    const chartStyleHost = host.querySelector<HTMLElement>(".openkline-widget-chart-style-selector");
+    const chartStyleRoot = chartStyleHost?.shadowRoot;
+    const chartStyleTrigger = chartStyleRoot?.querySelector<HTMLButtonElement>("button.trigger");
     const themeButton = host.querySelector<HTMLButtonElement>('button[aria-label="Theme"]');
     const directionButton = host.querySelector<HTMLButtonElement>('button[aria-label="Direction"]');
     const indicatorButton = Array.from(host.querySelectorAll<HTMLButtonElement>("button")).find((button) => button.textContent === "Add");
     const drawingButton = Array.from(host.querySelectorAll<HTMLButtonElement>("button")).find((button) => button.textContent === "Start");
-    if (chartType === null || themeButton === null || directionButton === null || indicatorButton === undefined || drawingButton === undefined) throw new Error("Widget controls were not created");
+    if (chartStyleRoot == null || chartStyleTrigger == null || themeButton === null || directionButton === null || indicatorButton === undefined || drawingButton === undefined) throw new Error("Widget controls were not created");
 
-    chartType.focus();
-    chartType.value = "area";
-    chartType.dispatchEvent(new Event("change", { bubbles: true }));
+    chartStyleTrigger.click();
+    chartStyleRoot.querySelector<HTMLButtonElement>('[data-style-id="area"]')?.click();
     themeButton.focus();
     themeButton.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
     themeButton.click();
@@ -58,6 +59,8 @@ test("internal widget supports offline controls, keyboard access, RTL and cleanu
     const replacementIdentity = { symbol: "ETH-USD", timeframe: "15m" };
     widget.setData(replacementCandles, replacementIdentity);
     widget.setData(replacementCandles, replacementIdentity);
+    widget.setChartType("renko");
+    const syntheticVisible = host.querySelector("[data-openkline-synthetic]") !== null;
     await widget.saveWorkspace();
     widget.setData([]);
     await widget.loadWorkspace();
@@ -65,6 +68,8 @@ test("internal widget supports offline controls, keyboard access, RTL and cleanu
     widget.destroy();
     return {
       beforeDestroy,
+      syntheticVisible,
+      styleExtension: JSON.parse(storageValues.get("openkline-widget-workspace:chart-styles-v1") ?? "null") as { version: number; charts: Record<string, { style: string }> } | null,
       afterDestroy: widget.getDiagnostics(),
       hostChildren: host.children.length,
       canvases: document.querySelectorAll("canvas").length,
@@ -73,8 +78,10 @@ test("internal widget supports offline controls, keyboard access, RTL and cleanu
     };
   }, candles);
 
-  expect(result.beforeDestroy.state).toMatchObject({ status: "ready", symbol: "ETH-USD", timeframe: "15m", chartType: "area", theme: "light", direction: "rtl", hasData: true });
-  expect(result.beforeDestroy.diagnostics.canvasCount).toBe(1);
+  expect(result.syntheticVisible).toBe(true);
+  expect(result.styleExtension).toMatchObject({ version: 1, charts: { "chart-1": { style: "renko" } } });
+  expect(result.beforeDestroy.state).toMatchObject({ status: "ready", symbol: "ETH-USD", timeframe: "15m", chartType: "renko", theme: "light", direction: "rtl", hasData: true });
+  expect(result.beforeDestroy.diagnostics.canvasCount).toBe(2);
   expect(result.beforeDestroy.diagnostics.domListeners).toBeGreaterThan(0);
   expect(result.beforeDestroy.diagnostics.chartSubscriptions).toBeGreaterThan(0);
   expect(result.beforeDestroy.diagnostics.styleElementCount).toBe(result.styleCountBefore + 1);

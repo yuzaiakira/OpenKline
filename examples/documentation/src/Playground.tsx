@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type JSX } from "react";
 import { builtInDrawingTools, createDefaultIndicatorRegistry, createChart, type Candle, type Chart, type ChartIndicatorApi, type DrawingToolDefinition, type IndicatorMetadata } from "openkline";
-import { createExperimentalChartStyleController, getExperimentalChartStyleCatalog, isSyntheticFinancialStyle, type ExperimentalChartStyleId, type ExperimentalChartStyleController } from "openkline/experimental/chart-styles";
+import { createExperimentalChartStyleController, getChartStyleDefinition, getExperimentalChartStyleCatalog, isSyntheticFinancialStyle, mountChartStyleSelector, validateChartStyleSettings, type ExperimentalChartStyleId, type ExperimentalChartStyleController, type ChartStyleSelector, type ChartStyleSettingValue } from "openkline/experimental/chart-styles";
 import { FinancialTransformationEngine, type FinancialTransformationSettings } from "openkline/experimental/financial-transformations";
 import { createTimeAlignedFinancialResult, equivolumeWidths } from "openkline/experimental/financial-display-domain";
 import { SyntheticFinancialChart, type SyntheticFinancialIndicatorLine } from "openkline/experimental/synthetic-financial-chart";
@@ -13,10 +13,10 @@ type CandleCount = 150 | 1_000 | 10_000 | 100_000 | 1_000_000;
 type Framework = "javascript" | "typescript" | "react" | "next" | "vue" | "nuxt" | "angular" | "svelte";
 interface IndicatorChoice { readonly instanceId: string; readonly id: string; readonly pane: "overlay" | "new"; readonly parameters: Readonly<Record<string, unknown>>; readonly color: string; readonly visible: boolean; }
 interface FinancialSettingsV1 {
-  readonly version: 1;
-  readonly renko: { readonly brickSize: number; readonly reversalBricks: 1 | 2; readonly showDeveloping: boolean; };
+  readonly version: 2;
+  readonly renko: { readonly brickSize: number; readonly sizeMode: "fixed" | "atr"; readonly atrPeriod: number; readonly reversalBricks: 1 | 2; readonly showDeveloping: boolean; };
   readonly kagi: { readonly reversal: number; readonly reversalMode: "absolute" | "percent"; };
-  readonly lineBreak: { readonly lineCount: number; };
+  readonly lineBreak: { readonly lineCount: number; readonly showDeveloping: boolean; };
   readonly pointAndFigure: { readonly boxSize: number; readonly reversalBoxes: number; };
   readonly rangeBars: { readonly range: number; readonly showDeveloping: boolean; };
 }
@@ -41,6 +41,7 @@ interface PlaygroundConfig {
   readonly indicators: readonly IndicatorChoice[];
   readonly drawings: { readonly version: 1; readonly drawings: readonly unknown[] };
   readonly experimentalFinancialSettings: FinancialSettingsV1;
+  readonly styleSettings: Readonly<Partial<Record<ExperimentalChartStyleId, Readonly<Record<string, ChartStyleSettingValue>>>>>;
 }
 interface PreparedMillionData { readonly key: string; readonly data: Candle[]; }
 interface LargeLoadState { readonly phase: "idle" | "generating" | "mapping" | "installing" | "ready" | "cancelled" | "failed"; readonly completed: number; readonly total: number; readonly detail: string; }
@@ -54,15 +55,15 @@ const profiles: DataProfile[] = ["trend", "sideways", "volatile", "sparse", "emp
 const frames = ["1m", "5m", "15m", "1h", "1d"];
 const candleCounts: CandleCount[] = [150, 1_000, 10_000, 100_000, 1_000_000];
 const palette = ["#4d9cfa", "#9a7ce8", "#e7a53d", "#27b897", "#e06786", "#d9dce6"];
-const defaultFinancialSettings: FinancialSettingsV1 = { version: 1, renko: { brickSize: 0.75, reversalBricks: 2, showDeveloping: true }, kagi: { reversal: 1.5, reversalMode: "absolute" }, lineBreak: { lineCount: 3 }, pointAndFigure: { boxSize: 0.5, reversalBoxes: 3 }, rangeBars: { range: 1.25, showDeveloping: true } };
-const defaults: PlaygroundConfig = { schemaVersion: 2, style: "candlestick", dataset: datasets[0]!, profile: "trend", timeframe: "1h", candleCount: 150, autoSize: true, chartWidth: 960, chartHeight: 460, priceScale: "linear", direction: "ltr", locale: "en-US", timeZone: "UTC", crosshair: true, lineWidth: 2, volume: true, colors: { up: "#2cb78c", down: "#e45b6b", line: "#4d9cfa", background: "#111820", grid: "#27313b" }, indicators: [], drawings: { version: 1, drawings: [] }, experimentalFinancialSettings: defaultFinancialSettings };
+const defaultFinancialSettings: FinancialSettingsV1 = { version: 2, renko: { brickSize: 0.75, sizeMode: "fixed", atrPeriod: 14, reversalBricks: 2, showDeveloping: true }, kagi: { reversal: 1.5, reversalMode: "absolute" }, lineBreak: { lineCount: 3, showDeveloping: true }, pointAndFigure: { boxSize: 0.5, reversalBoxes: 3 }, rangeBars: { range: 1.25, showDeveloping: true } };
+const defaults: PlaygroundConfig = { schemaVersion: 2, style: "candlestick", dataset: datasets[0]!, profile: "trend", timeframe: "1h", candleCount: 150, autoSize: true, chartWidth: 960, chartHeight: 460, priceScale: "linear", direction: "ltr", locale: "en-US", timeZone: "UTC", crosshair: true, lineWidth: 2, volume: true, colors: { up: "#2cb78c", down: "#e45b6b", line: "#4d9cfa", background: "#111820", grid: "#27313b" }, indicators: [], drawings: { version: 1, drawings: [] }, experimentalFinancialSettings: defaultFinancialSettings, styleSettings: {} };
 
 function financialSettingsFor(config: PlaygroundConfig): FinancialTransformationSettings | null {
   const settings = config.experimentalFinancialSettings;
   switch (config.style) {
-    case "renko": return { kind: "renko", ...settings.renko };
+    case "renko": return { kind: "renko", brickSize: settings.renko.sizeMode === "atr" ? "atr" : settings.renko.brickSize, atrPeriod: settings.renko.atrPeriod, reversalBricks: settings.renko.reversalBricks, showDeveloping: settings.renko.showDeveloping };
     case "kagi": return { kind: "kagi", ...settings.kagi };
-    case "line-break": return { kind: "line-break", lineCount: settings.lineBreak.lineCount };
+    case "line-break": return { kind: "line-break", lineCount: settings.lineBreak.lineCount, showDeveloping: settings.lineBreak.showDeveloping };
     case "point-and-figure": return { kind: "point-and-figure", boxSize: settings.pointAndFigure.boxSize, reversalBoxes: settings.pointAndFigure.reversalBoxes };
     case "range-bars": return { kind: "range-bars", ...settings.rangeBars };
     default: return null;
@@ -72,6 +73,32 @@ function usesSyntheticDisplay(config: PlaygroundConfig): boolean { return isSynt
 function timeAlignedFinancialData(source: readonly Candle[]) {
   const result = createTimeAlignedFinancialResult(source);
   return { result, widths: equivolumeWidths(result, source) };
+}
+
+function selectorSettingsFor(config: PlaygroundConfig, style: ExperimentalChartStyleId): Readonly<Record<string, ChartStyleSettingValue>> {
+  const saved = config.styleSettings[style] ?? {};
+  const common: Record<string, ChartStyleSettingValue> = { lineWidth: config.lineWidth, color: config.colors.line, upColor: config.colors.up, downColor: config.colors.down, fillColor: config.colors.line, fillOpacity: 0.2 };
+  const financial = config.experimentalFinancialSettings;
+  if (style === "renko") Object.assign(common, { brickSize: financial.renko.brickSize, sizeMode: financial.renko.sizeMode, atrPeriod: financial.renko.atrPeriod, reversalBricks: financial.renko.reversalBricks, showDeveloping: financial.renko.showDeveloping });
+  else if (style === "kagi") Object.assign(common, { reversal: financial.kagi.reversal, reversalMode: financial.kagi.reversalMode });
+  else if (style === "line-break") Object.assign(common, { lineCount: financial.lineBreak.lineCount, showDeveloping: financial.lineBreak.showDeveloping });
+  else if (style === "point-and-figure") Object.assign(common, { boxSize: financial.pointAndFigure.boxSize, reversalBoxes: financial.pointAndFigure.reversalBoxes });
+  else if (style === "range-bars") Object.assign(common, { range: financial.rangeBars.range, showDeveloping: financial.rangeBars.showDeveloping });
+  const definition = getChartStyleDefinition(style);
+  if (definition === null) return validateChartStyleSettings(style);
+  const merged = { ...common, ...saved };
+  return validateChartStyleSettings(style, Object.fromEntries(definition.settings.map((item) => [item.key, merged[item.key] ?? item.defaultValue])));
+}
+
+function configWithStyleSettings(config: PlaygroundConfig, style: ExperimentalChartStyleId, settings: Readonly<Record<string, ChartStyleSettingValue>>): PlaygroundConfig {
+  const styleSettings = { ...config.styleSettings, [style]: settings };
+  const next: PlaygroundConfig = { ...config, styleSettings };
+  if (style === "renko") return { ...next, lineWidth: settings.lineWidth as number ?? config.lineWidth, colors: { ...config.colors, line: settings.color as string ?? config.colors.line, up: settings.upColor as string ?? config.colors.up, down: settings.downColor as string ?? config.colors.down }, experimentalFinancialSettings: { ...config.experimentalFinancialSettings, renko: { ...config.experimentalFinancialSettings.renko, brickSize: settings.brickSize as number ?? config.experimentalFinancialSettings.renko.brickSize, sizeMode: settings.sizeMode as "fixed" | "atr" ?? config.experimentalFinancialSettings.renko.sizeMode, atrPeriod: settings.atrPeriod as number ?? config.experimentalFinancialSettings.renko.atrPeriod, reversalBricks: settings.reversalBricks as 1 | 2 ?? config.experimentalFinancialSettings.renko.reversalBricks, showDeveloping: settings.showDeveloping as boolean ?? config.experimentalFinancialSettings.renko.showDeveloping } } };
+  if (style === "kagi") return { ...next, experimentalFinancialSettings: { ...config.experimentalFinancialSettings, kagi: { reversal: settings.reversal as number ?? config.experimentalFinancialSettings.kagi.reversal, reversalMode: settings.reversalMode as "absolute" | "percent" ?? config.experimentalFinancialSettings.kagi.reversalMode } } };
+  if (style === "line-break") return { ...next, experimentalFinancialSettings: { ...config.experimentalFinancialSettings, lineBreak: { lineCount: settings.lineCount as number ?? config.experimentalFinancialSettings.lineBreak.lineCount, showDeveloping: settings.showDeveloping as boolean ?? config.experimentalFinancialSettings.lineBreak.showDeveloping } } };
+  if (style === "point-and-figure") return { ...next, experimentalFinancialSettings: { ...config.experimentalFinancialSettings, pointAndFigure: { boxSize: settings.boxSize as number ?? config.experimentalFinancialSettings.pointAndFigure.boxSize, reversalBoxes: settings.reversalBoxes as number ?? config.experimentalFinancialSettings.pointAndFigure.reversalBoxes } } };
+  if (style === "range-bars") return { ...next, experimentalFinancialSettings: { ...config.experimentalFinancialSettings, rangeBars: { range: settings.range as number ?? config.experimentalFinancialSettings.rangeBars.range, showDeveloping: settings.showDeveloping as boolean ?? config.experimentalFinancialSettings.rangeBars.showDeveloping } } };
+  return { ...next, lineWidth: settings.lineWidth as number ?? config.lineWidth, colors: { ...config.colors, line: settings.color as string ?? config.colors.line, up: settings.upColor as string ?? config.colors.up, down: settings.downColor as string ?? config.colors.down } };
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> { return typeof value === "object" && value !== null && !Array.isArray(value); }
@@ -136,24 +163,38 @@ function parseConfig(text: string): PlaygroundConfig {
   });
   if (!isRecord(value.drawings) || value.drawings.version !== 1 || !Array.isArray(value.drawings.drawings) || value.drawings.drawings.length > 500) throw new Error("Drawing document is invalid or too large.");
   const experimentalFinancialSettings = parseFinancialSettings(value.experimentalFinancialSettings);
+  const styleSettings = parseStyleSettings(value.styleSettings);
   try { new Intl.DateTimeFormat(value.locale, { timeZone: value.timeZone }); } catch { throw new Error("Locale or time zone is not recognized by this browser."); }
-  return { schemaVersion: 2, style: value.style as ExperimentalChartStyleId, dataset: value.dataset, profile: value.profile as DataProfile, timeframe: value.timeframe, candleCount: value.candleCount as CandleCount, autoSize: value.autoSize, chartWidth: value.chartWidth, chartHeight: value.chartHeight, priceScale: value.priceScale as PlaygroundConfig["priceScale"], direction: value.direction as "ltr" | "rtl", locale: value.locale, timeZone: value.timeZone, crosshair: value.crosshair, lineWidth: value.lineWidth, volume: value.volume, colors: value.colors as PlaygroundConfig["colors"], indicators: chosen, drawings: value.drawings as PlaygroundConfig["drawings"], experimentalFinancialSettings };
+  return { schemaVersion: 2, style: value.style as ExperimentalChartStyleId, dataset: value.dataset, profile: value.profile as DataProfile, timeframe: value.timeframe, candleCount: value.candleCount as CandleCount, autoSize: value.autoSize, chartWidth: value.chartWidth, chartHeight: value.chartHeight, priceScale: value.priceScale as PlaygroundConfig["priceScale"], direction: value.direction as "ltr" | "rtl", locale: value.locale, timeZone: value.timeZone, crosshair: value.crosshair, lineWidth: value.lineWidth, volume: value.volume, colors: value.colors as PlaygroundConfig["colors"], indicators: chosen, drawings: value.drawings as PlaygroundConfig["drawings"], experimentalFinancialSettings, styleSettings };
+}
+
+function parseStyleSettings(input: unknown): PlaygroundConfig["styleSettings"] {
+  if (input === undefined) return {};
+  if (!isRecord(input)) throw new Error("Chart style settings must be an object.");
+  const output: Partial<Record<ExperimentalChartStyleId, Readonly<Record<string, ChartStyleSettingValue>>>> = {};
+  for (const [style, value] of Object.entries(input)) {
+    if (!styles.includes(style as ExperimentalChartStyleId) || !isRecord(value)) throw new Error("Chart style settings contain an unknown style or invalid object.");
+    output[style as ExperimentalChartStyleId] = validateChartStyleSettings(style as ExperimentalChartStyleId, value);
+  }
+  return output;
 }
 
 function parseFinancialSettings(input: unknown): FinancialSettingsV1 {
   if (input === undefined) return defaultFinancialSettings;
-  if (!isRecord(input) || input.version !== 1 || !isRecord(input.renko) || !isRecord(input.kagi) || !isRecord(input.lineBreak) || !isRecord(input.pointAndFigure) || !isRecord(input.rangeBars)) throw new Error("Experimental financial settings use an unsupported version or shape.");
+  if (!isRecord(input) || (input.version !== 1 && input.version !== 2) || !isRecord(input.renko) || !isRecord(input.kagi) || !isRecord(input.lineBreak) || !isRecord(input.pointAndFigure) || !isRecord(input.rangeBars)) throw new Error("Experimental financial settings use an unsupported version or shape.");
   const renko = input.renko;
   const kagi = input.kagi;
   const lineBreak = input.lineBreak;
   const pointAndFigure = input.pointAndFigure;
   const rangeBars = input.rangeBars;
-  if (typeof renko.brickSize !== "number" || !Number.isFinite(renko.brickSize) || renko.brickSize <= 0 || (renko.reversalBricks !== 1 && renko.reversalBricks !== 2) || typeof renko.showDeveloping !== "boolean") throw new Error("Renko settings are invalid.");
+  const sizeMode = renko.sizeMode ?? "fixed";
+  const atrPeriod = renko.atrPeriod ?? 14;
+  if (typeof renko.brickSize !== "number" || !Number.isFinite(renko.brickSize) || renko.brickSize <= 0 || (sizeMode !== "fixed" && sizeMode !== "atr") || typeof atrPeriod !== "number" || !Number.isInteger(atrPeriod) || atrPeriod < 1 || atrPeriod > 500 || (renko.reversalBricks !== 1 && renko.reversalBricks !== 2) || typeof renko.showDeveloping !== "boolean") throw new Error("Renko settings are invalid.");
   if (typeof kagi.reversal !== "number" || !Number.isFinite(kagi.reversal) || kagi.reversal <= 0 || (kagi.reversalMode !== "absolute" && kagi.reversalMode !== "percent") || (kagi.reversalMode === "percent" && kagi.reversal > 100)) throw new Error("Kagi settings are invalid.");
-  if (typeof lineBreak.lineCount !== "number" || !Number.isInteger(lineBreak.lineCount) || lineBreak.lineCount < 1 || lineBreak.lineCount > 10_000) throw new Error("Line Break settings are invalid.");
+  if (typeof lineBreak.lineCount !== "number" || !Number.isInteger(lineBreak.lineCount) || lineBreak.lineCount < 1 || lineBreak.lineCount > 10_000 || (lineBreak.showDeveloping !== undefined && typeof lineBreak.showDeveloping !== "boolean")) throw new Error("Line Break settings are invalid.");
   if (typeof pointAndFigure.boxSize !== "number" || !Number.isFinite(pointAndFigure.boxSize) || pointAndFigure.boxSize <= 0 || typeof pointAndFigure.reversalBoxes !== "number" || !Number.isInteger(pointAndFigure.reversalBoxes) || pointAndFigure.reversalBoxes < 1 || pointAndFigure.reversalBoxes > 100_000) throw new Error("Point and Figure settings are invalid.");
   if (typeof rangeBars.range !== "number" || !Number.isFinite(rangeBars.range) || rangeBars.range <= 0 || typeof rangeBars.showDeveloping !== "boolean") throw new Error("Range Bars settings are invalid.");
-  return { version: 1, renko: { brickSize: renko.brickSize, reversalBricks: renko.reversalBricks, showDeveloping: renko.showDeveloping }, kagi: { reversal: kagi.reversal, reversalMode: kagi.reversalMode }, lineBreak: { lineCount: lineBreak.lineCount }, pointAndFigure: { boxSize: pointAndFigure.boxSize, reversalBoxes: pointAndFigure.reversalBoxes }, rangeBars: { range: rangeBars.range, showDeveloping: rangeBars.showDeveloping } };
+  return { version: 2, renko: { brickSize: renko.brickSize, sizeMode, atrPeriod, reversalBricks: renko.reversalBricks, showDeveloping: renko.showDeveloping }, kagi: { reversal: kagi.reversal, reversalMode: kagi.reversalMode }, lineBreak: { lineCount: lineBreak.lineCount, showDeveloping: typeof lineBreak.showDeveloping === "boolean" ? lineBreak.showDeveloping : true }, pointAndFigure: { boxSize: pointAndFigure.boxSize, reversalBoxes: pointAndFigure.reversalBoxes }, rangeBars: { range: rangeBars.range, showDeveloping: rangeBars.showDeveloping } };
 }
 function initialConfig(direction: "ltr" | "rtl", locale: SiteLocale): { readonly value: PlaygroundConfig; readonly issue: string } {
   const fallback = { ...defaults, direction, locale: locale === "fa" ? "fa-IR" : "en-US" };
@@ -254,6 +295,8 @@ export default function Playground({ theme, direction, locale }: { readonly them
   const [preparedMillion, setPreparedMillion] = useState<PreparedMillionData>(() => ({ key: initial.value.candleCount === 1_000_000 ? "" : dataPreparationKey(initial.value), data: dataFor({ ...initial.value, candleCount: Math.min(initial.value.candleCount, 100_000) as CandleCount }) }));
   const lastReadyDataRef = useRef(preparedMillion.data);
   const host = useRef<HTMLDivElement>(null);
+  const styleSelectorHost = useRef<HTMLDivElement>(null);
+  const styleSelectorRef = useRef<ChartStyleSelector | null>(null);
   const chartRef = useRef<Chart | null>(null);
   const styleRef = useRef<ExperimentalChartStyleController | null>(null);
   const syntheticChartRef = useRef<SyntheticFinancialChart | null>(null);
@@ -383,6 +426,37 @@ export default function Playground({ theme, direction, locale }: { readonly them
   async function share(): Promise<void> { try { const text = JSON.stringify({ ...config, drawings: { version: 1, drawings: [] } }); const bytes = new TextEncoder().encode(text); if (bytes.length > 4_000) throw new Error("Configuration is too large for a share URL. Export JSON instead."); const encoded = btoa(String.fromCharCode(...bytes)); if (encoded.length > 5_500) throw new Error("Configuration is too large for a share URL. Export JSON instead."); const url = new URL(location.href); url.searchParams.set("config", encoded); history.replaceState(null, "", url); await navigator.clipboard.writeText(url.toString()); message("Share URL copied. Drawings are omitted from this bounded URL."); } catch (reason) { setError(reason instanceof Error ? reason.message : String(reason)); } }
   async function copyCode(): Promise<void> { try { await navigator.clipboard.writeText(generated); message("Code copied."); } catch { setError("Clipboard unavailable. Select and copy the code manually."); } }
   function downloadCode(): void { const url = URL.createObjectURL(new Blob([generated], { type: "text/plain" })); const link = document.createElement("a"); link.href = url; link.download = "openkline-example." + (framework === "javascript" ? "js" : framework === "react" || framework === "next" ? "tsx" : "ts"); link.click(); URL.revokeObjectURL(url); }
+
+  useEffect(() => {
+    if (section !== "chart") return;
+    const element = styleSelectorHost.current;
+    if (element === null) return;
+    const selector = mountChartStyleSelector(element, {
+      value: latestConfigRef.current.style,
+      settings: selectorSettingsFor(latestConfigRef.current, latestConfigRef.current.style),
+      direction: latestConfigRef.current.direction,
+      theme,
+      storageKey: "openkline-playground-chart-style-preferences-v1",
+      onSelect: (style, settings) => {
+        setPersistReady(true);
+        setError("");
+        setConfig((old) => ({ ...configWithStyleSettings(old, style, settings), style }));
+      },
+      onSettingsChange: (style, settings) => {
+        setPersistReady(true);
+        setConfig((old) => configWithStyleSettings(old, style, settings));
+      },
+    });
+    styleSelectorRef.current = selector;
+    return () => { selector.destroy(); if (styleSelectorRef.current === selector) styleSelectorRef.current = null; };
+  }, [section]);
+  useEffect(() => {
+    const selector = styleSelectorRef.current;
+    if (selector === null) return;
+    selector.setValue(config.style, selectorSettingsFor(config, config.style));
+    selector.setDirection(config.direction);
+    selector.setTheme(theme);
+  }, [config.direction, config.lineWidth, config.colors, config.style, config.styleSettings, config.experimentalFinancialSettings, theme]);
 
   useEffect(() => {
     if (config.candleCount !== 1_000_000 || preparedMillion.key === preparationKey) return;
@@ -664,12 +738,8 @@ export default function Playground({ theme, direction, locale }: { readonly them
       <aside className="play-settings"><div className="settings-scroll"><div className="setting-section-tabs">{(["chart", "data", "indicators", "drawings"] as const).map((value) => <button className={section === value ? "selected" : ""} key={value} onClick={() => setSection(value)}>{value === "chart" ? "Chart" : value === "data" ? "Data" : value === "indicators" ? "Indicators " + config.indicators.length : "Drawings"}</button>)}</div>
         {section === "chart" ? <div className="setting-group">
           <h3>Chart presentation</h3>
-          <label className="control-field"><span>Chart style</span><select value={config.style} onChange={(event) => patch({ style: event.target.value as ExperimentalChartStyleId })}>{["candles", "lines", "range", "volume"].map((group) => <optgroup key={group} label={group[0]!.toUpperCase() + group.slice(1)}>{styleCatalog.filter((item) => item.category === group).map((item) => <option value={item.id} key={item.id}>{item.name}{item.experimental ? " · experimental" : ""}</option>)}</optgroup>)}</select></label>
-          {config.style === "renko" ? <div className="financial-settings"><h3>Renko construction <small>experimental</small></h3><label className="control-field"><span>Brick size</span><input aria-label="Renko brick size" type="number" min="0.000001" step="0.05" value={config.experimentalFinancialSettings.renko.brickSize} onChange={(event) => { const brickSize = event.target.valueAsNumber; if (Number.isFinite(brickSize) && brickSize > 0) patch({ experimentalFinancialSettings: { ...config.experimentalFinancialSettings, renko: { ...config.experimentalFinancialSettings.renko, brickSize } } }); }} /></label><Field label="Reversal bricks" value={String(config.experimentalFinancialSettings.renko.reversalBricks)} options={["1", "2"]} onChange={(value) => patch({ experimentalFinancialSettings: { ...config.experimentalFinancialSettings, renko: { ...config.experimentalFinancialSettings.renko, reversalBricks: Number(value) as 1 | 2 } } })} /><label className="check-field"><input type="checkbox" checked={config.experimentalFinancialSettings.renko.showDeveloping} onChange={(event) => patch({ experimentalFinancialSettings: { ...config.experimentalFinancialSettings, renko: { ...config.experimentalFinancialSettings.renko, showDeveloping: event.target.checked } } })} /> Show developing brick</label><p className="control-note">Bricks use source closes by default. Synthetic x positions retain source time only for readouts.</p></div> : null}
-          {config.style === "kagi" ? <div className="financial-settings"><h3>Kagi construction <small>experimental</small></h3><label className="control-field"><span>Reversal size</span><input aria-label="Kagi reversal size" type="number" min="0.000001" step="0.05" value={config.experimentalFinancialSettings.kagi.reversal} onChange={(event) => { const reversal = event.target.valueAsNumber; if (Number.isFinite(reversal) && reversal > 0) patch({ experimentalFinancialSettings: { ...config.experimentalFinancialSettings, kagi: { ...config.experimentalFinancialSettings.kagi, reversal } } }); }} /></label><Field label="Reversal mode" value={config.experimentalFinancialSettings.kagi.reversalMode} options={["absolute", "percent"]} onChange={(value) => patch({ experimentalFinancialSettings: { ...config.experimentalFinancialSettings, kagi: { ...config.experimentalFinancialSettings.kagi, reversalMode: value as "absolute" | "percent" } } })} /></div> : null}
-          {config.style === "line-break" ? <div className="financial-settings"><h3>Line Break construction <small>experimental</small></h3><label className="control-field"><span>Lines for reversal</span><input aria-label="Line Break line count" type="number" min="1" max="10000" step="1" value={config.experimentalFinancialSettings.lineBreak.lineCount} onChange={(event) => { const lineCount = event.target.valueAsNumber; if (Number.isInteger(lineCount) && lineCount >= 1 && lineCount <= 10_000) patch({ experimentalFinancialSettings: { ...config.experimentalFinancialSettings, lineBreak: { lineCount } } }); }} /></label></div> : null}
-          {config.style === "point-and-figure" ? <div className="financial-settings"><h3>Point and Figure construction <small>experimental</small></h3><label className="control-field"><span>Box size</span><input aria-label="Point and Figure box size" type="number" min="0.000001" step="0.05" value={config.experimentalFinancialSettings.pointAndFigure.boxSize} onChange={(event) => { const boxSize = event.target.valueAsNumber; if (Number.isFinite(boxSize) && boxSize > 0) patch({ experimentalFinancialSettings: { ...config.experimentalFinancialSettings, pointAndFigure: { ...config.experimentalFinancialSettings.pointAndFigure, boxSize } } }); }} /></label><label className="control-field"><span>Reversal boxes</span><input aria-label="Point and Figure reversal boxes" type="number" min="1" max="100000" step="1" value={config.experimentalFinancialSettings.pointAndFigure.reversalBoxes} onChange={(event) => { const reversalBoxes = event.target.valueAsNumber; if (Number.isInteger(reversalBoxes) && reversalBoxes >= 1 && reversalBoxes <= 100_000) patch({ experimentalFinancialSettings: { ...config.experimentalFinancialSettings, pointAndFigure: { ...config.experimentalFinancialSettings.pointAndFigure, reversalBoxes } } }); }} /></label></div> : null}
-          {config.style === "range-bars" ? <div className="financial-settings"><h3>Range Bars construction <small>experimental</small></h3><label className="control-field"><span>Range size</span><input aria-label="Range Bars size" type="number" min="0.000001" step="0.05" value={config.experimentalFinancialSettings.rangeBars.range} onChange={(event) => { const range = event.target.valueAsNumber; if (Number.isFinite(range) && range > 0) patch({ experimentalFinancialSettings: { ...config.experimentalFinancialSettings, rangeBars: { ...config.experimentalFinancialSettings.rangeBars, range } } }); }} /></label><label className="check-field"><input type="checkbox" checked={config.experimentalFinancialSettings.rangeBars.showDeveloping} onChange={(event) => patch({ experimentalFinancialSettings: { ...config.experimentalFinancialSettings, rangeBars: { ...config.experimentalFinancialSettings.rangeBars, showDeveloping: event.target.checked } } })} /> Show developing bar</label><p className="control-note">OHLC path order is deterministic and approximate; this is not tick-exact Range Bars.</p></div> : null}
+          <div className="shared-chart-style-selector" ref={styleSelectorHost} />
+          {config.style === "range-bars" ? <p className="control-note">OHLC path order is deterministic and approximate; this is not tick-exact Range Bars.</p> : null}
           <Field label="Price scale" value={config.priceScale} options={["linear", "logarithmic", "percentage", "indexed"]} onChange={(value) => patch({ priceScale: value as PlaygroundConfig["priceScale"] })} />
           <label className="control-field"><span>Locale</span><input value={config.locale} onChange={(event) => { const value = event.target.value.slice(0, 32); try { new Intl.DateTimeFormat(value, { timeZone: config.timeZone }); patch({ locale: value }); } catch { setError("Enter a locale supported by this browser."); } }} /></label>
           <label className="control-field"><span>Time zone</span><input value={config.timeZone} onChange={(event) => { const value = event.target.value.slice(0, 64); try { new Intl.DateTimeFormat(config.locale, { timeZone: value }); patch({ timeZone: value }); } catch { setError("Enter a time zone supported by this browser."); } }} /></label>

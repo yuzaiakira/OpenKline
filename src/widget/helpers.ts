@@ -5,6 +5,7 @@ import { DEFAULT_DRAWINGS } from "./defaults.js";
 import { WidgetLifecycleError } from "./errors.js";
 import type { WidgetChartType, WidgetDataIdentity, WidgetDatafeedQuery, WidgetOptions } from "./types.js";
 import { isWidgetLayout } from "./composition.js";
+import { getChartStyleDefinition } from "../experimental/chart-style-registry.js";
 
 export interface WidgetDrawingChoice {
   readonly type: string;
@@ -70,7 +71,7 @@ export function toColorInputValue(value: string | undefined): string {
 }
 
 export function isWidgetChartType(type: string): type is WidgetChartType {
-  return ["candlestick", "ohlc", "hollow-candlestick", "heikin-ashi", "line", "area", "baseline"].includes(type);
+  return getChartStyleDefinition(type) !== null;
 }
 
 export function normalizeWidgetIdentity(identity?: WidgetDataIdentity): WidgetDataIdentity | undefined {

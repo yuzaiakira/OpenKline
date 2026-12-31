@@ -35,16 +35,12 @@ export const TIMEFRAMES = [
   { id: "1M", label: "1 month", minutes: 43_200 },
 ];
 
-const chartStyleIcon = { candles: "chartCandles", ohlc: "chartBars", hollow: "chartHollow", "hollow-candlestick": "chartHollow", heikin: "chartHeikin", "heikin-ashi": "chartHeikin", line: "chartLine", "step-line": "chartLine", "line-markers": "chartLine", area: "chartArea", baseline: "chartBaseline", volume: "chartBars", histogram: "chartBars", "high-low": "chartBars", "high-low-close": "chartBars", "price-columns": "chartBars", equivolume: "chartBars", renko: "chartCandles", kagi: "chartLine", "line-break": "chartBars", "point-and-figure": "chartBars", "range-bars": "chartBars" };
-const chartStyleAliases = [
-  { id: "candles", styleId: "candlestick", label: "Candles" },
-  { id: "hollow", styleId: "hollow-candlestick", label: "Hollow candles" },
-  { id: "heikin", styleId: "heikin-ashi", label: "Heikin Ashi" },
-];
-export const CHART_TYPES = [
-  ...chartStyleAliases.map((item) => ({ id: item.id, label: item.label, icon: chartStyleIcon[item.id] })),
-  ...getExperimentalChartStyleCatalog().filter((item) => !chartStyleAliases.some((alias) => alias.styleId === item.id)).map((item) => ({ id: item.id, label: item.name + (item.experimental ? " · experimental" : ""), icon: chartStyleIcon[item.id] ?? (item.category === "lines" ? "chartLine" : "chartBars"), category: item.category, experimental: item.experimental, description: item.description })),
-];
+const applicationIds = new Map([["candlestick", "candles"], ["hollow-candlestick", "hollow"], ["heikin-ashi", "heikin"]]);
+export const CHART_TYPES = getExperimentalChartStyleCatalog().map((item) => ({
+  ...item,
+  id: applicationIds.get(item.id) ?? item.id,
+  label: item.name + (item.experimental ? " · experimental" : ""),
+}));
 
 const DAY = 86_400_000;
 

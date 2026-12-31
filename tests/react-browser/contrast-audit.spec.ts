@@ -129,11 +129,12 @@ test("Disabled Studio controls are exempt from WCAG 1.4.3 text contrast assertio
   expect(meta.disabled).toBe(true);
 });
 
-test("Hover and aria-pressed Studio toolbar controls keep AA text and border contrast", async ({ page }) => {
+test("Selected and hovered Studio chart-style controls keep AA text and border contrast", async ({ page }) => {
   await page.goto("/");
-  const area = page.getByRole("button", { name: "Area", exact: true });
-  await area.hover();
-  const hoverSample = await area.evaluate((element, helpersSource) => {
+  const selector = page.locator(".openkline-chart-style-selector-host");
+  const trigger = selector.getByRole("button").first();
+  await trigger.hover();
+  const hoverSample = await trigger.evaluate((element, helpersSource) => {
     // eslint-disable-next-line no-new-func
     const helpers = new Function(`return ${helpersSource}`)() as {
       sampleText: (name: string, element: Element | null) => { ratio: number; pass: boolean };
@@ -142,21 +143,27 @@ test("Hover and aria-pressed Studio toolbar controls keep AA text and border con
     };
     const style = getComputedStyle(element);
     return {
-      text: helpers.sampleText("hover toolbar", element),
-      border: helpers.sampleNonText("hover border", style.borderTopColor, helpers.backgroundFor(element.parentElement ?? element)),
+      text: helpers.sampleText("hover chart-style selector", element),
+      border: helpers.sampleNonText("hover selector border", style.borderTopColor, helpers.backgroundFor(element.parentElement ?? element)),
     };
   }, contrastPageHelpers);
   expect(hoverSample.text.pass, JSON.stringify(hoverSample.text)).toBe(true);
   expect(hoverSample.border.pass, JSON.stringify(hoverSample.border)).toBe(true);
 
+  await trigger.click();
+  const area = selector.locator('[data-style-id="area"]');
   await area.click();
-  await expect(area).toHaveAttribute("aria-pressed", "true");
-  const pressedSample = await area.evaluate((element, helpersSource) => {
+  await expect(trigger).toContainText("Area");
+  await trigger.click();
+  const selectedArea = selector.locator('[data-style-id="area"]');
+  await expect(selectedArea).toHaveAttribute("aria-selected", "true");
+  await selectedArea.hover();
+  const pressedSample = await selectedArea.evaluate((element, helpersSource) => {
     // eslint-disable-next-line no-new-func
     const helpers = new Function(`return ${helpersSource}`)() as {
       sampleText: (name: string, element: Element | null) => { ratio: number; pass: boolean };
     };
-    return helpers.sampleText("pressed toolbar", element);
+    return helpers.sampleText("selected chart-style option", element);
   }, contrastPageHelpers);
   expect(pressedSample.pass, JSON.stringify(pressedSample)).toBe(true);
 });

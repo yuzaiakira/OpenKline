@@ -81,20 +81,23 @@ test("2.4.11 focused Object Tree and dialog controls are not fully obscured by S
 test("1.4.4 Studio chrome remains operable under 200% CSS zoom", async ({ page }) => {
   await page.goto("/");
   await page.setViewportSize({ width: 1280, height: 800 });
-  // Drawing-tool "Trend" exposes aria-pressed when armed; chart-type buttons also use aria-pressed.
+  // Drawing-tool "Trend" exposes aria-pressed when armed; chart-style options use aria-selected.
   // Apply CSS zoom after load to approximate text enlargement; not identical to browser page zoom.
   await page.evaluate(() => {
     document.documentElement.style.zoom = "2";
   });
 
-  const candles = page.getByRole("button", { name: "Candles", exact: true });
-  await expect(candles).toBeVisible();
+  const selector = page.locator(".openkline-chart-style-selector-host");
+  const styleTrigger = selector.getByRole("button").first();
+  await expect(styleTrigger).toBeVisible();
   await expect(page.getByRole("button", { name: "Trend", exact: true })).toBeVisible();
   await expect(page.getByRole("complementary", { name: "Object tree" })).toBeVisible();
 
-  // Chart-type pressed state remains discoverable under zoom.
-  await candles.dispatchEvent("click");
-  await expect(candles).toHaveAttribute("aria-pressed", "true");
+  // Current chart style remains discoverable under zoom.
+  await styleTrigger.dispatchEvent("click");
+  const candles = selector.locator('[data-style-id="candlestick"]');
+  await expect(candles).toBeVisible();
+  await expect(candles).toHaveAttribute("aria-selected", "true");
 
   const rename = page.getByRole("button", { name: "Rename watchlist", exact: true });
   await expect(rename).toBeVisible();

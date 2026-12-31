@@ -1,5 +1,15 @@
 import { expect, fillStudioControl, placeVisibleChartPoint, selectStudioControl, studioChartCanvas, tapStudioControl, test, type Locator } from "./studio-test.js";
 
+async function selectStudioChartStyle(page: import("@playwright/test").Page, style: string, label: string): Promise<Locator> {
+  const selector = page.locator(".openkline-chart-style-selector-host").first();
+  const trigger = selector.getByRole("button").first();
+  await trigger.click();
+  await selector.getByRole("searchbox", { name: "Search chart styles" }).fill(label);
+  await selector.locator(`[data-style-id="${style}"]`).click();
+  await expect(trigger).toContainText(label);
+  return trigger;
+}
+
 async function dispatchChartWheel(canvas: Locator, deltaY: number): Promise<void> {
   // Mobile WebKit rejects Playwright's mouse.wheel API. Dispatch the same
   // bubbling WheelEvent at the chart canvas so the production interaction
@@ -250,8 +260,7 @@ test("Studio comparison mode preserves presentation state, normalizes assets, an
 
   await expect(page.locator('[data-panel-id="chart-1"] canvas')).toBeVisible();
   await expect(page.locator('[data-panel-id="chart-1"]').getByText("2 indicators", { exact: true })).toBeVisible();
-  await page.getByRole("button", { name: "Line", exact: true }).click();
-  await expect(page.getByRole("button", { name: "Line", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await selectStudioChartStyle(page, "line", "Line");
   await tapStudioControl(page, page.getByRole("button", { name: "Comparison mode", exact: true }));
   await expect(page.getByText("Normalized display values; raw market prices remain unchanged.")).toBeVisible();
   await expect(page.locator('[data-comparison-feed-status="ready"]')).toBeVisible();
@@ -284,8 +293,7 @@ test("Studio comparison mode preserves presentation state, normalizes assets, an
   await page.getByRole("button", { name: "Replay next bar", exact: true }).click();
   await page.getByRole("button", { name: "Exit replay", exact: true }).click();
   await expect(page.getByRole("button", { name: "Enter replay", exact: true })).toBeEnabled();
-  await page.getByRole("button", { name: "Line", exact: true }).click();
-  await expect(page.getByRole("button", { name: "Line", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await selectStudioChartStyle(page, "line", "Line");
 
   await page.getByLabel("Workspace name").fill("Comparison Verification");
   await page.getByRole("button", { name: "Save As", exact: true }).click();
@@ -293,7 +301,7 @@ test("Studio comparison mode preserves presentation state, normalizes assets, an
   expect(saved.workspaces.find((workspace) => workspace.name === "Comparison Verification")).toMatchObject({ comparison: { active: true, mode: "percentage", assetIds: ["BTC-USD", "ETH-USD", "AAPL"] } });
 
   await page.getByRole("button", { name: "Comparison mode", exact: true }).click();
-  await expect(page.getByRole("button", { name: "Line", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await expect(page.locator(".openkline-chart-style-selector-host").first().getByRole("button").first()).toContainText("Line");
   expect(errors).toEqual([]);
 });
 
@@ -350,9 +358,8 @@ test("Studio reload restores canonical presentation after saving while compariso
   await expect(page.locator('[data-panel-id="chart-1"] canvas')).toBeVisible();
   await expect(page.locator('[data-panel-id="chart-1"]').getByText("2 indicators", { exact: true })).toBeVisible();
 
-  await page.getByRole("button", { name: "Line", exact: true }).click();
+  await selectStudioChartStyle(page, "line", "Line");
   await page.getByLabel("Price scale").selectOption("logarithmic");
-  await expect(page.getByRole("button", { name: "Line", exact: true })).toHaveAttribute("aria-pressed", "true");
   await expect(page.getByLabel("Price scale")).toHaveValue("logarithmic");
 
   await page.getByRole("button", { name: "Comparison mode", exact: true }).click();
@@ -368,9 +375,11 @@ test("Studio reload restores canonical presentation after saving while compariso
   const activeDocument = savedWhileActive.workspaces.find((workspace) => workspace.name === "Comparison Reload Verification");
   expect(activeDocument).toMatchObject({ comparison: { active: true, mode: "percentage", assetIds: ["BTC-USD", "ETH-USD", "AAPL"] } });
   expect(activeDocument?.charts[0]?.workspace.series.some((series) => series.id.startsWith("comparison-"))).toBe(false);
-  expect(activeDocument?.charts[0]?.workspace.series.find((series) => series.id === "studio-line")).toMatchObject({ style: { visible: true } });
+  const savedStyleSettings = await page.evaluate(() => JSON.parse(window.localStorage.getItem("openkline-studio-chart-style-settings-v1:studio-default") ?? "null") as Record<string, { style: string }>);
+  expect(savedStyleSettings["chart-1"]?.style).toBe("line");
+  expect(activeDocument?.charts[0]?.workspace.series.find((series) => series.id === "chart-1-style-line")).toMatchObject({ style: { visible: true } });
   expect(activeDocument?.charts[0]?.workspace.chart.priceScale?.mode).toBe("logarithmic");
-  expect(activeDocument?.charts[0]?.workspace.series).toHaveLength(8);
+  expect(activeDocument?.charts[0]?.workspace.series).toHaveLength(9);
   expect(activeDocument?.charts[0]?.workspace.series.find((series) => series.id === "studio-price")?.data).toHaveLength(240);
   expect(activeDocument?.charts[0]?.workspace.series.find((series) => series.id === "studio-price")?.data[0]).toMatchObject({ open: expect.any(Number), high: expect.any(Number), low: expect.any(Number), close: expect.any(Number) });
   expect(activeDocument?.charts[0]?.workspace.indicators).toHaveLength(2);
@@ -381,7 +390,7 @@ test("Studio reload restores canonical presentation after saving while compariso
   await expect(page.getByLabel("Compare AAPL")).toBeChecked();
   await expect(page.getByLabel("Price scale")).toHaveValue("logarithmic");
   await page.getByRole("button", { name: "Comparison mode", exact: true }).click();
-  await expect(page.getByRole("button", { name: "Line", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await expect(page.locator(".openkline-chart-style-selector-host").first().getByRole("button").first()).toContainText("Line");
   await expect(page.getByLabel("Price scale")).toHaveValue("logarithmic");
   await expect(page.locator('[data-panel-id="chart-1"]').getByText("2 indicators", { exact: true })).toBeVisible();
 
@@ -391,7 +400,7 @@ test("Studio reload restores canonical presentation after saving while compariso
   });
   const restoredDocument = savedAfterExit.workspaces.find((workspace) => workspace.name === "Comparison Reload Verification");
   expect(restoredDocument?.charts[0]?.workspace.series.some((series) => series.id.startsWith("comparison-"))).toBe(false);
-  expect(restoredDocument?.charts[0]?.workspace.series.find((series) => series.id === "studio-line")).toMatchObject({ style: { visible: true } });
+  expect(restoredDocument?.charts[0]?.workspace.series.find((series) => series.id === "chart-1-style-line")).toMatchObject({ style: { visible: true } });
   expect(restoredDocument?.charts[0]?.workspace.chart.priceScale?.mode).toBe("logarithmic");
   expect(errors).toEqual([]);
 });

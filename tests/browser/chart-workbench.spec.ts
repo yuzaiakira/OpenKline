@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { clickPrimaryChartPane, disposeWorkbenchChart } from "./chart-workbench-helpers.js";
+import { clickPrimaryChartPane, disposeWorkbenchChart, selectWorkbenchChartStyle } from "./chart-workbench-helpers.js";
 
 declare global {
   interface Window {
@@ -43,8 +43,7 @@ test.describe("independently designed OpenKline example", () => {
     await page.locator('[data-menu-timeframe="1h"]').click();
     await expect(page.locator("#toolbar-timeframe")).toHaveText("1h");
 
-    await page.locator("#chart-type-button").click();
-    await page.locator('[data-menu-chart-type="line"]').click();
+    await selectWorkbenchChartStyle(page, "line");
     await page.locator("#indicators-button").click();
     await page.locator('[data-add-indicator="SMA"]').click();
     await expect(page.locator("#indicator-dialog")).toBeVisible();
@@ -59,8 +58,7 @@ test.describe("independently designed OpenKline example", () => {
   test("renders the engine-backed experimental Step Line and High-Low styles without changing raw data", async ({ page }) => {
     await page.goto(route, { waitUntil: "networkidle" });
     const rawBefore = await page.evaluate(() => window.__openklineChartWorkbenchChart.getData());
-    await page.locator("#chart-type-button").click();
-    await page.locator('[data-menu-chart-type="step-line"]').click();
+    await selectWorkbenchChartStyle(page, "step-line");
     await expect.poll(() => page.evaluate(() => ({
       chartType: window.__openklineDemo.state.chartType,
       visible: window.__openklineChartWorkbenchChart.getSeriesInfo().find((series: any) => series.id === "workbench-line")?.style.visible,
@@ -68,8 +66,7 @@ test.describe("independently designed OpenKline example", () => {
     const stepStyle = await page.evaluate(() => window.__openklineChartWorkbenchChart.getSeriesInfo().find((series: any) => series.id === "workbench-line")?.style);
     expect(stepStyle).not.toHaveProperty("__openklineExperimentalMode");
     await page.screenshot({ path: test.info().outputPath("task15-step-line.png"), animations: "disabled" });
-    await page.locator("#chart-type-button").click();
-    await page.locator('[data-menu-chart-type="high-low"]').click();
+    await selectWorkbenchChartStyle(page, "high-low");
     await expect.poll(() => page.evaluate(() => ({
       chartType: window.__openklineDemo.state.chartType,
       visible: window.__openklineChartWorkbenchChart.getSeriesInfo().find((series: any) => series.id === "workbench-price")?.style.visible,
@@ -78,6 +75,73 @@ test.describe("independently designed OpenKline example", () => {
     expect(rawAfter).toEqual(rawBefore);
     await expect(page.locator("#chart-host canvas")).toHaveCount(1);
     await page.screenshot({ path: test.info().outputPath("task15-high-low.png"), animations: "disabled" });
+  });
+
+  test("all eleven Task 15 styles update the actual chart and preserve source candles", async ({ page }) => {
+    test.setTimeout(90_000);
+    const errors: string[] = [];
+    page.on("pageerror", (error) => errors.push(error.message));
+    page.on("console", (message) => { if (message.type() === "error") errors.push(message.text()); });
+    await page.goto(route, { waitUntil: "networkidle" });
+    const sourceBefore = await page.evaluate(() => window.__openklineChartWorkbenchChart.getData());
+    const baseCanvasCount = await page.locator("#chart-host canvas").count();
+    expect(baseCanvasCount).toBeGreaterThan(0);
+    const styles = [
+      ["step-line", "Step Line", false],
+      ["line-markers", "Line with Markers", false],
+      ["high-low", "High-Low", false],
+      ["high-low-close", "High-Low-Close", false],
+      ["price-columns", "Price Columns", false],
+      ["equivolume", "Equivolume", true],
+      ["renko", "Renko", true],
+      ["kagi", "Kagi", true],
+      ["line-break", "Line Break", true],
+      ["point-and-figure", "Point and Figure", true],
+      ["range-bars", "Range Bars", true],
+    ] as const;
+
+    for (const [style, label, usesSyntheticSurface] of styles) {
+      await selectWorkbenchChartStyle(page, style, label);
+      expect(errors, `${label} browser errors`).toEqual([]);
+      const selectorState = await page.evaluate(() => {
+        const selector = (window.__openklineDemo as any).chartStyleSelector;
+        return { value: selector?.value, chartType: window.__openklineDemo.state.chartType, opened: selector?.opened, expanded: selector?.trigger?.getAttribute("aria-expanded"), panelHidden: selector?.panel?.hidden, details: selector?.details?.textContent?.trim() };
+      });
+      expect(selectorState, `${label} selector state after choosing a style`).toMatchObject({ value: style, chartType: style, opened: false, expanded: "false", panelHidden: true });
+      expect(selectorState.details, JSON.stringify(selectorState)).toContain(`${label} settings`);
+      await expect.poll(() => page.evaluate(() => window.__openklineDemo.state.chartType)).toBe(style);
+      if (usesSyntheticSurface) {
+        await expect(page.locator("#chart-host canvas")).toHaveCount(baseCanvasCount + 1);
+        const canvas = page.locator("#chart-host canvas[data-openkline-synthetic='true']");
+        await expect(canvas).toBeVisible();
+        const result = await page.evaluate(() => {
+          const demo = window.__openklineDemo as any;
+          const display = demo.syntheticChart;
+          return {
+            backend: display.backend,
+            sourceCount: Number(display.canvas.dataset.sourceCount),
+            elementCount: display.domain?.length ?? 0,
+            sourceMapValid: display.domain?.elements.every((element: any) => element.sourceStartIndex >= 0 && element.sourceEndIndex < display.source.length && element.sourceStartTime <= element.sourceEndTime) ?? false,
+          };
+        });
+        expect(result).toEqual({ backend: "canvas2d", sourceCount: sourceBefore.length, elementCount: expect.any(Number), sourceMapValid: true });
+        expect(result.elementCount).toBeGreaterThan(0);
+        const bounds = await canvas.boundingBox();
+        expect(bounds).not.toBeNull();
+        await page.mouse.move(bounds!.x + bounds!.width * 0.64, bounds!.y + bounds!.height * 0.4);
+        await expect(page.locator("#chart-host .openkline-synthetic-tooltip")).toBeVisible();
+        await expect(page.locator("#chart-host .openkline-synthetic-tooltip")).toContainText(`· ${style}`);
+        await expect.poll(() => canvas.getAttribute("data-crosshair-time")).not.toBeNull();
+      } else {
+        await expect(page.locator("#chart-host canvas")).toHaveCount(baseCanvasCount);
+        await expect(page.locator("#chart-host canvas[data-openkline-synthetic='true']")).toHaveCount(0);
+        await clickPrimaryChartPane(page, 0.6, 0.4);
+        await expect(page.locator("#crosshair-readout")).not.toBeEmpty();
+      }
+      expect(await page.evaluate(() => window.__openklineChartWorkbenchChart.getData())).toEqual(sourceBefore);
+      await page.evaluate(() => document.querySelector("#toast-region")?.replaceChildren());
+      await page.screenshot({ path: test.info().outputPath(`task15-style-${style}.png`), animations: "disabled" });
+    }
   });
 
   test("experimental style switching owns only the active projection and disposes it", async ({ page }) => {
@@ -112,9 +176,7 @@ test.describe("independently designed OpenKline example", () => {
     await page.goto(route, { waitUntil: "networkidle" });
     await expect.poll(() => page.evaluate(() => document.documentElement.dataset.workbenchReady ?? "missing"), { message: errors.join("\n") }).toBe("true");
     const sourceBefore = await page.evaluate(() => window.__openklineChartWorkbenchChart.getData());
-    await page.locator("#chart-type-button").click();
-    await page.locator("[data-chart-style-search]").fill("Renko");
-    await page.locator('[data-menu-chart-type="renko"]').click();
+    await selectWorkbenchChartStyle(page, "renko", "Renko");
     await expect.poll(() => page.evaluate(() => window.__openklineDemo.state.chartType)).toBe("renko");
     await expect(page.locator("#chart-host [data-openkline-synthetic]")).toBeVisible();
     await expect.poll(() => page.evaluate(() => (window.__openklineDemo as any).syntheticChart.backend)).toBe("canvas2d");
@@ -140,8 +202,8 @@ test.describe("independently designed OpenKline example", () => {
     await expect.poll(() => page.evaluate(() => (window.__openklineDemo as any).syntheticChart.getViewState().pixelsPerUnit)).toBeGreaterThan(beforeZoom.pixelsPerUnit);
 
     await page.locator("#settings-button").click();
-    await expect(page.locator('#settings-chart-type option[value="renko"]')).toHaveText("Renko · experimental");
     await expect(page.locator('[data-financial-setting="renko.brickSize"]')).toBeVisible();
+    await page.locator('[data-financial-setting="renko.sizeMode"]').selectOption("fixed");
     await page.locator('[data-financial-setting="renko.brickSize"]').fill("2");
     await page.locator("#apply-settings").click();
     const savedSettings = await page.evaluate(() => ({ value: (window.__openklineDemo as any).state.experimentalFinancialSettings.renko.brickSize, engine: (window.__openklineDemo as any).financialEngine.settings.brickSize, chartType: (window.__openklineDemo as any).state.chartType }));
@@ -182,8 +244,7 @@ test.describe("independently designed OpenKline example", () => {
     }));
     expect(dimensions.width).toBe(Math.round(dimensions.cssWidth * dpr));
     expect(dimensions.height).toBe(Math.round(dimensions.cssHeight * dpr));
-    await page.locator("#chart-type-button").click();
-    await page.locator('[data-menu-chart-type="step-line"]').click();
+    await selectWorkbenchChartStyle(page, "step-line");
     await expect.poll(() => page.evaluate(() => window.__openklineDemo.state.chartType)).toBe("step-line");
     await page.screenshot({ path: test.info().outputPath(`task15-step-line-dpr-${String(dpr).replace(".", "-")}.png`), animations: "disabled" });
     expect(errors).toEqual([]);
@@ -283,9 +344,7 @@ test.describe("independently designed OpenKline example", () => {
     await object.getByRole("button", { name: /Remove/ }).click();
     await expect.poll(() => page.evaluate(() => window.__openklineDemo.chart.serializeWorkspace().indicators.some((item: any) => item.indicatorId === "HMA"))).toBe(false);
     await page.locator("#settings-button").click();
-    await expect(page.locator("#settings-chart-type")).toBeVisible();
-    await expect(page.locator('#settings-chart-type option[value="step-line"]')).toHaveText("Step Line · experimental");
-    await expect(page.locator('#settings-chart-type option[value="high-low"]')).toHaveText("High-Low · experimental");
+    await expect(page.locator("#chart-style-selector-host").getByRole("button").first()).toContainText("Candlestick");
     await page.screenshot({ path: test.info().outputPath(`task15-chart-style-settings-${test.info().project.name}.png`), fullPage: false, animations: "disabled" });
   });
 

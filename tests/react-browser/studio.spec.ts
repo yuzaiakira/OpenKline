@@ -1,20 +1,27 @@
 import { dispatchTouchFallbackPoint, expect, placeVisibleChartPoint, studioChartCanvas, STUDIO_CHART_CANVAS_SELECTOR, tapStudioControl, test } from "./studio-test.js";
 
+async function selectStudioStyle(page: import("@playwright/test").Page, style: string, label: string): Promise<void> {
+  const host = page.locator(".openkline-chart-style-selector-host");
+  await tapStudioControl(page, host.getByRole("button").first());
+  await host.getByRole("searchbox", { name: "Search chart styles" }).fill(label);
+  await host.locator(`[data-style-id="${style}"]`).click();
+  await expect(host.getByRole("button").first()).toContainText(label);
+  await expect(page.locator('[data-openkline-synthetic]')).toHaveCount(style === "renko" || style === "kagi" || style === "line-break" || style === "point-and-figure" || style === "range-bars" || style === "equivolume" ? 1 : 0);
+}
+
 test("Studio preserves chart type, price scale, indicator, and drawing state through a workspace reload", async ({ page }) => {
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
   await page.goto("/");
   await page.evaluate(() => window.localStorage.clear());
-  await page.reload({ waitUntil: "load" });
+  await page.goto("/", { waitUntil: "load" });
   await expect(page.getByRole("heading", { name: "Objects" })).toBeVisible();
   await expect(studioChartCanvas(page)).toHaveCount(1);
   await expect(page.getByText("Series (10)", { exact: true })).toBeVisible();
   await expect(page.getByText("Indicators (2)", { exact: true })).toBeVisible();
 
-  await page.getByRole("button", { name: "OHLC", exact: true }).click();
-  await expect(page.getByRole("button", { name: "OHLC", exact: true })).toHaveAttribute("aria-pressed", "true");
-  await page.getByRole("button", { name: "Heikin-Ashi", exact: true }).click();
-  await expect(page.getByRole("button", { name: "Heikin-Ashi", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await selectStudioStyle(page, "ohlc", "OHLC");
+  await selectStudioStyle(page, "heikin-ashi", "Heikin-Ashi");
   await page.getByLabel("Price scale").selectOption("logarithmic");
   await expect(page.getByText(/Log price scale applied/)).toBeVisible();
 
@@ -61,18 +68,19 @@ test("Studio preserves chart type, price scale, indicator, and drawing state thr
   });
   expect(saved.chart.priceScale?.mode).toBe("linear");
   expect(saved.chart.theme.background).toBe("#fbfcfa");
-  expect(saved.series.find((series) => series.id === "studio-heikin")?.style.visible).not.toBe(false);
   expect(saved.indicators.some((indicator) => indicator.indicatorId === "EMA")).toBe(true);
   const anchors = saved.drawings.drawings[0]?.points;
   expect(anchors).toHaveLength(2);
   expect(anchors).toEqual(anchorsBeforeLinear);
+  const stylePreference = await page.evaluate(() => JSON.parse(window.localStorage.getItem("openkline-studio-chart-style-settings-v1:studio-default") ?? "null") as Record<string, { style: string }>);
+  expect(stylePreference["chart-1"]?.style).toBe("heikin-ashi");
 
   // Prefer a fresh navigation over page.reload(): under default multi-worker
   // contention the shared Next.js webpack-dev server can detach the page mid-reload.
   await page.goto("/", { waitUntil: "load" });
   await expect(studioChartCanvas(page)).toHaveCount(1);
   await page.getByRole("button", { name: "Load", exact: true }).first().click();
-  await expect(page.getByRole("button", { name: "Heikin-Ashi", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await expect(page.locator(".openkline-chart-style-selector-host").getByRole("button").first()).toContainText("Heikin-Ashi");
   await expect(page.getByLabel("Price scale")).toHaveValue("linear");
   await expect(page.getByLabel("Theme")).toHaveValue("light");
   await expect(page.getByText("Drawings (1)", { exact: true })).toBeVisible();
@@ -95,6 +103,72 @@ test("Studio indicator picker follows the metadata-driven built-in catalog", asy
   await page.getByRole("button", { name: "Add", exact: true }).click();
   await expect(page.getByText("Indicators (3)", { exact: true })).toBeVisible();
   await expect(page.getByRole("button", { name: /Select applied SUPERTREND/ })).toBeVisible();
+});
+
+test("Studio renders and interacts with synthetic financial styles through the shared selector", async ({ page }, testInfo) => {
+  const errors: string[] = [];
+  await page.addInitScript(() => {
+    const target = window as Window & { __syntheticIndicatorStrokes?: number };
+    target.__syntheticIndicatorStrokes = 0;
+    const context = CanvasRenderingContext2D.prototype;
+    const stroke = context.stroke;
+    context.stroke = function (path?: Path2D): void {
+      if (this.canvas.matches("canvas[data-openkline-synthetic]") && this.strokeStyle === "#4d9cfa") {
+        target.__syntheticIndicatorStrokes = (target.__syntheticIndicatorStrokes ?? 0) + 1;
+      }
+      Reflect.apply(stroke, this, path === undefined ? [] : [path]);
+    };
+  });
+  page.on("pageerror", (error) => errors.push(error.message));
+  await page.goto("/");
+  await page.evaluate(() => window.localStorage.clear());
+  await page.goto("/", { waitUntil: "load" });
+  await page.screenshot({ path: testInfo.outputPath("task15-2-studio-standard-before.png"), animations: "disabled" });
+  await selectStudioStyle(page, "renko", "Renko");
+  const canvas = page.locator("[data-openkline-synthetic]");
+  await expect(canvas).toBeVisible();
+  await expect(canvas).toHaveAttribute("aria-label", /Canvas2D renderer/);
+  await canvas.scrollIntoViewIfNeeded();
+  await page.screenshot({ path: testInfo.outputPath("task15-2-studio-renko-after.png"), animations: "disabled" });
+  await expect.poll(() => page.evaluate(() => (window as Window & { __syntheticIndicatorStrokes?: number }).__syntheticIndicatorStrokes ?? 0)).toBeGreaterThan(0);
+  const bounds = await canvas.boundingBox();
+  expect(bounds).not.toBeNull();
+  if (bounds === null) return;
+  await page.mouse.move(bounds.x + bounds.width * 0.64, bounds.y + bounds.height * 0.48);
+  await expect(page.locator(".openkline-synthetic-tooltip")).toBeVisible();
+  await expect.poll(async () => Number(await page.locator('[data-panel-id="chart-1"]').getAttribute("data-crosshair-time"))).toBeGreaterThan(0);
+
+  await tapStudioControl(page, page.getByRole("button", { name: "Trend", exact: true }));
+  await canvas.scrollIntoViewIfNeeded();
+  const drawingBounds = await canvas.boundingBox();
+  expect(drawingBounds).not.toBeNull();
+  if (drawingBounds === null) return;
+  const placeDrawingAnchor = async (x: number, y: number): Promise<void> => {
+    const point = { x: drawingBounds.x + drawingBounds.width * x, y: drawingBounds.y + drawingBounds.height * y };
+    if (testInfo.project.name.includes("mobile")) await page.touchscreen.tap(point.x, point.y);
+    else await page.mouse.click(point.x, point.y);
+  };
+  await placeDrawingAnchor(0.35, 0.28);
+  await placeDrawingAnchor(0.72, 0.62);
+  await expect(page.getByText("Drawings (1)", { exact: true })).toBeVisible();
+  await page.screenshot({ path: testInfo.outputPath("task15-2-studio-renko-interactive.png"), animations: "disabled" });
+
+  await page.getByRole("button", { name: "Enter replay", exact: true }).click();
+  await expect(page.getByText("Replay: ready", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Replay next bar", exact: true }).click();
+  await expect(page.getByText("Replay: paused", { exact: true })).toBeVisible();
+  const replayBounds = await page.locator('[data-panel-id="chart-1"]').evaluate((element) => ({ cutoff: Number(element.getAttribute("data-replay-cutoff")), latest: Number(element.getAttribute("data-replay-visible-latest")) }));
+  expect(replayBounds.cutoff).toBeGreaterThan(0);
+  expect(replayBounds.latest).toBeLessThanOrEqual(replayBounds.cutoff);
+  await selectStudioStyle(page, "kagi", "Kagi");
+  await expect(canvas).toBeVisible();
+  await page.getByRole("button", { name: "Exit replay", exact: true }).click();
+
+  await expect(page.locator(".openkline-chart-style-selector-host").getByRole("button").first()).toContainText("Kagi");
+  await expect(canvas).toBeVisible();
+  await selectStudioStyle(page, "candlestick", "Candlestick");
+  await expect(page.locator("[data-openkline-synthetic]")).toHaveCount(0);
+  expect(errors).toEqual([]);
 });
 
 test("Studio provides Persian shell direction while keeping chart time direction intact and manages trusted plugins", async ({ page }, testInfo) => {
@@ -125,10 +199,8 @@ test("Studio remains operable at a touch-sized viewport", async ({ page }) => {
   await expect(page.locator('meta[name="viewport"]')).toHaveAttribute("content", /width=device-width/);
   await expect(studioChartCanvas(page)).toHaveCount(1);
   await expect(page.getByRole("button", { name: "Fit", exact: true })).toBeVisible();
-  await page.getByRole("button", { name: "Area", exact: true }).click();
-  await expect(page.getByRole("button", { name: "Area", exact: true })).toHaveAttribute("aria-pressed", "true");
-  await page.getByRole("button", { name: "OHLC", exact: true }).click();
-  await expect(page.getByRole("button", { name: "OHLC", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await selectStudioStyle(page, "area", "Area");
+  await selectStudioStyle(page, "ohlc", "OHLC");
   await page.getByLabel("Price scale").selectOption("percentage");
   await expect(page.getByLabel("Price scale")).toHaveValue("percentage");
   await tapStudioControl(page, page.getByRole("button", { name: "Enter replay", exact: true }));
@@ -204,8 +276,8 @@ test("Studio exposes deterministic replay playback controls and restores the wor
   await canvas.focus();
   await page.keyboard.press("ArrowLeft");
   await expect(page.getByText(/85 \/ 240/)).toBeVisible();
-  await page.getByRole("button", { name: "Area", exact: true }).click();
-  await expect(page.getByRole("button", { name: "Area", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await selectStudioStyle(page, "area", "Area");
+  await expect(page.locator(".openkline-chart-style-selector-host").getByRole("button").first()).toContainText("Area");
   await page.getByLabel("Price scale").selectOption("percentage");
   const chartReplayControls = page.getByRole("region", { name: "Chart replay controls" });
   await chartReplayControls.getByLabel("Replay speed").selectOption("5");
@@ -218,9 +290,9 @@ test("Studio exposes deterministic replay playback controls and restores the wor
   await page.getByRole("button", { name: "Exit replay", exact: true }).click();
   await expect(page.getByText("Replay: idle", { exact: true })).toBeVisible();
   await expect(page.getByRole("button", { name: "Enter replay", exact: true })).toBeEnabled();
-  await expect(page.getByRole("button", { name: "Candles", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await expect(page.locator(".openkline-chart-style-selector-host").getByRole("button").first()).toContainText("Area");
   await expect(page.getByLabel("Price scale")).toHaveValue("linear");
-  await expect(page.getByText("Series (11)", { exact: true })).toBeVisible();
+  await expect(page.getByText("Series (12)", { exact: true })).toBeVisible();
   await expect(page.getByText("Indicators (3)", { exact: true })).toBeVisible();
   await expect(page.getByText("Drawings (1)", { exact: true })).toBeVisible();
   expect(errors).toEqual([]);

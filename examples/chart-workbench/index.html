@@ -28,7 +28,7 @@
           <span class="toolbar-divider chrome-divider" aria-hidden="true"></span>
           <button class="toolbar-button compact-button" id="timeframe-button" aria-haspopup="menu" title="Time interval" type="button"><span id="toolbar-timeframe">1D</span><span class="chevron" aria-hidden="true"><span data-icon="chevronDown"></span></span></button>
           <span class="toolbar-divider chrome-divider" aria-hidden="true"></span>
-          <button class="toolbar-button icon-button chart-type-button" id="chart-type-button" aria-haspopup="menu" title="Chart type" type="button"><span id="toolbar-chart-type-icon" aria-hidden="true"></span><span class="chevron" aria-hidden="true"><span data-icon="chevronDown"></span></span></button>
+          <span id="chart-style-selector-host" class="chart-style-selector-host" aria-label="Chart style"></span>
           <span class="toolbar-divider" aria-hidden="true"></span>
           <button class="toolbar-button" id="indicators-button" type="button" title="Indicators and strategies"><span class="toolbar-leading-icon" data-icon="chartLine"></span><span>Indicators</span></button>
           <button class="toolbar-button" id="templates-button" type="button" title="Apply chart template"><span class="toolbar-leading-icon" data-icon="save"></span><span>Templates</span></button>
@@ -225,7 +225,6 @@
             <section class="chart-settings-panel" data-chart-settings-panel="symbol" role="tabpanel">
               <div class="settings-panel-heading"><div><strong id="settings-symbol-label">AAPL</strong><span id="settings-symbol-meta">Sample Equity A · SAMPLE</span></div><span class="settings-panel-badge">LOCAL</span></div>
               <div class="settings-grid">
-                <label>Chart type<select id="settings-chart-type"><option value="candles">Candles</option><option value="ohlc">Bars</option><option value="hollow">Hollow candles</option><option value="heikin">Heikin Ashi</option><option value="line">Line</option><option value="area">Area</option><option value="baseline">Baseline</option><option value="step-line">Step Line · experimental</option><option value="high-low">High-Low · experimental</option></select></label>
                 <div id="financial-style-settings" class="financial-style-settings-host"></div>
                 <label>Volume<input type="checkbox" id="settings-volume-visible" /></label>
                 <label>Up candle color<input type="color" id="up-color" value="#26a69a" /></label>

@@ -3,6 +3,7 @@ import { withExperimentalRenderMode } from "../../dist/src/internal/experimental
 import { FinancialTransformationEngine } from "../../dist/src/experimental/financial-transformations.js";
 import { SyntheticFinancialChart } from "../../dist/src/experimental/synthetic-financial-chart.js";
 import { createTimeAlignedFinancialResult, equivolumeWidths } from "../../dist/src/experimental/financial-display-domain.js";
+import { getChartStyleDefinition, mountChartStyleSelector, validateChartStyleSettings } from "../../dist/src/experimental/chart-styles.js";
 import { chartThemeForMode, designSystemTokenCss, installDesignTheme } from "../../dist/src/design-system/tokens.js";
 import { designSystemComponentCss } from "../../dist/src/design-system/components.js";
 import { VirtualList } from "../../dist/src/design-system/virtual-list.js";
@@ -73,14 +74,14 @@ const DEFAULT_STATE = {
   gridOpacity: 100,
   upColor: "#12845f",
   downColor: "#cc514b",
+  lineColor: "#4c9ffe",
+  lineWidth: 2,
   precision: 2,
-  chartTypeFavorites: ["candles", "line"],
-  recentChartTypes: [],
   experimentalFinancialSettings: {
-    version: 1,
-    renko: { brickSize: 1, reversalBricks: 2, showDeveloping: true },
+    version: 2,
+    renko: { brickSize: 1, sizeMode: "atr", atrPeriod: 14, reversalBricks: 2, showDeveloping: true },
     kagi: { reversal: 1.5, reversalMode: "absolute" },
-    lineBreak: { lineCount: 3 },
+    lineBreak: { lineCount: 3, showDeveloping: true },
     pointAndFigure: { boxSize: 0.5, reversalBoxes: 3 },
     rangeBars: { range: 1.25, showDeveloping: true },
   },
@@ -134,6 +135,7 @@ const runtime = {
   financialSourceRef: null,
   syntheticDrawingPoints: [],
   chartTypeQuery: "",
+  chartStyleSelector: null,
 };
 
 const $ = (selector, root = document) => root.querySelector(selector);
@@ -143,6 +145,29 @@ const chartHost = $("#chart-host");
 
 function clone(value) {
   return JSON.parse(JSON.stringify(value));
+}
+
+function normalizeFinancialSettings(value) {
+  if (typeof value !== "object" || value === null) return clone(DEFAULT_STATE.experimentalFinancialSettings);
+  const candidate = value.version === 1
+    ? { ...clone(DEFAULT_STATE.experimentalFinancialSettings), ...value, version: 2, renko: { ...DEFAULT_STATE.experimentalFinancialSettings.renko, ...value.renko } }
+    : value;
+  const renko = candidate.renko;
+  const kagi = candidate.kagi;
+  const lineBreak = { ...DEFAULT_STATE.experimentalFinancialSettings.lineBreak, ...candidate.lineBreak };
+  const pointAndFigure = candidate.pointAndFigure;
+  const rangeBars = candidate.rangeBars;
+  const valid = candidate.version === 2
+    && typeof renko?.brickSize === "number" && Number.isFinite(renko.brickSize) && renko.brickSize > 0
+    && (renko.sizeMode === "fixed" || renko.sizeMode === "atr") && Number.isInteger(renko.atrPeriod) && renko.atrPeriod >= 1 && renko.atrPeriod <= 500
+    && [1, 2].includes(renko.reversalBricks) && typeof renko.showDeveloping === "boolean"
+    && typeof kagi?.reversal === "number" && Number.isFinite(kagi.reversal) && kagi.reversal > 0 && ["absolute", "percent"].includes(kagi.reversalMode)
+    && Number.isInteger(lineBreak?.lineCount) && lineBreak.lineCount >= 1 && lineBreak.lineCount <= 10_000
+    && typeof lineBreak.showDeveloping === "boolean"
+    && typeof pointAndFigure?.boxSize === "number" && Number.isFinite(pointAndFigure.boxSize) && pointAndFigure.boxSize > 0
+    && Number.isInteger(pointAndFigure?.reversalBoxes) && pointAndFigure.reversalBoxes >= 1 && pointAndFigure.reversalBoxes <= 100_000
+    && typeof rangeBars?.range === "number" && Number.isFinite(rangeBars.range) && rangeBars.range > 0 && typeof rangeBars.showDeveloping === "boolean";
+  return valid ? { ...clone(candidate), lineBreak: clone(lineBreak) } : clone(DEFAULT_STATE.experimentalFinancialSettings);
 }
 
 function renderStaticIcons(root = document) {
@@ -170,11 +195,9 @@ function loadState() {
     if (!Array.isArray(next.watchlist) || next.watchlist.length === 0) next.watchlist = [...DEFAULT_STATE.watchlist];
     next.watchlist = next.watchlist.filter((symbol) => SYMBOLS.some((item) => item.symbol === symbol));
     if (!Array.isArray(next.favoriteTools)) next.favoriteTools = [...DEFAULT_STATE.favoriteTools];
-    next.chartTypeFavorites = Array.isArray(next.chartTypeFavorites) ? [...new Set(next.chartTypeFavorites.filter((id) => CHART_TYPES.some((item) => item.id === id)))].slice(0, 30) : [...DEFAULT_STATE.chartTypeFavorites];
-    next.recentChartTypes = Array.isArray(next.recentChartTypes) ? [...new Set(next.recentChartTypes.filter((id) => CHART_TYPES.some((item) => item.id === id)))].slice(0, 5) : [];
-    const financial = next.experimentalFinancialSettings;
-    if (financial === undefined) next.experimentalFinancialSettings = clone(DEFAULT_STATE.experimentalFinancialSettings);
-    else if (financial?.version !== 1 || typeof financial.renko?.brickSize !== "number" || !Number.isFinite(financial.renko.brickSize) || financial.renko.brickSize <= 0 || ![1, 2].includes(financial.renko.reversalBricks) || typeof financial.renko.showDeveloping !== "boolean" || typeof financial.kagi?.reversal !== "number" || !Number.isFinite(financial.kagi.reversal) || financial.kagi.reversal <= 0 || !["absolute", "percent"].includes(financial.kagi.reversalMode) || typeof financial.lineBreak?.lineCount !== "number" || !Number.isInteger(financial.lineBreak.lineCount) || financial.lineBreak.lineCount < 1 || financial.lineBreak.lineCount > 10_000 || typeof financial.pointAndFigure?.boxSize !== "number" || !Number.isFinite(financial.pointAndFigure.boxSize) || financial.pointAndFigure.boxSize <= 0 || typeof financial.pointAndFigure.reversalBoxes !== "number" || !Number.isInteger(financial.pointAndFigure.reversalBoxes) || financial.pointAndFigure.reversalBoxes < 1 || financial.pointAndFigure.reversalBoxes > 100_000 || typeof financial.rangeBars?.range !== "number" || !Number.isFinite(financial.rangeBars.range) || financial.rangeBars.range <= 0 || typeof financial.rangeBars.showDeveloping !== "boolean") next.experimentalFinancialSettings = clone(DEFAULT_STATE.experimentalFinancialSettings);
+    delete next.chartTypeFavorites;
+    delete next.recentChartTypes;
+    next.experimentalFinancialSettings = normalizeFinancialSettings(next.experimentalFinancialSettings);
     const storedSidebarWidth = Number(next.sidebarWidth);
     next.sidebarWidth = Number.isFinite(storedSidebarWidth)
       ? Math.round(Math.min(SIDEBAR_MAX_WIDTH, Math.max(SIDEBAR_MIN_WIDTH, storedSidebarWidth)))
@@ -377,6 +400,50 @@ function activeChartType() {
   return CHART_TYPES.find((item) => item.id === state.chartType) ?? CHART_TYPES[0];
 }
 
+function registryStyleId(style = state.chartType) {
+  if (style === "candles") return "candlestick";
+  if (style === "hollow") return "hollow-candlestick";
+  if (style === "heikin") return "heikin-ashi";
+  return style;
+}
+
+function appStyleId(style) {
+  if (style === "candlestick") return "candles";
+  if (style === "hollow-candlestick") return "hollow";
+  if (style === "heikin-ashi") return "heikin";
+  return style;
+}
+
+function initializeChartStyleSelector() {
+  const host = $("#chart-style-selector-host");
+  if (!(host instanceof HTMLElement)) return;
+  runtime.chartStyleSelector?.destroy();
+  runtime.chartStyleSelector = mountChartStyleSelector(host, {
+    value: registryStyleId(), settings: styleSettingsFor(registryStyleId()), direction: state.uiDirection, theme: state.theme,
+    onSelect: (style) => {
+      const id = appStyleId(style);
+      if (!CHART_TYPES.some((item) => item.id === id)) return;
+      state.chartType = id;
+      applyChartType();
+      toast(`${activeChartType().label} view enabled`);
+    },
+    onSettingsChange: (style, settings) => {
+      const colors = { upColor: settings.upColor, downColor: settings.downColor, color: settings.color };
+      if (typeof colors.upColor === "string") state.upColor = colors.upColor;
+      if (typeof colors.downColor === "string") state.downColor = colors.downColor;
+      if (typeof colors.color === "string") state.lineColor = colors.color;
+      if (typeof settings.lineWidth === "number") state.lineWidth = settings.lineWidth;
+      if (style === "renko") state.experimentalFinancialSettings.renko = { ...state.experimentalFinancialSettings.renko, brickSize: settings.brickSize, sizeMode: settings.sizeMode, atrPeriod: settings.atrPeriod, reversalBricks: settings.reversalBricks, showDeveloping: settings.showDeveloping };
+      else if (style === "kagi") state.experimentalFinancialSettings.kagi = { ...state.experimentalFinancialSettings.kagi, reversal: settings.reversal, reversalMode: settings.reversalMode };
+      else if (style === "line-break") state.experimentalFinancialSettings.lineBreak = { ...state.experimentalFinancialSettings.lineBreak, lineCount: settings.lineCount, showDeveloping: settings.showDeveloping };
+      else if (style === "point-and-figure") state.experimentalFinancialSettings.pointAndFigure = { ...state.experimentalFinancialSettings.pointAndFigure, boxSize: settings.boxSize, reversalBoxes: settings.reversalBoxes };
+      else if (style === "range-bars") state.experimentalFinancialSettings.rangeBars = { ...state.experimentalFinancialSettings.rangeBars, range: settings.range, showDeveloping: settings.showDeveloping };
+      applyChartType();
+    },
+  });
+  runtime.chartStyleSelector.setValue(registryStyleId(), styleSettingsFor(registryStyleId()));
+}
+
 function fixtureCandleCount(timeframe = state.timeframe) {
   if (timeframeInfo(timeframe).minutes < 1_440) return 360;
   // Keep the default desktop sample readable at common viewport sizes.
@@ -545,22 +612,37 @@ function applyChartType() {
   }));
   const priceMode = state.chartType === "high-low" ? "high-low" : state.chartType === "high-low-close" || state.chartType === "price-columns" || state.chartType === "equivolume" ? state.chartType : "standard";
   runtime.chart.setSeriesStyle(SERIES.price, withExperimentalRenderMode({ visible: visible.price && !synthetic, upColor: colors.up, downColor: colors.down, hollowUpColor: colors.up }, priceMode));
-  runtime.chart.setSeriesStyle(SERIES.line, withExperimentalRenderMode({ visible: visible.line && !synthetic, color: "#4c9ffe", lineWidth: 2 }, state.chartType === "step-line" || state.chartType === "line-markers" ? state.chartType : "standard"));
+  runtime.chart.setSeriesStyle(SERIES.line, withExperimentalRenderMode({ visible: visible.line && !synthetic, color: state.lineColor, lineWidth: state.lineWidth }, state.chartType === "step-line" || state.chartType === "line-markers" ? state.chartType : "standard"));
   if (synthetic) syncSyntheticChartType();
   else disposeSyntheticChartType();
   runtime.chart.setSeriesStyle(SERIES.volume, { visible: state.volumeVisible });
   runtime.chart.setSeriesStyle("workbench-comparison", { visible: state.comparisonSymbol !== null, color: "#d2a84e", lineWidth: 2 });
   const descriptor = activeChartType();
-  const chartTypeIcon = $("#toolbar-chart-type-icon");
-  if (chartTypeIcon instanceof HTMLElement) chartTypeIcon.innerHTML = icon(descriptor.icon);
+  runtime.chartStyleSelector?.setValue(registryStyleId(), styleSettingsFor(registryStyleId()));
+  runtime.chartStyleSelector?.setTheme(state.theme);
+  runtime.chartStyleSelector?.setDirection(state.uiDirection);
   setStatus(`${descriptor.label} chart active`);
   scheduleSave();
 }
 
+function styleSettingsFor(style) {
+  const common = { upColor: state.upColor, downColor: state.downColor, color: state.lineColor, lineWidth: state.lineWidth };
+  const financial = state.experimentalFinancialSettings;
+  const definition = getChartStyleDefinition(style);
+  if (definition === null) return {};
+  const merged = { ...common };
+  if (style === "renko") Object.assign(merged, { brickSize: financial.renko.brickSize, sizeMode: financial.renko.sizeMode ?? "fixed", atrPeriod: financial.renko.atrPeriod ?? 14, reversalBricks: financial.renko.reversalBricks, showDeveloping: financial.renko.showDeveloping });
+  else if (style === "kagi") Object.assign(merged, { reversal: financial.kagi.reversal, reversalMode: financial.kagi.reversalMode });
+  else if (style === "line-break") Object.assign(merged, { lineCount: financial.lineBreak.lineCount, showDeveloping: financial.lineBreak.showDeveloping });
+  else if (style === "point-and-figure") Object.assign(merged, { boxSize: financial.pointAndFigure.boxSize, reversalBoxes: financial.pointAndFigure.reversalBoxes });
+  else if (style === "range-bars") Object.assign(merged, { range: financial.rangeBars.range, showDeveloping: financial.rangeBars.showDeveloping });
+  return validateChartStyleSettings(style, Object.fromEntries(definition.settings.map((item) => [item.key, merged[item.key] ?? item.defaultValue])));
+}
+
 function financialSettingsForChartType() {
   const settings = state.experimentalFinancialSettings;
-  if (settings?.version !== 1) return null;
-  if (state.chartType === "renko") return { kind: "renko", ...settings.renko };
+  if (settings?.version !== 2) return null;
+  if (state.chartType === "renko") return { kind: "renko", brickSize: settings.renko.sizeMode === "atr" ? "atr" : settings.renko.brickSize, atrPeriod: settings.renko.atrPeriod, reversalBricks: settings.renko.reversalBricks, showDeveloping: settings.renko.showDeveloping };
   if (state.chartType === "kagi") return { kind: "kagi", ...settings.kagi };
   if (state.chartType === "line-break") return { kind: "line-break", ...settings.lineBreak };
   if (state.chartType === "point-and-figure") return { kind: "point-and-figure", ...settings.pointAndFigure };
@@ -804,6 +886,7 @@ function initializeChart(savedChart) {
   runtime.chart = chart;
   globalThis.__openklineDemo = {
     get chart() { return runtime.chart; },
+    get chartStyleSelector() { return runtime.chartStyleSelector; },
     get syntheticChart() { return runtime.syntheticChart; },
     get financialEngine() { return runtime.financialEngine; },
     get financialSettingsKey() { return runtime.financialSettingsKey; },
@@ -2033,7 +2116,6 @@ function openSettingsDialog() {
   runtime.chartSettingsTab = "symbol";
   $("#settings-symbol-label").textContent = info.symbol;
   $("#settings-symbol-meta").textContent = `${info.name} · ${info.exchange}`;
-  $("#settings-chart-type").value = state.chartType;
   renderFinancialStyleSettings();
   $("#settings-volume-visible").checked = state.volumeVisible;
   $("#up-color").value = state.upColor;
@@ -2057,9 +2139,9 @@ function renderFinancialStyleSettings() {
   const number = (label, key, value, min = 0.000001, step = "any") => `<label>${label}<input type="number" data-financial-setting="${key}" min="${min}" step="${step}" value="${value}" /></label>`;
   const checkbox = (label, key, value) => `<label>${label}<input type="checkbox" data-financial-setting="${key}" ${value ? "checked" : ""} /></label>`;
   const definitions = {
-    renko: `<span class="settings-panel-badge">EXPERIMENTAL</span>${number("Brick size", "renko.brickSize", settings.renko.brickSize)}<label>Reversal bricks<select data-financial-setting="renko.reversalBricks"><option value="1" ${settings.renko.reversalBricks === 1 ? "selected" : ""}>1</option><option value="2" ${settings.renko.reversalBricks === 2 ? "selected" : ""}>2</option></select></label>${checkbox("Show developing brick", "renko.showDeveloping", settings.renko.showDeveloping)}`,
+    renko: `<span class="settings-panel-badge">EXPERIMENTAL</span><label>Brick sizing<select data-financial-setting="renko.sizeMode"><option value="fixed" ${settings.renko.sizeMode === "fixed" ? "selected" : ""}>Fixed</option><option value="atr" ${settings.renko.sizeMode === "atr" ? "selected" : ""}>ATR</option></select></label>${number("Fixed brick size", "renko.brickSize", settings.renko.brickSize)}${number("ATR period", "renko.atrPeriod", settings.renko.atrPeriod, 1, 1)}<label>Reversal bricks<select data-financial-setting="renko.reversalBricks"><option value="1" ${settings.renko.reversalBricks === 1 ? "selected" : ""}>1</option><option value="2" ${settings.renko.reversalBricks === 2 ? "selected" : ""}>2</option></select></label>${checkbox("Show developing brick", "renko.showDeveloping", settings.renko.showDeveloping)}`,
     kagi: `<span class="settings-panel-badge">EXPERIMENTAL</span>${number("Reversal size", "kagi.reversal", settings.kagi.reversal)}<label>Reversal mode<select data-financial-setting="kagi.reversalMode"><option value="absolute" ${settings.kagi.reversalMode === "absolute" ? "selected" : ""}>Absolute</option><option value="percent" ${settings.kagi.reversalMode === "percent" ? "selected" : ""}>Percent</option></select></label>`,
-    "line-break": `<span class="settings-panel-badge">EXPERIMENTAL</span>${number("Lines for reversal", "lineBreak.lineCount", settings.lineBreak.lineCount, 1, 1)}`,
+    "line-break": `<span class="settings-panel-badge">EXPERIMENTAL</span>${number("Lines for reversal", "lineBreak.lineCount", settings.lineBreak.lineCount, 1, 1)}${checkbox("Show developing line", "lineBreak.showDeveloping", settings.lineBreak.showDeveloping)}`,
     "point-and-figure": `<span class="settings-panel-badge">EXPERIMENTAL</span>${number("Box size", "pointAndFigure.boxSize", settings.pointAndFigure.boxSize)}${number("Reversal boxes", "pointAndFigure.reversalBoxes", settings.pointAndFigure.reversalBoxes, 1, 1)}`,
     "range-bars": `<span class="settings-panel-badge">EXPERIMENTAL</span>${number("Range size", "rangeBars.range", settings.rangeBars.range)}${checkbox("Show developing bar", "rangeBars.showDeveloping", settings.rangeBars.showDeveloping)}<small>OHLC path order is deterministic and approximate, not tick exact.</small>`,
   };
@@ -2078,11 +2160,6 @@ function renderFinancialStyleSettings() {
 }
 
 function applySettings() {
-  const chartType = $("#settings-chart-type").value;
-  if (CHART_TYPES.some((item) => item.id === chartType)) {
-    state.chartType = chartType;
-    state.recentChartTypes = [chartType, ...state.recentChartTypes.filter((id) => id !== chartType)].slice(0, 5);
-  }
   const nextFinancial = clone(state.experimentalFinancialSettings);
   for (const input of $$("[data-financial-setting]")) {
     const [group, field] = input.dataset.financialSetting.split(".");
@@ -2174,7 +2251,6 @@ function openFloatingMenu(kind, anchor) {
   menu.className = "tool-popover floating-menu";
   menu.dataset.floatingMenu = kind;
   if (kind === "timeframe") menu.innerHTML = TIMEFRAMES.map((item) => `<button type="button" data-menu-timeframe="${item.id}"><span>${item.id}</span><span class="tool-note">${item.label}</span></button>`).join("");
-  if (kind === "chart-type") menu.innerHTML = `<label class="chart-style-search"><span class="tool-glyph">${icon("search")}</span><input type="search" data-chart-style-search placeholder="Search chart styles" aria-label="Search chart styles" /></label><div data-chart-style-options></div>`;
   if (kind === "templates") menu.innerHTML = `<button type="button" data-template="clean"><span>Clean chart</span><span class="tool-note">Reset indicators</span></button><button type="button" data-template="trend-momentum"><span>Trend &amp; momentum</span><span class="tool-note">SMA · RSI</span></button><button type="button" data-template="volume-trend"><span>Volume &amp; trend</span><span class="tool-note">EMA · VWAP</span></button>`;
   if (kind === "more") menu.innerHTML = `<button type="button" data-more-action="workspace">Workspace library</button><button type="button" data-more-action="reset">Reset local workspace</button><button type="button" data-more-action="about">About OpenKline engine</button>`;
   if (kind === "save") menu.innerHTML = `<button type="button" data-save-action="save"><span class="tool-glyph">${icon("save")}</span><span>Save workspace</span><span class="tool-note">Ctrl+S</span></button><button type="button" data-save-action="workspace"><span class="tool-glyph">${icon("sidebar")}</span><span>Workspace library</span></button>`;
@@ -2196,52 +2272,12 @@ function openFloatingMenu(kind, anchor) {
   menu.style.left = `${left}px`;
   menu.style.top = `${top}px`;
   runtime.openMenu = menu;
-  if (kind === "chart-type") {
-    const search = menu.querySelector("[data-chart-style-search]");
-    if (search instanceof HTMLInputElement) { search.value = runtime.chartTypeQuery; search.addEventListener("input", () => { runtime.chartTypeQuery = search.value; renderChartTypeOptions(menu); }); }
-    renderChartTypeOptions(menu);
-  }
   menu.querySelectorAll("[data-menu-timeframe]").forEach((button) => button.addEventListener("click", () => selectTimeframe(button.dataset.menuTimeframe)));
   menu.querySelectorAll("[data-template]").forEach((button) => button.addEventListener("click", () => applyTemplate(button.dataset.template)));
   menu.querySelectorAll("[data-save-action]").forEach((button) => button.addEventListener("click", () => { const action = button.dataset.saveAction; closeFloatingMenu(); if (action === "save") saveState(); else if (action === "workspace") openWorkspaceDialog(); }));
   menu.querySelectorAll("[data-more-action]").forEach((button) => button.addEventListener("click", () => { const action = button.dataset.moreAction; closeFloatingMenu(); if (action === "workspace") openWorkspaceDialog(); else if (action === "reset") resetWorkspace(); else toast("OpenKline canvas engine · deterministic offline provider"); }));
   menu.querySelectorAll("[data-watchlist-menu-action]").forEach((button) => button.addEventListener("click", () => { const action = button.dataset.watchlistMenuAction; closeFloatingMenu(); if (action === "search") { state.sidebarPanel = "watchlist"; state.sidebarOpen = true; runtime.watchlistSearchOpen = !runtime.watchlistSearchOpen; if (!runtime.watchlistSearchOpen) runtime.query = ""; renderSidebar(); if (runtime.watchlistSearchOpen) window.setTimeout(() => $("[data-watchlist-search]")?.focus(), 0); } else if (action === "add") openSymbolDialog(); else if (action === "sort") { state.watchlist = [...state.watchlist].sort(); renderSidebar(); scheduleSave(); toast("Watchlist sorted by symbol"); } }));
   menu.querySelectorAll("[data-replay-action]").forEach((button) => button.addEventListener("click", () => { const action = button.dataset.replayAction; closeFloatingMenu(); if (action === "play") setReplayPaused(false); else if (action === "pause") setReplayPaused(true); else if (action === "reset") resetReplay(); }));
-}
-
-function renderChartTypeOptions(menu) {
-  const host = menu.querySelector("[data-chart-style-options]");
-  if (!(host instanceof HTMLElement)) return;
-  const query = runtime.chartTypeQuery.trim().toLocaleLowerCase();
-  const matches = CHART_TYPES.filter((item) => (item.label + " " + (item.description ?? "") + " " + (item.category ?? "")).toLocaleLowerCase().includes(query));
-  const byId = new Map(matches.map((item) => [item.id, item]));
-  const favorites = state.chartTypeFavorites.map((id) => byId.get(id)).filter(Boolean);
-  const recent = state.recentChartTypes.map((id) => byId.get(id)).filter((item) => item !== undefined && !favorites.some((favorite) => favorite.id === item.id));
-  const row = (item) => `<div class="chart-style-row"><button type="button" data-menu-chart-type="${item.id}" aria-pressed="${state.chartType === item.id}" title="${escapeHtml(item.description ?? item.label)}"><span class="tool-glyph">${icon(item.icon)}</span><span>${escapeHtml(item.label)}</span>${state.chartType === item.id ? "<span class=\"tool-note\">Current</span>" : ""}</button><button type="button" class="chart-style-favorite ${state.chartTypeFavorites.includes(item.id) ? "active" : ""}" data-chart-type-favorite="${item.id}" aria-label="${state.chartTypeFavorites.includes(item.id) ? "Remove" : "Add"} ${escapeHtml(item.label)} ${state.chartTypeFavorites.includes(item.id) ? "from" : "to"} favorites" aria-pressed="${state.chartTypeFavorites.includes(item.id)}">★</button></div>`;
-  const sections = [];
-  if (favorites.length > 0) sections.push(`<section><h3>Favorites</h3>${favorites.map(row).join("")}</section>`);
-  if (recent.length > 0) sections.push(`<section><h3>Recently used</h3>${recent.map(row).join("")}</section>`);
-  for (const [category, label] of [["candles", "Candles"], ["lines", "Lines"], ["range", "Range and synthetic"], ["volume", "Volume"]]) {
-    const items = matches.filter((item) => (item.category ?? "candles") === category && !favorites.some((favorite) => favorite.id === item.id) && !recent.some((recentItem) => recentItem.id === item.id));
-    if (items.length > 0) sections.push(`<section><h3>${label}</h3>${items.map(row).join("")}</section>`);
-  }
-  host.innerHTML = sections.join("") || `<p class="chart-style-empty">No chart styles match “${escapeHtml(runtime.chartTypeQuery)}”.</p>`;
-  host.querySelectorAll("[data-menu-chart-type]").forEach((button) => button.addEventListener("click", () => {
-    const id = button.dataset.menuChartType;
-    if (id === undefined) return;
-    state.chartType = id;
-    state.recentChartTypes = [id, ...state.recentChartTypes.filter((value) => value !== id)].slice(0, 5);
-    applyChartType(); closeFloatingMenu(); toast(`${activeChartType().label} view enabled`);
-  }));
-  host.querySelectorAll("[data-chart-type-favorite]").forEach((button) => button.addEventListener("click", () => {
-    const id = button.dataset.chartTypeFavorite;
-    if (id === undefined) return;
-    const favorites = new Set(state.chartTypeFavorites);
-    if (favorites.has(id)) favorites.delete(id); else favorites.add(id);
-    state.chartTypeFavorites = [...favorites];
-    scheduleSave();
-    renderChartTypeOptions(menu);
-  }));
 }
 
 function closeFloatingMenu() {
@@ -2291,12 +2327,8 @@ function repeatLastDrawing() {
 
 function bindChrome() {
   bindSidebarResizer();
-  const chartTypeSelect = $("#settings-chart-type");
-  chartTypeSelect.innerHTML = CHART_TYPES.map((item) => `<option value="${item.id}">${escapeHtml(item.label)}</option>`).join("");
-  chartTypeSelect.addEventListener("change", renderFinancialStyleSettings);
   $("#symbol-button").addEventListener("click", openSymbolDialog);
   $("#timeframe-button").addEventListener("click", (event) => openFloatingMenu("timeframe", event.currentTarget));
-  $("#chart-type-button").addEventListener("click", (event) => openFloatingMenu("chart-type", event.currentTarget));
   $("#indicators-button").addEventListener("click", openIndicatorDialog);
   $("#templates-button").addEventListener("click", (event) => openFloatingMenu("templates", event.currentTarget));
   $("#compare-button").addEventListener("click", () => openSymbolDialog("compare"));
@@ -2443,7 +2475,7 @@ function bindChrome() {
     }
   }));
   document.addEventListener("click", (event) => {
-    if (runtime.openMenu && !runtime.openMenu.contains(event.target) && !event.target.closest("#timeframe-button,#chart-type-button,#templates-button,#replay-button,#more-button,#workspace-menu-button,#save-menu-button,[data-watchlist-more],[data-details-more]")) closeFloatingMenu();
+    if (runtime.openMenu && !runtime.openMenu.contains(event.target) && !event.target.closest("#timeframe-button,#templates-button,#replay-button,#more-button,#workspace-menu-button,#save-menu-button,[data-watchlist-more],[data-details-more]")) closeFloatingMenu();
     if (runtime.drawingMenu && !runtime.drawingMenu.contains(event.target) && !event.target.closest("#drawing-groups")) closeDrawingMenu();
     if (!event.target.closest("#context-menu")) $("#context-menu").hidden = true;
   });
@@ -2492,6 +2524,7 @@ function bootstrap() {
   renderStaticIcons();
   bindChrome();
   initializeChart(saved?.chart ?? null);
+  initializeChartStyleSelector();
   updateSidebarVisibility();
   $("#bottom-panel").hidden = !state.bottomPanelOpen;
   if (state.bottomPanelOpen) renderBottomPanel();
@@ -2503,6 +2536,8 @@ function bootstrap() {
     saveState(false);
     const chart = runtime.chart;
     runtime.chart = null;
+    runtime.chartStyleSelector?.destroy();
+    runtime.chartStyleSelector = null;
     disposeSyntheticChartType();
     chart?.destroy();
   });

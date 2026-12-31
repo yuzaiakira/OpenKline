@@ -505,6 +505,60 @@ test.describe("OpenKline terminal", () => {
     await page.screenshot({ path: testInfo.outputPath("terminal-research-paper-trading.png"), animations: "disabled" });
   });
 
+  test("runs independent synthetic chart presentations in a mixed multi-chart workspace", async ({ page }) => {
+    await page.goto("/terminal");
+    await expect(page.locator("[data-terminal-chart] canvas").first()).toBeVisible();
+    await page.getByRole("button", { name: "Chart layout" }).click();
+    await page.getByRole("dialog", { name: "Chart layout menu" }).getByRole("button", { name: "2-up synchronized layout" }).click();
+    await expect(page.locator("[data-panel-id]")).toHaveCount(2);
+
+    const renkoPanel = page.locator('[data-panel-id="chart-1"]');
+    const kagiPanel = page.locator('[data-panel-id="chart-2"]');
+    const renkoSelector = renkoPanel.locator('[aria-label="Chart style for chart-1"]');
+    const kagiSelector = kagiPanel.locator('[aria-label="Chart style for chart-2"]');
+    await renkoSelector.getByRole("button").click();
+    await renkoSelector.evaluate((host) => host.shadowRoot?.querySelector<HTMLButtonElement>('[data-style-id="renko"]')?.click());
+    await expect(page.getByRole("status")).toContainText("chart-1 · renko view enabled");
+    await expect(renkoPanel).toHaveAttribute("data-chart-style", "renko");
+    await expect(renkoSelector.locator("button.trigger")).toContainText("Renko");
+    await page.keyboard.press("Escape");
+    await kagiSelector.getByRole("button").click();
+    await kagiSelector.evaluate((host) => host.shadowRoot?.querySelector<HTMLButtonElement>('[data-style-id="kagi"]')?.click());
+    await expect(kagiPanel).toHaveAttribute("data-chart-style", "kagi");
+    await expect(kagiSelector.locator("button.trigger")).toContainText("Kagi");
+    await page.keyboard.press("Escape");
+
+    await expect(renkoPanel.locator("canvas[data-openkline-synthetic='true']")).toBeVisible();
+    await expect(kagiPanel.locator("canvas[data-openkline-synthetic='true']")).toBeVisible();
+    await expect(renkoSelector.getByRole("button")).toContainText("Renko");
+    await expect(kagiSelector.getByRole("button")).toContainText("Kagi");
+
+    const renkoCanvas = renkoPanel.locator("canvas[data-openkline-synthetic='true']");
+    const kagiCanvas = kagiPanel.locator("canvas[data-openkline-synthetic='true']");
+    const renkoBounds = await renkoCanvas.boundingBox();
+    expect(renkoBounds).not.toBeNull();
+    if (renkoBounds !== null) await page.mouse.move(renkoBounds.x + renkoBounds.width * 0.62, renkoBounds.y + renkoBounds.height * 0.4);
+    await expect.poll(async () => Number(await renkoCanvas.getAttribute("data-crosshair-time"))).toBeGreaterThan(0);
+    await expect.poll(async () => await kagiCanvas.getAttribute("data-chart-crosshair-time")).toBe(await renkoCanvas.getAttribute("data-crosshair-time"));
+    const fullSourceCount = Number(await renkoCanvas.getAttribute("data-source-count"));
+    expect(fullSourceCount).toBeGreaterThan(0);
+    await renkoPanel.getByRole("button", { name: /Activate chart-1/ }).click();
+    await page.getByRole("button", { name: "Toggle market replay" }).click();
+    await expect.poll(async () => Number(await renkoCanvas.getAttribute("data-source-count"))).toBeLessThan(fullSourceCount);
+    const replayPrefixCount = Number(await renkoCanvas.getAttribute("data-source-count"));
+    await page.getByRole("button", { name: "Step forward", exact: true }).click();
+    await expect.poll(async () => Number(await renkoCanvas.getAttribute("data-source-count"))).toBe(replayPrefixCount + 1);
+    await page.getByRole("button", { name: "Exit replay", exact: true }).click();
+    await expect.poll(async () => Number(await renkoCanvas.getAttribute("data-source-count"))).toBe(fullSourceCount);
+
+    await renkoSelector.getByRole("button").click();
+    await renkoSelector.evaluate((host) => host.shadowRoot?.querySelector<HTMLButtonElement>('[data-style-id="candlestick"]')?.click());
+    await page.keyboard.press("Escape");
+    await expect(renkoPanel.locator("canvas[data-openkline-synthetic='true']")).toHaveCount(0);
+    await expect(renkoPanel.locator("canvas").first()).toBeVisible();
+    await expect(kagiPanel.locator("canvas[data-openkline-synthetic='true']")).toBeVisible();
+  });
+
   test("preserves malformed saved preferences instead of replacing them with defaults", async ({ page }) => {
     await page.addInitScript(() => window.localStorage.setItem("openkline-terminal-preferences-v1", "not-json"));
     await page.goto("/terminal");

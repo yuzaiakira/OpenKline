@@ -1,7 +1,24 @@
 import type { Candle, VolumePoint } from "openkline";
+import type { ChartStyleId } from "openkline/experimental/chart-styles";
+
+export { financialSettingsFor, seriesStyleFor, settingsForStyle } from "../chart-style-settings";
 
 export type Timeframe = "5m" | "15m" | "1h" | "4h" | "1D";
-export type ChartType = "candles" | "ohlc" | "hollow" | "heikin" | "line" | "area" | "baseline";
+export type ChartType = "candles" | "hollow" | "heikin" | ChartStyleId;
+
+export function registryChartStyle(type: ChartType): ChartStyleId {
+  if (type === "candles") return "candlestick";
+  if (type === "hollow") return "hollow-candlestick";
+  if (type === "heikin") return "heikin-ashi";
+  return type;
+}
+
+export function terminalChartType(style: ChartStyleId): ChartType {
+  if (style === "candlestick") return "candles";
+  if (style === "hollow-candlestick") return "hollow";
+  if (style === "heikin-ashi") return "heikin";
+  return style;
+}
 
 export const DEFAULT_SYMBOL = "BTC-USD";
 export const DEFAULT_TIMEFRAME: Timeframe = "1h";

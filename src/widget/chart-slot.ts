@@ -9,15 +9,15 @@ import type {
   Candle,
   Datafeed,
   IndicatorAddOptions,
-  LinePoint,
-  SeriesApi,
-  SeriesOptions,
 } from "../types.js";
 import { parseWorkspace, type WorkspaceDocument, type WorkspaceRestoreResult } from "../workspace.js";
 import type { ReplayApi, ReplayOptions, ReplayStatus } from "../replay/types.js";
 import { cancelInteractiveDrawing } from "../internal/drawing-cancellation.js";
 import { BASE_SERIES_ID, PRESENTATION_SERIES_ID } from "./defaults.js";
 import { WidgetLifecycleError } from "./errors.js";
+import { ExperimentalChartPresentation } from "../experimental/chart-presentation.js";
+import { financialSettingsForChartStyle, seriesStyleFromChartStyleSettings } from "../experimental/chart-style-settings.js";
+import { validateChartStyleSettings, type ChartStyleSettingValue } from "../experimental/chart-style-registry.js";
 import type {
   WidgetChartType,
   WidgetDataIdentity,
@@ -58,7 +58,8 @@ export class ChartSlot {
   private datafeedQuery: WidgetDatafeedQuery | null;
   private dataRequest: AbortController | null = null;
   private dataRequestGeneration = 0;
-  private presentation: SeriesApi<Candle> | SeriesApi<LinePoint> | null = null;
+  private presentation: ExperimentalChartPresentation | null = null;
+  private readonly chartStyleSettings = new Map<WidgetChartType, Readonly<Record<string, ChartStyleSettingValue>>>();
   private syncingPresentation = false;
   private applyingDirectData = false;
   private destroyed = false;
@@ -123,8 +124,15 @@ export class ChartSlot {
       if (options.data !== undefined) base.setData(options.data);
       for (const plugin of options.plugins ?? []) this.pluginHandles.push(this.chart.installPlugin(plugin));
       this.hasData = this.chart.getData().length > 0;
+      const styleSettings = validateChartStyleSettings(this.chartType);
+      this.chartStyleSettings.set(this.chartType, styleSettings);
+      this.presentation = new ExperimentalChartPresentation(this.chart, this.chartContainer, this.chart.getData(), {
+        idPrefix: `${this.id}-style`,
+        style: this.chartType,
+        ...(financialSettingsForChartStyle(this.chartType, styleSettings) === undefined ? {} : { financialSettings: financialSettingsForChartStyle(this.chartType, styleSettings)! }),
+        seriesStyle: seriesStyleFromChartStyleSettings(styleSettings),
+      });
       this.attachSubscriptions();
-      this.syncPresentation();
       this.renderHeader();
       if (this.datafeed !== null && this.datafeedQuery !== null) {
         void this.setDatafeed(this.datafeed, this.datafeedQuery).catch(() => undefined);
@@ -137,6 +145,8 @@ export class ChartSlot {
       for (const handle of this.pluginHandles.splice(0).reverse()) {
         try { handle.dispose(); } catch (cleanupError) { cleanupErrors.push(cleanupError); }
       }
+      try { this.presentation?.dispose(); } catch (cleanupError) { cleanupErrors.push(cleanupError); }
+      this.presentation = null;
       try { this.chart.destroy(); } catch (cleanupError) { cleanupErrors.push(cleanupError); }
       this.slotElement.remove();
       if (cleanupErrors.length > 0) throw new AggregateError([error, ...cleanupErrors], `Chart slot ${this.id} setup and rollback failed`);
@@ -226,7 +236,6 @@ export class ChartSlot {
       }
       this.error = null;
       this.emptyElement.hidden = this.hasData;
-      this.syncPresentation();
       this.renderHeader();
     } finally {
       this.applyingDirectData = false;
@@ -262,7 +271,6 @@ export class ChartSlot {
       this.identityStatus = "confirmed";
       this.hasData = this.chart.getData().length > 0;
       this.emptyElement.hidden = this.hasData;
-      this.syncPresentation();
       this.renderHeader();
       this.onStateChange();
     } catch (error) {
@@ -311,8 +319,22 @@ export class ChartSlot {
 
   public setChartType(type: WidgetChartType): void {
     this.chartType = type;
-    this.syncPresentation();
+    const settings = this.chartStyleSettings.get(type) ?? validateChartStyleSettings(type);
+    this.chartStyleSettings.set(type, settings);
+    this.applyChartStyle(type, settings);
     this.onStateChange();
+  }
+
+  public setChartStyle(type: WidgetChartType, input: Readonly<Record<string, unknown>>): void {
+    const settings = validateChartStyleSettings(type, input);
+    this.chartStyleSettings.set(type, settings);
+    this.chartType = type;
+    this.applyChartStyle(type, settings);
+    this.onStateChange();
+  }
+
+  public getChartStyleSettings(type = this.chartType): Readonly<Record<string, ChartStyleSettingValue>> {
+    return this.chartStyleSettings.get(type) ?? validateChartStyleSettings(type);
   }
 
   public addIndicator(indicatorId: string, options: IndicatorAddOptions = {}): string {
@@ -345,7 +367,10 @@ export class ChartSlot {
   public importWorkspace(value: unknown): WorkspaceRestoreResult {
     const parsed = parseWorkspace(value);
     this.cancelPendingRequest();
-    const result = this.chart.restoreWorkspace(value, { missingPlugins: "skip", missingIndicators: "skip" });
+    let result: WorkspaceRestoreResult;
+    this.syncingPresentation = true;
+    try { result = this.chart.restoreWorkspace(value, { missingPlugins: "skip", missingIndicators: "skip" }); }
+    finally { this.syncingPresentation = false; }
     this.indicatorApis.clear();
     this.indicatorKinds.clear();
     this.replayUnsubscribe?.();
@@ -386,6 +411,8 @@ export class ChartSlot {
     for (const handle of this.pluginHandles.splice(0).reverse()) {
       try { handle.dispose(); } catch (error) { cleanupErrors.push(error); }
     }
+    try { this.presentation?.dispose(); } catch (error) { cleanupErrors.push(error); }
+    this.presentation = null;
     try { this.chart.destroy(); } catch (error) { cleanupErrors.push(error); }
     this.slotElement.remove();
     if (cleanupErrors.length > 0) throw new AggregateError(cleanupErrors, `Chart slot ${this.id} cleanup failed`);
@@ -409,7 +436,16 @@ export class ChartSlot {
     this.subscribe("dataUpdated", (event) => {
       this.hasData = this.chart.getData().length > 0;
       this.emptyElement.hidden = this.hasData;
-      if (!this.syncingPresentation && (event.kind === "set" || event.kind === "update")) this.syncPresentation();
+      if (!this.syncingPresentation && (event.kind === "set" || event.kind === "update")) {
+        if (event.kind === "set") this.adoptInstalledData(this.chart.getData());
+        else {
+          const next = this.findSourceCandle(event.time);
+          if (next !== null) {
+            this.syncingPresentation = true;
+            try { this.presentation?.update(next); } finally { this.syncingPresentation = false; }
+          }
+        }
+      }
       if (!this.applyingDirectData) this.onStateChange();
     });
     this.subscribe("datafeedError", (event) => {
@@ -435,73 +471,46 @@ export class ChartSlot {
     this.subscriptions.push(unsubscribe);
   }
 
-  private syncPresentation(): void {
-    if (this.destroyed) return;
-    if (this.chartType === "candlestick") {
-      this.presentation?.remove();
-      this.presentation = null;
-      this.chart.setSeriesStyle(BASE_SERIES_ID, { visible: true });
-      return;
-    }
-    this.chart.setSeriesStyle(BASE_SERIES_ID, { visible: false });
-    this.presentation?.remove();
-    const options: SeriesOptions = { id: PRESENTATION_SERIES_ID, title: "Price", style: { visible: true } };
-    const presentation = this.createPresentationSeries(options);
-    const candles = this.chart.getData();
+  private applyChartStyle(type: WidgetChartType, settings: Readonly<Record<string, ChartStyleSettingValue>>): void {
     this.syncingPresentation = true;
-    try {
-      const values = this.chartType === "ohlc" || this.chartType === "hollow-candlestick" || this.chartType === "heikin-ashi"
-        ? candles
-        : candles.map(toClosePoint);
-      presentation.setData(values as never);
-    } finally {
-      this.syncingPresentation = false;
-    }
-    this.presentation = presentation;
+    try { this.presentation?.setStyle(type, financialSettingsForChartStyle(type, settings), seriesStyleFromChartStyleSettings(settings)); }
+    finally { this.syncingPresentation = false; }
   }
 
-  private createPresentationSeries(options: SeriesOptions): SeriesApi<Candle> | SeriesApi<LinePoint> {
-    switch (this.chartType) {
-      case "ohlc": return this.chart.addOhlcSeries(options);
-      case "hollow-candlestick": return this.chart.addHollowCandlestickSeries(options);
-      case "heikin-ashi": return this.chart.addHeikinAshiSeries(options);
-      case "line": return this.chart.addLineSeries(options);
-      case "area": return this.chart.addAreaSeries(options) as unknown as SeriesApi<LinePoint>;
-      case "baseline": return this.chart.addBaselineSeries(options);
-      case "candlestick": return this.chart.addCandlestickSeries(options);
+  private adoptInstalledData(candles: readonly Candle[]): void {
+    this.syncingPresentation = true;
+    try { this.presentation?.adoptData(candles); }
+    finally { this.syncingPresentation = false; }
+  }
+
+  private findSourceCandle(time: number | null): Candle | null {
+    if (time === null) return null;
+    const candles = this.chart.getData();
+    let low = 0;
+    let high = candles.length;
+    while (low < high) {
+      const middle = (low + high) >>> 1;
+      if (candles[middle]!.time < time) low = middle + 1;
+      else high = middle;
     }
+    return candles[low]?.time === time ? candles[low]! : null;
   }
 
   private rebindPresentation(): void {
     const info = this.chart.getSeriesInfo();
     const restored = info.find((series) => series.id === PRESENTATION_SERIES_ID);
-    if (restored !== undefined && isWidgetChartType(restored.type)) {
-      this.chartType = restored.type;
-      this.chart.removeSeries(PRESENTATION_SERIES_ID);
-    } else {
-      this.chartType = "candlestick";
-      if (restored !== undefined) this.chart.removeSeries(PRESENTATION_SERIES_ID);
-    }
-    this.presentation = null;
+    if (restored !== undefined) this.chart.removeSeries(PRESENTATION_SERIES_ID);
     const base = info.find((series) => series.id === BASE_SERIES_ID);
     if (base === undefined) {
       const series = this.chart.addCandlestickSeries({ id: BASE_SERIES_ID, title: "Price", style: { visible: this.chartType === "candlestick" } });
       series.setData(this.chart.getData());
     }
-    this.syncPresentation();
+    this.presentation?.rebind(this.chart.getData());
   }
 
   private assertAlive(): void {
     if (this.destroyed) throw new WidgetLifecycleError(`Chart slot ${this.id} has been destroyed`);
   }
-}
-
-function toClosePoint(candle: Candle): LinePoint {
-  return { time: candle.time, value: candle.close };
-}
-
-function isWidgetChartType(type: string): type is WidgetChartType {
-  return ["candlestick", "ohlc", "hollow-candlestick", "heikin-ashi", "line", "area", "baseline"].includes(type);
 }
 
 function isAbortError(error: unknown): boolean {

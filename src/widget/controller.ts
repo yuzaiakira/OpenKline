@@ -23,6 +23,8 @@ import {
 import type { WorkspaceDocument, WorkspaceRestoreResult } from "../workspace.js";
 import type { ReplayApi } from "../replay/types.js";
 import { ChartSlot } from "./chart-slot.js";
+import { mountChartStyleSelector, type ChartStyleSelector } from "../experimental/chart-style-selector.js";
+import { validateChartStyleSettings, type ChartStyleId, type ChartStyleSettingValue } from "../experimental/chart-style-registry.js";
 import {
   chartCountForLayout,
   parseWidgetComposition,
@@ -73,6 +75,10 @@ export { WidgetLifecycleError } from "./errors.js";
 export { normalizeWidgetFeatures, normalizeWidgetLabels } from "./defaults.js";
 
 const COMPARISON_COLORS = ["#f59e0b", "#60a5fa", "#34d399", "#f472b6", "#a78bfa", "#fb7185", "#2dd4bf", "#facc15"] as const;
+interface WidgetChartStylePreference {
+  readonly style: ChartStyleId;
+  readonly settings: Readonly<Record<string, ChartStyleSettingValue>>;
+}
 
 interface WidgetObjectTreeEntry {
   readonly key: string;
@@ -108,6 +114,8 @@ class InternalWidgetController implements InternalWidget {
   private readonly listeners = new Set<(event: WidgetEvent) => void>();
   private readonly releaseStyles: () => void;
   private readonly slots = new Map<string, ChartSlot>();
+  private readonly chartStylePreferences = new Map<string, WidgetChartStylePreference>();
+  private chartStyleSelector: ChartStyleSelector | null = null;
   private readonly syncController: ChartSynchronizationController;
   private readonly syncUnregisters = new Map<string, () => void>();
   private readonly comparisonEngine = new ComparisonEngine({ mode: "percentage" });
@@ -120,6 +128,7 @@ class InternalWidgetController implements InternalWidget {
   private activeChartId: string;
   private syncOptions: Required<WidgetSyncOptions>;
   private storageRequest: AbortController | null = null;
+  private chartStyleStorageRequest: AbortController | null = null;
   private destroyed = false;
   private status: WidgetStatus = "idle";
   private error: string | null = null;
@@ -129,7 +138,6 @@ class InternalWidgetController implements InternalWidget {
   private pricePrecision: number | null;
   private symbolInput: HTMLInputElement | null = null;
   private timeframeSelect: HTMLSelectElement | null = null;
-  private chartTypeSelect: HTMLSelectElement | null = null;
   private themeButton: HTMLButtonElement | null = null;
   private directionButton: HTMLButtonElement | null = null;
   private layoutSelect: HTMLSelectElement | null = null;
@@ -235,6 +243,7 @@ class InternalWidgetController implements InternalWidget {
         this.createSlot(id, seed);
       }
       this.refreshActiveMarkers();
+      void this.loadChartStyleExtension();
       this.attachQuoteProvider();
       this.setStatus(this.activeSlot().hasData ? "ready" : "empty");
     } catch (error) {
@@ -248,6 +257,8 @@ class InternalWidgetController implements InternalWidget {
         try { this.slots.get(id)?.destroy(); } catch (cleanupError) { cleanupErrors.push(cleanupError); }
         this.slots.delete(id);
       }
+      try { this.chartStyleSelector?.destroy(); } catch (cleanupError) { cleanupErrors.push(cleanupError); }
+      this.chartStyleSelector = null;
       try { this.syncController.destroy(); } catch (cleanupError) { cleanupErrors.push(cleanupError); }
       try { this.comparisonEngine.dispose(); } catch (cleanupError) { cleanupErrors.push(cleanupError); }
       try { this.releaseStyles(); } catch (cleanupError) { cleanupErrors.push(cleanupError); }
@@ -459,15 +470,77 @@ class InternalWidgetController implements InternalWidget {
 
   public setChartType(type: WidgetChartType): void {
     this.assertAlive();
+    this.setChartStyle(type, this.activeSlot().getChartStyleSettings(type));
+  }
+
+  private setChartStyle(type: ChartStyleId, settings: Readonly<Record<string, ChartStyleSettingValue>>): void {
+    this.assertAlive();
+    const validated = validateChartStyleSettings(type, settings);
+    const slot = this.activeSlot();
     this.chartType = type;
-    this.activeSlot().setChartType(type);
+    slot.setChartStyle(type, validated);
+    this.chartStylePreferences.set(slot.id, { style: type, settings: validated });
+    void this.saveChartStyleExtension();
     this.emitState();
+  }
+
+  private async loadChartStyleExtension(): Promise<void> {
+    if (this.storage === null) return;
+    const request = new AbortController();
+    this.chartStyleStorageRequest?.abort();
+    this.chartStyleStorageRequest = request;
+    try {
+      const raw = await this.storage.load(`${this.storageKey}:chart-styles-v1`, request.signal);
+      if (request.signal.aborted || this.destroyed || raw === null || raw === undefined) return;
+      const value = typeof raw === "string" ? JSON.parse(raw) as unknown : raw;
+      if (value === null || typeof value !== "object" || Array.isArray(value)) return;
+      const envelope = value as { version?: unknown; charts?: unknown };
+      if (envelope.version !== 1 || envelope.charts === null || typeof envelope.charts !== "object" || Array.isArray(envelope.charts)) return;
+      for (const [id, candidate] of Object.entries(envelope.charts)) {
+        if (candidate === null || typeof candidate !== "object" || Array.isArray(candidate)) continue;
+        const entry = candidate as { style?: unknown; settings?: unknown };
+        if (typeof entry.style !== "string" || entry.settings === null || typeof entry.settings !== "object" || Array.isArray(entry.settings)) continue;
+        try {
+          const style = entry.style as ChartStyleId;
+          const settings = validateChartStyleSettings(style, entry.settings as Record<string, unknown>);
+          this.chartStylePreferences.set(id, { style, settings });
+          this.slots.get(id)?.setChartStyle(style, settings);
+        }
+        catch { /* Invalid extension entries do not change the chart or Workspace v1. */ }
+      }
+      const active = this.activeSlot();
+      this.chartType = active.chartType;
+      this.chartStyleSelector?.setValue(active.chartType, active.getChartStyleSettings());
+      this.emitState();
+    } catch (error) {
+      if (!request.signal.aborted && !this.destroyed) {
+        this.errorElement.textContent = `Chart style preferences were not restored: ${error instanceof Error ? error.message : String(error)}`;
+      }
+    } finally {
+      if (this.chartStyleStorageRequest === request) this.chartStyleStorageRequest = null;
+    }
+  }
+
+  private async saveChartStyleExtension(): Promise<void> {
+    if (this.storage === null || this.destroyed) return;
+    this.chartStyleStorageRequest?.abort();
+    const request = new AbortController();
+    this.chartStyleStorageRequest = request;
+    for (const [id, slot] of this.slots) this.chartStylePreferences.set(id, { style: slot.chartType, settings: slot.getChartStyleSettings() });
+    const charts = Object.fromEntries(this.chartStylePreferences);
+    try { await this.storage.save(`${this.storageKey}:chart-styles-v1`, JSON.stringify({ version: 1, charts }), request.signal); }
+    catch (error) {
+      if (!request.signal.aborted && !this.destroyed) this.errorElement.textContent = `Chart style preferences were not saved: ${error instanceof Error ? error.message : String(error)}`;
+    } finally {
+      if (this.chartStyleStorageRequest === request) this.chartStyleStorageRequest = null;
+    }
   }
 
   public setTheme(theme: "light" | "dark"): void {
     this.assertAlive();
     this.theme = theme;
     for (const slot of this.slots.values()) slot.chart.setOptions({ theme });
+    this.chartStyleSelector?.setTheme(theme);
     this.renderShell();
     this.emitState();
   }
@@ -476,6 +549,7 @@ class InternalWidgetController implements InternalWidget {
     this.assertAlive();
     this.direction = direction;
     for (const slot of this.slots.values()) slot.chart.setOptions({ direction });
+    this.chartStyleSelector?.setDirection(direction);
     this.renderShell();
     this.emitState();
   }
@@ -718,6 +792,10 @@ class InternalWidgetController implements InternalWidget {
     try { this.closeOpenModal(); } catch (error) { cleanupErrors.push(error); }
     this.storageRequest?.abort();
     this.storageRequest = null;
+    this.chartStyleStorageRequest?.abort();
+    this.chartStyleStorageRequest = null;
+    try { this.chartStyleSelector?.destroy(); } catch (error) { cleanupErrors.push(error); }
+    this.chartStyleSelector = null;
     try { this.quoteUnsubscribe?.(); } catch (error) { cleanupErrors.push(error); }
     this.quoteUnsubscribe = null;
     for (const cleanup of this.domCleanups.splice(0).reverse()) {
@@ -783,6 +861,8 @@ class InternalWidgetController implements InternalWidget {
     });
     this.slots.set(id, slot);
     this.registerSync(id, slot);
+    const preference = this.chartStylePreferences.get(id);
+    if (preference !== undefined) slot.setChartStyle(preference.style, preference.settings);
     return slot;
   }
 
@@ -834,10 +914,20 @@ class InternalWidgetController implements InternalWidget {
       this.onDom(this.timeframeSelect, "change", () => { void this.setTimeframe(this.timeframeSelect!.value).catch(() => undefined); });
     }
     if (this.features.chartType) {
-      this.chartTypeSelect = select(document, this.labels.chartType, ["candlestick", "ohlc", "hollow-candlestick", "heikin-ashi", "line", "area", "baseline"]);
-      this.chartTypeSelect.value = this.chartType;
-      toolbar.append(field(document, this.labels.chartType, this.chartTypeSelect));
-      this.onDom(this.chartTypeSelect, "change", () => this.setChartType(this.chartTypeSelect!.value as WidgetChartType));
+      const host = document.createElement("div");
+      host.className = "openkline-widget-chart-style-selector";
+      const settings = validateChartStyleSettings(this.chartType);
+      this.chartStyleSelector = mountChartStyleSelector(host, {
+        value: this.chartType,
+        settings,
+        theme: this.theme,
+        direction: this.direction,
+        label: this.labels.chartType,
+        storageKey: "openkline-widget-chart-style-preferences-v1",
+        onSelect: (style, nextSettings) => this.setChartStyle(style, nextSettings),
+        onSettingsChange: (style, nextSettings) => this.setChartStyle(style, nextSettings),
+      });
+      toolbar.append(field(document, this.labels.chartType, host));
     }
     if (this.features.layout) {
       this.layoutSelect = select(document, this.labels.layout, ["single", "two-horizontal", "two-vertical", "four-grid"]);
@@ -1953,9 +2043,7 @@ class InternalWidgetController implements InternalWidget {
     const displayTimeframe = active?.requestedTimeframe ?? active?.timeframe ?? DEFAULT_TIMEFRAMES[3];
     if (this.symbolInput !== null && this.symbolInput.value !== displaySymbol) this.symbolInput.value = displaySymbol;
     if (this.timeframeSelect !== null && this.timeframeSelect.value !== displayTimeframe) this.timeframeSelect.value = displayTimeframe;
-    if (this.chartTypeSelect !== null && this.chartTypeSelect.value !== (active?.chartType ?? this.chartType)) {
-      this.chartTypeSelect.value = active?.chartType ?? this.chartType;
-    }
+    this.chartStyleSelector?.setValue(active?.chartType ?? this.chartType, active?.getChartStyleSettings());
     if (this.themeButton !== null) {
       this.themeButton.textContent = `${this.labels.theme}: ${this.theme}`;
       this.themeButton.setAttribute("aria-pressed", String(this.theme === "dark"));
