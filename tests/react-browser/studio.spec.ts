@@ -72,10 +72,10 @@ test("Studio preserves chart type, price scale, indicator, and drawing state thr
   const anchors = saved.drawings.drawings[0]?.points;
   expect(anchors).toHaveLength(2);
   expect(anchors).toEqual(anchorsBeforeLinear);
-  const stylePreference = await page.evaluate(() => JSON.parse(window.localStorage.getItem("openkline-studio-chart-style-settings-v1:studio-default") ?? "null") as {
-    version: number;
-    workspaceId: string;
-    charts: Array<{ chartId: string; style: string }>;
+  const stylePreference = await page.evaluate(() => {
+    const stored = JSON.parse(window.localStorage.getItem("openkline-studio-workspaces-v1") ?? "null") as { applicationExtension?: { experimentalChartStates?: Record<string, string> } };
+    const raw = stored.applicationExtension?.experimentalChartStates?.["studio-default"] ?? window.localStorage.getItem("openkline-studio-chart-style-settings-v1:studio-default");
+    return JSON.parse(raw ?? "null") as { version: number; workspaceId: string; charts: Array<{ chartId: string; style: string }> };
   });
   expect(stylePreference.version).toBe(1);
   expect(stylePreference.workspaceId).toMatch(/^studio-[a-f0-9]{8}$/);

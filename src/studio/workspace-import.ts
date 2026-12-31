@@ -162,6 +162,13 @@ export function finalizeStudioWorkspaceImport(
 }
 
 export function describeStudioWorkspaceImportError(error: unknown): string {
+  // Some host import flows inspect an export envelope before calling
+  // parseStudioWorkspaceImportText. Normalize that native JSON.parse failure
+  // through the same user-facing path as the parser's typed invalid-json
+  // error instead of collapsing it to the generic rejection message.
+  if (error instanceof SyntaxError) {
+    return "Import rejected: the file is not valid JSON. The current workspace was not changed.";
+  }
   if (error instanceof StudioWorkspaceImportError) {
     switch (error.reason) {
       case "empty":

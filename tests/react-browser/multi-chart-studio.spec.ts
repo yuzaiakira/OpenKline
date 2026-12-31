@@ -54,7 +54,8 @@ test("Studio saves and restores a synthetic replay session paused at its source 
     const collection = JSON.parse(window.localStorage.getItem("openkline-studio-workspaces-v1") ?? "null") as { workspaces: Array<{ id: string; name: string }> };
     const workspace = collection.workspaces.find((item) => item.name === "Paused Renko Replay");
     if (workspace === undefined) throw new Error("Saved Studio workspace was not found");
-    const extension = JSON.parse(window.localStorage.getItem(`openkline-studio-chart-style-settings-v1:${workspace.id}`) ?? "null") as { version: number; charts: Array<{ chartId: string; style: string; replay?: { sourceTimestamp: number; paused: boolean } }> };
+    const extensionState = (collection as typeof collection & { applicationExtension?: { experimentalChartStates?: Record<string, string> } }).applicationExtension?.experimentalChartStates?.[workspace.id];
+    const extension = JSON.parse(extensionState ?? window.localStorage.getItem(`openkline-studio-chart-style-settings-v1:${workspace.id}`) ?? "null") as { version: number; charts: Array<{ chartId: string; style: string; replay?: { sourceTimestamp: number; paused: boolean } }> };
     return { workspaceId: workspace.id, extension };
   });
   expect(saved.extension).toMatchObject({ version: 1 });
@@ -67,6 +68,42 @@ test("Studio saves and restores a synthetic replay session paused at its source 
   await expect(page.getByRole("button", { name: "Exit replay", exact: true })).toBeEnabled();
   await expect(page.getByRole("button", { name: "Enter replay", exact: true })).toBeDisabled();
   expect(errors).toEqual([]);
+});
+
+test("Studio saves Workspace v1 and its experimental extension in one recoverable storage write", async ({ page }) => {
+  await page.goto("/");
+  await selectStudioChartStyle(page, "renko", "Renko");
+  await page.getByLabel("Workspace name").fill("Atomic workspace");
+  await page.getByRole("button", { name: "Save As", exact: true }).click();
+  await expect(page.getByText("Workspace “Atomic workspace” saved locally.", { exact: true })).toBeVisible();
+  const before = await page.evaluate(() => window.localStorage.getItem("openkline-studio-workspaces-v1"));
+  expect(before).not.toBeNull();
+  const baseline = JSON.parse(before!) as {
+    version: number;
+    workspaces: Array<{ id: string; name: string }>;
+    applicationExtension: { format: string; version: number; experimentalChartStates: Record<string, string> };
+  };
+  const savedDocument = baseline.workspaces.find((item) => item.name === "Atomic workspace");
+  expect(savedDocument).toBeDefined();
+  expect(baseline.applicationExtension).toMatchObject({ format: "openkline-studio-storage", version: 1 });
+  expect(JSON.parse(baseline.applicationExtension.experimentalChartStates[savedDocument!.id]!)).toMatchObject({
+    version: 1,
+    charts: [{ chartId: "chart-1", style: "renko" }],
+  });
+
+  await page.getByLabel("Theme").selectOption("light");
+  await page.evaluate(() => {
+    const nativeSetItem = Storage.prototype.setItem;
+    Storage.prototype.setItem = function (key: string, value: string): void {
+      if (key === "openkline-studio-workspaces-v1") throw new DOMException("Injected quota failure", "QuotaExceededError");
+      nativeSetItem.call(this, key, value);
+    };
+  });
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(page.getByLabel("Workspace save status")).toHaveAttribute("data-workspace-save-failed", "true");
+  const after = await page.evaluate(() => window.localStorage.getItem("openkline-studio-workspaces-v1"));
+  expect(after).toBe(before);
+  expect(JSON.parse(after!).workspaces).toHaveLength(baseline.workspaces.length);
 });
 
 test("Studio puts chart and primary controls in the initial desktop and mobile viewport", async ({ page }) => {
@@ -307,25 +344,32 @@ test("Studio synchronizes replay by source time across mixed domains and persist
   await tapStudioControl(page, page.getByLabel("Synchronize source-time replay across charts"));
 
   const extension = await page.evaluate(() => {
-    const stored = [...Array(window.localStorage.length)].map((_, index) => window.localStorage.key(index) ?? "").find((key) => key.startsWith("openkline-studio-chart-style-settings-v1:"));
-    return stored === undefined ? null : JSON.parse(window.localStorage.getItem(stored) ?? "null") as { replayPositionSync?: boolean; charts: Array<{ chartId: string }> };
+    const raw = JSON.parse(window.localStorage.getItem("openkline-studio-workspaces-v1") ?? "null") as { applicationExtension?: { experimentalChartStates?: Record<string, string> } } | null;
+    const stored = Object.values(raw?.applicationExtension?.experimentalChartStates ?? {})[0];
+    const legacy = [...Array(window.localStorage.length)].map((_, index) => window.localStorage.key(index) ?? "").find((key) => key.startsWith("openkline-studio-chart-style-settings-v1:"));
+    const value = stored ?? (legacy === undefined ? null : window.localStorage.getItem(legacy));
+    return value === null ? null : JSON.parse(value) as { replayPositionSync?: boolean; charts: Array<{ chartId: string }> };
   });
   expect(extension?.replayPositionSync).toBe(true);
   expect(extension?.charts.map((entry) => entry.chartId).sort()).toEqual(["chart-2", "chart-3", "chart-4"]);
 
-  await tapStudioControl(page, page.getByRole("button", { name: "Enter replay", exact: true }));
   const panels = ["chart-1", "chart-2", "chart-3", "chart-4"].map((id) => page.locator(`[data-panel-id="${id}"]`));
+  for (const panel of panels) await expect(panel).toHaveAttribute("data-studio-chart-ready", "true");
+  for (const panel of panels) await expect.poll(async () => Number(await panel.getAttribute("data-replay-source-length"))).toBeGreaterThan(0);
+  await tapStudioControl(page, page.getByRole("button", { name: "Enter replay", exact: true }));
   for (const panel of panels) await expect.poll(async () => panel.getAttribute("data-replay-cutoff")).not.toBe("");
   const initialCutoffs = await Promise.all(panels.map(async (panel) => Number(await panel.getAttribute("data-replay-cutoff"))));
   expect(initialCutoffs.every(Number.isFinite)).toBe(true);
   const initialFourHourCutoff = initialCutoffs[1]!;
   expect(initialFourHourCutoff).toBeLessThanOrEqual(initialCutoffs[0]!);
+  expect(initialFourHourCutoff + 4 * 60 * 60_000).toBeLessThanOrEqual(initialCutoffs[0]! + 60 * 60_000);
 
   await tapStudioControl(page, page.getByRole("button", { name: "Replay next bar", exact: true }));
   await expect.poll(async () => Number(await panels[0]!.getAttribute("data-replay-cutoff"))).toBeGreaterThan(initialCutoffs[0]!);
   await expect.poll(async () => Number(await panels[2]!.getAttribute("data-replay-cutoff"))).toBeGreaterThan(initialCutoffs[2]!);
   const synchronizedCutoffs = await Promise.all(panels.map(async (panel) => Number(await panel.getAttribute("data-replay-cutoff"))));
   expect(synchronizedCutoffs[1]).toBeLessThanOrEqual(synchronizedCutoffs[0]!);
+  expect(synchronizedCutoffs[1]! + 4 * 60 * 60_000).toBeLessThanOrEqual(synchronizedCutoffs[0]! + 60 * 60_000);
   for (let index = 0; index < panels.length; index += 1) {
     const latest = Number(await panels[index]!.getAttribute("data-replay-visible-latest"));
     expect(Number.isFinite(latest)).toBe(true);
@@ -463,7 +507,10 @@ test("Studio reload restores canonical presentation after saving while compariso
   const activeDocument = savedWhileActive.workspaces.find((workspace) => workspace.name === "Comparison Reload Verification");
   expect(activeDocument).toMatchObject({ comparison: { active: true, mode: "percentage", assetIds: ["BTC-USD", "ETH-USD", "AAPL"] } });
   expect(activeDocument?.charts[0]?.workspace.series.some((series) => series.id.startsWith("comparison-"))).toBe(false);
-  const savedStyleSettings = await page.evaluate((id) => JSON.parse(window.localStorage.getItem(`openkline-studio-chart-style-settings-v1:${id}`) ?? "null") as { version: number; charts: Array<{ chartId: string; style: string; styleSettings?: Record<string, unknown> }> }, activeDocument?.id);
+  const savedStyleSettings = await page.evaluate((id) => {
+    const stored = JSON.parse(window.localStorage.getItem("openkline-studio-workspaces-v1") ?? "null") as { applicationExtension?: { experimentalChartStates?: Record<string, string> } };
+    return JSON.parse(stored.applicationExtension?.experimentalChartStates?.[id ?? ""] ?? window.localStorage.getItem(`openkline-studio-chart-style-settings-v1:${id}`) ?? "null") as { version: number; charts: Array<{ chartId: string; style: string; styleSettings?: Record<string, unknown> }> };
+  }, activeDocument?.id);
   expect(savedStyleSettings).toMatchObject({ version: 1 });
   expect(savedStyleSettings.charts.find((entry) => entry.chartId === "chart-1")).toMatchObject({ style: "line", styleSettings: { line: expect.any(Object) } });
   expect(activeDocument?.charts[0]?.workspace.series.find((series) => series.id === "chart-1-style-line")).toMatchObject({ style: { visible: true } });
@@ -2009,9 +2056,11 @@ test("Studio keeps imported KlineScript quarantined across Save, Load, Dismiss, 
       }>;
       synchronization: Record<string, boolean>;
       watchlists: Record<string, unknown>;
+      experimentalChartState?: unknown;
     };
     const forged = {
       ...original,
+      experimentalChartState: null,
       id: "forged-trust-desk",
       name: "Forged Trust Desk",
       scriptsApproved: true,

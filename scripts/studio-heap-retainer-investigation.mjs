@@ -207,6 +207,10 @@ try {
   });
 
   const methodologyNotes = {
+    diagnosticClosureCorrection: {
+      finding: "The prior run enabled window.__openklineStudioDiagnostics. Its closure provided a shortest retaining path from Window through the diagnostic callback and the Studio React scope to old panel snapshot objects, so that run's heap slope was instrumentation-induced and is excluded as production evidence.",
+      correction: "This run leaves the application diagnostic hook disabled and uses DOM panel/canvas counts plus the isolated timer-stack probe.",
+    },
     priorPhaseMeasurement: {
       description: "Phase 16.5.3 heapBefore was taken after New (1 panel) and heapAfter after restore (4 panels) with a single optional page gc() and no CDP forced GC or settle delay.",
       implication: "Per-cycle delta (~2.7 MB) includes expected multi-panel construction cost. The climbing heapBefore series (~+1.3 MB/cycle at 1-panel checkpoints) is the suspicious signal under investigation.",
@@ -347,9 +351,9 @@ async function runInContext(browser, options, run) {
 }
 
 async function prepareStudio(page) {
-  await page.addInitScript(() => {
-    window.__OPENKLINE_ENABLE_STUDIO_DIAGNOSTICS__ = true;
-  });
+  // Keep production ownership representative. The app's optional diagnostic
+  // callback closes over the React workspace scope and can retain prior panel
+  // snapshots, contaminating the very heap slope this harness measures.
   await page.goto(`${baseURL}/`);
   await page.evaluate(() => window.localStorage.clear());
   await page.reload({ waitUntil: "load" });

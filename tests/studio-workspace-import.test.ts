@@ -98,6 +98,7 @@ test("describeStudioWorkspaceImportError preserves current-workspace safety word
   const message = describeStudioWorkspaceImportError(new StudioWorkspaceImportError("invalid-json", "bad"));
   assert.match(message, /not changed/i);
   assert.match(message, /JSON/i);
+  assert.match(describeStudioWorkspaceImportError(new SyntaxError("Unexpected token")), /file is not valid JSON/i);
 });
 
 test("allocateStudioWorkspaceImportId stays unique under identical timestamps and occupied ids", () => {

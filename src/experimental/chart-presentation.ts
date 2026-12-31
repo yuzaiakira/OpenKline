@@ -2,6 +2,7 @@ import type { Chart } from "../chart.js";
 import type { Candle, SeriesStyle } from "../types.js";
 import type { ReplayApi, ReplayOptions, ReplayStatus } from "../replay/types.js";
 import { readChartIndicatorOutputs } from "../internal/chart-indicator-output-access.js";
+import { readChartSourceData } from "../internal/chart-source-data-access.js";
 import { runChartPresentationMutation } from "../internal/chart-presentation-mutation.js";
 import {
   FinancialTransformationEngine,
@@ -47,6 +48,9 @@ export class ExperimentalChartPresentation {
   private synthetic: SyntheticFinancialChart | null = null;
   private syntheticMode: "synthetic-index" | "variable-width" | null = null;
   private replaySourceCount: number | null = null;
+  private sourceRevision = 0;
+  private chartSourceRevision = 0;
+  private chartMutationDepth = 0;
   private readonly indicatorUnsubscribe: () => void;
   private readonly dataUnsubscribe: () => void;
   private readonly crosshairUnsubscribe: () => void;
@@ -72,8 +76,12 @@ export class ExperimentalChartPresentation {
       style: this.currentSeriesStyle,
     });
     this.source = chart.getData();
+    this.chartSourceRevision = readChartSourceData(chart)?.revision ?? 0;
     this.indicatorUnsubscribe = chart.subscribe("indicatorChange", () => this.syncIndicators());
-    this.dataUnsubscribe = chart.subscribe("dataUpdated", () => this.syncIndicators());
+    this.dataUnsubscribe = chart.subscribe("dataUpdated", (event) => {
+      this.syncIndicators();
+      this.syncChartSource(event.kind, event.time);
+    });
     this.crosshairUnsubscribe = chart.subscribe("crosshairMove", (event) => this.synthetic?.setCrosshairSourceTime(event.time, event.price));
     this.viewportUnsubscribe = chart.subscribe("viewportChange", () => {
       const range = chart.getVisibleTimeRange();
@@ -101,6 +109,7 @@ export class ExperimentalChartPresentation {
    */
   public createReplay(options: Omit<ReplayOptions, "source"> = {}): ReplayApi {
     this.assertAlive();
+    const sourceRevision = this.sourceRevision;
     const replay = this.chart.createReplay({ ...options, source: this.source });
     let active = false;
     let disposed = false;
@@ -117,6 +126,13 @@ export class ExperimentalChartPresentation {
       if (status.state === "disposed") return;
       active = true;
       if (!this.disposed) {
+        // The Chart-owned replay source is immutable during replay. If an
+        // unexpected presentation rebind changes its revision, exit instead
+        // of retaining a stale, equal-length derived prefix.
+        if (this.sourceRevision !== sourceRevision) {
+          replay.exit();
+          return;
+        }
         const sourceCount = status.currentIndex === null ? 0 : status.currentIndex + 1;
         const previousCount = this.replaySourceCount;
         if (previousCount === sourceCount) return;
@@ -179,6 +195,7 @@ export class ExperimentalChartPresentation {
   /** Rebinds renderer state after the owning Chart restores a workspace. */
   public rebind(candles: readonly Candle[] = this.chart.getData()): void {
     this.assertAlive();
+    this.assertSourceMutationAllowed();
     const style = this.selectedStyle;
     const settings = this.financialSettings;
     this.destroySynthetic();
@@ -186,6 +203,8 @@ export class ExperimentalChartPresentation {
     this.removeRestoredStyleSeries();
     const snapshot = candles.map((candle) => ({ ...candle }));
     this.source = snapshot;
+    this.sourceRevision += 1;
+    this.chartSourceRevision = readChartSourceData(this.chart)?.revision ?? this.chartSourceRevision;
     this.styles = new ExperimentalChartStyleController(this.chart, snapshot, {
       idPrefix: this.styleSeriesPrefix,
       style: this.currentSeriesStyle,
@@ -196,9 +215,11 @@ export class ExperimentalChartPresentation {
 
   public setData(candles: readonly Candle[]): void {
     this.assertAlive();
+    this.assertSourceMutationAllowed();
     const snapshot = candles.map((candle) => ({ ...candle }));
-    this.styles.setData(snapshot);
+    this.withChartMutation(() => this.styles.setData(snapshot));
     this.source = snapshot;
+    this.sourceRevision += 1;
     if (this.selectedStyle === "equivolume") this.renderEquivolume();
     else if (isSyntheticFinancialStyle(this.selectedStyle)) {
       const settings = this.financialSettings;
@@ -211,9 +232,11 @@ export class ExperimentalChartPresentation {
   /** Adopts data already installed by the owning Chart without resetting its workspace state. */
   public adoptData(candles: readonly Candle[]): void {
     this.assertAlive();
+    this.assertSourceMutationAllowed();
     const snapshot = candles.map((candle) => ({ ...candle }));
-    this.styles.adoptPreparedData(snapshot);
+    this.withChartMutation(() => this.styles.adoptPreparedData(snapshot));
     this.source = snapshot;
+    this.sourceRevision += 1;
     if (this.selectedStyle === "equivolume") this.renderEquivolume();
     else if (isSyntheticFinancialStyle(this.selectedStyle)) {
       const settings = this.financialSettings;
@@ -226,16 +249,19 @@ export class ExperimentalChartPresentation {
   /** Applies a latest candle update or a historical correction by timestamp. */
   public update(candle: Candle): void {
     this.assertAlive();
+    this.assertSourceMutationAllowed();
     const last = this.source.at(-1);
     if (last === undefined || candle.time > last.time) {
       if (isSyntheticFinancialStyle(this.selectedStyle)) {
         const delta = this.requireEngine().appendIncremental(candle);
-        this.styles.update(candle);
+        this.withChartMutation(() => this.styles.update(candle));
         this.source.push({ ...candle });
+        this.sourceRevision += 1;
         this.synthetic?.applyDelta(delta, { kind: "append", candle });
       } else {
-        this.styles.update(candle);
+        this.withChartMutation(() => this.styles.update(candle));
         this.source.push({ ...candle });
+        this.sourceRevision += 1;
         if (this.selectedStyle === "equivolume") this.renderEquivolume();
       }
       return;
@@ -243,12 +269,14 @@ export class ExperimentalChartPresentation {
     if (candle.time === last.time) {
       if (isSyntheticFinancialStyle(this.selectedStyle)) {
         const delta = this.requireEngine().replaceLatestIncremental(candle);
-        this.styles.update(candle);
+        this.withChartMutation(() => this.styles.update(candle));
         this.source[this.source.length - 1] = { ...candle };
+        this.sourceRevision += 1;
         this.synthetic?.applyDelta(delta, { kind: "replace-latest", candle });
       } else {
-        this.styles.update(candle);
+        this.withChartMutation(() => this.styles.update(candle));
         this.source[this.source.length - 1] = { ...candle };
+        this.sourceRevision += 1;
         if (this.selectedStyle === "equivolume") this.renderEquivolume();
       }
       return;
@@ -257,12 +285,14 @@ export class ExperimentalChartPresentation {
     if (index < 0) throw new RangeError("Historical correction timestamp was not found");
     if (isSyntheticFinancialStyle(this.selectedStyle)) {
       const delta = this.requireEngine().correctIncremental(index, candle);
-      this.styles.update(candle);
+      this.withChartMutation(() => this.styles.update(candle));
       this.source[index] = { ...candle };
+      this.sourceRevision += 1;
       this.synthetic?.applyDelta(delta, { kind: "correct", index, candle });
     } else {
-      this.styles.update(candle);
+      this.withChartMutation(() => this.styles.update(candle));
       this.source[index] = { ...candle };
+      this.sourceRevision += 1;
       if (this.selectedStyle === "equivolume") this.renderEquivolume();
     }
   }
@@ -270,19 +300,22 @@ export class ExperimentalChartPresentation {
   /** Applies a source update already installed by the owning Chart. */
   public adoptUpdate(candle: Candle): void {
     this.assertAlive();
+    this.assertSourceMutationAllowed();
     const last = this.source.at(-1);
     if (last === undefined || candle.time > last.time) {
       const delta = isSyntheticFinancialStyle(this.selectedStyle) ? this.requireEngine().appendIncremental(candle) : null;
-      this.styles.adoptUpdate(candle);
+      this.withChartMutation(() => this.styles.adoptUpdate(candle));
       this.source.push({ ...candle });
+      this.sourceRevision += 1;
       if (delta !== null) this.synthetic?.applyDelta(delta, { kind: "append", candle });
       else if (this.selectedStyle === "equivolume") this.renderEquivolume();
       return;
     }
     if (candle.time === last.time) {
       const delta = isSyntheticFinancialStyle(this.selectedStyle) ? this.requireEngine().replaceLatestIncremental(candle) : null;
-      this.styles.adoptUpdate(candle);
+      this.withChartMutation(() => this.styles.adoptUpdate(candle));
       this.source[this.source.length - 1] = { ...candle };
+      this.sourceRevision += 1;
       if (delta !== null) this.synthetic?.applyDelta(delta, { kind: "replace-latest", candle });
       else if (this.selectedStyle === "equivolume") this.renderEquivolume();
       return;
@@ -290,14 +323,16 @@ export class ExperimentalChartPresentation {
     const index = this.findSourceIndex(candle.time);
     if (index < 0) throw new RangeError("Historical correction timestamp was not found");
     const delta = isSyntheticFinancialStyle(this.selectedStyle) ? this.requireEngine().correctIncremental(index, candle) : null;
-    this.styles.adoptUpdate(candle);
+    this.withChartMutation(() => this.styles.adoptUpdate(candle));
     this.source[index] = { ...candle };
+    this.sourceRevision += 1;
     if (delta !== null) this.synthetic?.applyDelta(delta, { kind: "correct", index, candle });
     else if (this.selectedStyle === "equivolume") this.renderEquivolume();
   }
 
   public insert(index: number, candle: Candle): void {
     this.assertAlive();
+    this.assertSourceMutationAllowed();
     if (!Number.isInteger(index) || index < 0 || index > this.source.length) throw new RangeError("Insertion index is outside the source history");
     const before = this.source[index - 1];
     const after = this.source[index];
@@ -306,12 +341,14 @@ export class ExperimentalChartPresentation {
     candidate.splice(index, 0, { ...candle });
     if (isSyntheticFinancialStyle(this.selectedStyle)) {
       const delta = this.requireEngine().insertIncremental(index, candle);
-      this.styles.setData(candidate);
+      this.withChartMutation(() => this.styles.setData(candidate));
       this.source = candidate;
+      this.sourceRevision += 1;
       this.synthetic?.applyDelta(delta, { kind: "insert", index, candle });
     } else {
-      this.styles.setData(candidate);
+      this.withChartMutation(() => this.styles.setData(candidate));
       this.source = candidate;
+      this.sourceRevision += 1;
       if (this.selectedStyle === "equivolume") this.renderEquivolume();
     }
   }
@@ -519,6 +556,43 @@ export class ExperimentalChartPresentation {
       })));
   }
 
+  private syncChartSource(kind: "set" | "update", time: number | null): void {
+    if (this.disposed || this.hasActiveReplayBinding()) return;
+    const source = readChartSourceData(this.chart);
+    if (source === null || source.revision === this.chartSourceRevision) return;
+    if (this.chartMutationDepth > 0) {
+      this.chartSourceRevision = source.revision;
+      return;
+    }
+    if (kind === "update" && time !== null) {
+      const candle = source.getCandleAtTime(time);
+      if (candle !== null) {
+        this.adoptUpdate(candle);
+        this.chartSourceRevision = source.revision;
+        return;
+      }
+    }
+    this.adoptData(source.getSnapshot());
+    this.chartSourceRevision = source.revision;
+  }
+
+  private hasActiveReplayBinding(): boolean {
+    for (const replay of this.replayBindings) {
+      const state = replay.getStatus().state;
+      if (state !== "idle" && state !== "disposed") return true;
+    }
+    return false;
+  }
+
+  private withChartMutation<T>(operation: () => T): T {
+    this.chartMutationDepth += 1;
+    try { return operation(); }
+    finally {
+      this.chartMutationDepth -= 1;
+      this.chartSourceRevision = readChartSourceData(this.chart)?.revision ?? this.chartSourceRevision;
+    }
+  }
+
   private syncDrawings(): void {
     if (this.synthetic === null) return;
     this.synthetic.setDrawings(this.chart.getDrawings());
@@ -568,6 +642,12 @@ export class ExperimentalChartPresentation {
   }
 
   private assertAlive(): void { if (this.disposed) throw new Error("ExperimentalChartPresentation is disposed"); }
+
+  private assertSourceMutationAllowed(): void {
+    if (this.hasActiveReplayBinding()) {
+      throw new Error("Presentation source data is read-only during replay; exit replay before changing the source");
+    }
+  }
 }
 
 function defaultFinancialSettings(style: ChartStyleId): FinancialTransformationSettings | null {

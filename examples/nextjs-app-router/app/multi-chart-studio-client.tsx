@@ -191,7 +191,13 @@ function serializeStudioStylePreferences(workspaceId: string, preferences: Reado
 
 function writeStudioStylePreferences(workspaceId: string, preferences: Readonly<Record<string, ChartStylePanelPreference>>, replayPositionSync = false): boolean {
   try {
-    window.localStorage.setItem(`${CHART_STYLE_SETTINGS_KEY}:${workspaceId}`, serializeStudioStylePreferences(workspaceId, preferences, replayPositionSync));
+    const state = serializeStudioStylePreferences(workspaceId, preferences, replayPositionSync);
+    const stored = readStudioApplicationStorage();
+    if (stored?.collection.workspaces.some((document) => document.id === workspaceId)) {
+      writeStudioApplicationStorage(stored.collection, { ...stored.experimentalChartStates, [workspaceId]: state });
+    } else {
+      window.localStorage.setItem(`${CHART_STYLE_SETTINGS_KEY}:${workspaceId}`, state);
+    }
     return true;
   } catch { return false; }
 }
@@ -216,10 +222,11 @@ interface ChartPanelHandle {
   serializeWorkspace(metadata?: WorkspaceMetadata): WorkspaceDocument;
   refresh(): void;
   getSnapshot(): PanelSnapshot;
+  getReplayStatus(): ReplayStatus;
   replaceMarketData(symbol: string, timeframe: Timeframe): void;
   restoreWorkspace(document: WorkspaceDocument): void;
   enterReplay(options?: { readonly startAt?: number; readonly speed?: number }): void;
-  syncReplayPosition(status: ReplayStatus): void;
+  syncReplayPosition(status: ReplayStatus, sourceTimeframe: Timeframe): void;
   replayCommand(command: (replay: ReplayApi) => void): void;
   exitReplay(): void;
   setReplayStartIndex(index: number): void;
@@ -259,11 +266,103 @@ const CHART_STYLE_SETTINGS_KEY = "openkline-studio-chart-style-settings-v1";
 const DRAWING_TOOLBAR_PREFS_KEY = "openkline-studio-drawing-toolbar-v1";
 const LEGACY_WORKSPACE_KEY = "openkline-studio-workspace-v1";
 const DEFAULT_WORKSPACE_ID = "studio-default";
+const STUDIO_STORAGE_FORMAT = "openkline-studio-storage";
+const STUDIO_STORAGE_VERSION = 1;
 function experimentalWorkspaceId(workspaceId: string): string {
   let hash = 2166136261;
   for (let index = 0; index < workspaceId.length; index += 1) hash = Math.imul(hash ^ workspaceId.charCodeAt(index), 16777619);
   return `studio-${(hash >>> 0).toString(16)}`;
 }
+
+type StudioWorkspaceCollectionValue = ReturnType<typeof parseStudioWorkspaceCollection>;
+interface StudioApplicationStorage {
+  readonly collection: StudioWorkspaceCollectionValue;
+  readonly experimentalChartStates: Readonly<Record<string, string>>;
+}
+
+function validateStoredExperimentalState(workspaceId: string, raw: string): void {
+  if (raw.length > 1_000_000) throw new RangeError("Saved chart-style extension exceeds the size limit");
+  let value: unknown;
+  try { value = JSON.parse(raw) as unknown; }
+  catch { throw new TypeError("Saved chart-style extension is not valid JSON"); }
+  if (value === null || typeof value !== "object" || Array.isArray(value)) throw new TypeError("Saved chart-style extension must be an object");
+  if ("version" in value) {
+    parseExperimentalChartWorkspaceState(value, experimentalWorkspaceId(workspaceId));
+  }
+}
+
+function rekeyExperimentalChartState(raw: string, sourceWorkspaceId: string, targetWorkspaceId: string): string {
+  const parsed = parseExperimentalChartWorkspaceState(raw, experimentalWorkspaceId(sourceWorkspaceId));
+  return serializeExperimentalChartWorkspaceState(createExperimentalChartWorkspaceState({
+    workspaceId: experimentalWorkspaceId(targetWorkspaceId),
+    replayPositionSync: parsed.replayPositionSync,
+    charts: parsed.charts,
+  }));
+}
+
+/** Reads the application-owned envelope while migrating the previous v1 base + per-workspace extension keys. */
+function readStudioApplicationStorage(): StudioApplicationStorage | null {
+  const raw = window.localStorage.getItem(WORKSPACES_KEY);
+  if (raw === null) return null;
+  if (raw.length > 16_000_000) throw new RangeError("Saved workspace library exceeds the local recovery limit");
+  let value: unknown;
+  try { value = JSON.parse(raw) as unknown; }
+  catch { throw new TypeError("Saved workspace library is not valid JSON"); }
+  if (value === null || typeof value !== "object" || Array.isArray(value)) throw new TypeError("Saved workspace library must be an object");
+  const record = value as Record<string, unknown>;
+  if (record.applicationExtension !== undefined) {
+    if (Object.keys(record).some((key) => !["version", "currentId", "workspaces", "applicationExtension"].includes(key))) throw new TypeError("Saved workspace collection contains unsupported fields");
+    const collection = parseStudioWorkspaceCollection(record);
+    const envelope = record.applicationExtension;
+    if (envelope === null || typeof envelope !== "object" || Array.isArray(envelope)) throw new TypeError("Saved application extension must be an object");
+    const extension = envelope as Record<string, unknown>;
+    if (extension.format !== STUDIO_STORAGE_FORMAT || extension.version !== STUDIO_STORAGE_VERSION || Object.keys(extension).sort().join(",") !== "experimentalChartStates,format,version") {
+      throw new TypeError("Saved workspace storage version or fields are unsupported");
+    }
+    const ids = new Set(collection.workspaces.map((document) => document.id));
+    if (extension.experimentalChartStates === null || typeof extension.experimentalChartStates !== "object" || Array.isArray(extension.experimentalChartStates)) throw new TypeError("Saved experimental chart states must be an object");
+    const states: Record<string, string> = Object.create(null) as Record<string, string>;
+    for (const [id, state] of Object.entries(extension.experimentalChartStates)) {
+      if (!ids.has(id) || typeof state !== "string") throw new TypeError("Saved experimental chart state has invalid workspace ownership");
+      validateStoredExperimentalState(id, state);
+      states[id] = state;
+    }
+    return { collection, experimentalChartStates: states };
+  }
+  if (Object.keys(record).some((key) => !["version", "currentId", "workspaces"].includes(key))) throw new TypeError("Saved workspace collection contains unsupported fields");
+  const collection = parseStudioWorkspaceCollection(value);
+  const states: Record<string, string> = Object.create(null) as Record<string, string>;
+  for (const document of collection.workspaces) {
+    const legacy = window.localStorage.getItem(`${CHART_STYLE_SETTINGS_KEY}:${document.id}`);
+    if (legacy === null) continue;
+    validateStoredExperimentalState(document.id, legacy);
+    states[document.id] = legacy;
+  }
+  return { collection, experimentalChartStates: states };
+}
+
+/** One localStorage write commits the protected Workspace v1 collection and its host-owned extension together. */
+function writeStudioApplicationStorage(collection: StudioWorkspaceCollectionValue, experimentalChartStates: Readonly<Record<string, string>>): void {
+  const ids = new Set(collection.workspaces.map((document) => document.id));
+  const states: Record<string, string> = Object.create(null) as Record<string, string>;
+  for (const [id, state] of Object.entries(experimentalChartStates)) {
+    if (!ids.has(id)) continue;
+    validateStoredExperimentalState(id, state);
+    states[id] = state;
+  }
+  const serialized = JSON.stringify({ ...collection, applicationExtension: { format: STUDIO_STORAGE_FORMAT, version: STUDIO_STORAGE_VERSION, experimentalChartStates: states } });
+  if (serialized.length > 16_000_000) throw new RangeError("Workspace save exceeds the local recovery limit");
+  window.localStorage.setItem(WORKSPACES_KEY, serialized);
+  for (const id of ids) {
+    try { window.localStorage.removeItem(`${CHART_STYLE_SETTINGS_KEY}:${id}`); } catch { /* the committed envelope remains authoritative */ }
+  }
+}
+
+function readStudioStyleExtension(workspaceId: string): string | null {
+  const stored = readStudioApplicationStorage();
+  return stored?.experimentalChartStates[workspaceId] ?? window.localStorage.getItem(`${CHART_STYLE_SETTINGS_KEY}:${workspaceId}`);
+}
+
 const symbols = ["BTC-USD", "ETH-USD", "AAPL"] as const;
 const comparisonColors = ["#f59e0b", "#60a5fa", "#34d399"] as const;
 const timeframes: readonly Timeframe[] = ["5m", "1h", "4h", "1D"];
@@ -322,6 +421,11 @@ function sourceIndexAtOrBefore(source: readonly Candle[], timestamp: number): nu
     else { result = middle; low = middle + 1; }
   }
   return result;
+}
+
+/** Floors by candle close time so a synchronized higher-timeframe bar is not exposed while still forming. */
+function completedSourceIndexAtOrBefore(source: readonly Candle[], availableThrough: number, timeframe: Timeframe): number {
+  return sourceIndexAtOrBefore(source, availableThrough - intervalFor(timeframe));
 }
 
 /**
@@ -639,7 +743,7 @@ const ChartPanel = forwardRef<ChartPanelHandle, ChartPanelProps>(function ChartP
   const [crosshairTime, setCrosshairTime] = useState<number | null>(null);
   const [visibleTimeRange, setVisibleTimeRange] = useState<{ readonly from: number | null; readonly to: number | null } | null>(null);
 
-  const publish = useCallback((target = chartRef.current, replayStatus = snapshot.replayStatus, replaySourceLength = snapshot.replaySourceLength, replayStartIndex = snapshot.replayStartIndex): void => {
+  const publish = useCallback((target = chartRef.current, replayStatus = replayRef.current?.getStatus() ?? snapshot.replayStatus, replaySourceLength = snapshot.replaySourceLength, replayStartIndex = snapshot.replayStartIndex): void => {
     if (target === null) return;
     const workspace = withoutComparisonSeries(target.serializeWorkspace());
     if (!comparisonActiveRef.current) canonicalWorkspaceRef.current = workspace;
@@ -1074,7 +1178,7 @@ const ChartPanel = forwardRef<ChartPanelHandle, ChartPanelProps>(function ChartP
     finally { replayUnsubscribeRef.current?.(); replayUnsubscribeRef.current = null; replay.dispose(); replayRef.current = null; replaySourceRef.current = null; }
   }, [onNotice, publish, snapshot.replaySourceLength, snapshot.replayStartIndex]);
 
-  const syncReplayPosition = useCallback((status: ReplayStatus): void => {
+  const syncReplayPosition = useCallback((status: ReplayStatus, sourceTimeframe: Timeframe): void => {
     const target = chartRef.current;
     if (target === null) return;
     if (status.state === "idle" || status.state === "disposed" || status.state === "error") {
@@ -1083,11 +1187,9 @@ const ChartPanel = forwardRef<ChartPanelHandle, ChartPanelProps>(function ChartP
     }
     if (status.currentTimestamp === null) return;
     const source = replaySourceRef.current ?? target.getData();
-    const index = sourceIndexAtOrBefore(source, status.currentTimestamp);
-    if (index < 0) {
-      if (replayRef.current !== null) exitReplay();
-      return;
-    }
+    const sourceAvailableThrough = status.currentTimestamp + intervalFor(sourceTimeframe);
+    const index = completedSourceIndexAtOrBefore(source, sourceAvailableThrough, panel.timeframe);
+    if (index < 0) return;
     const timestamp = source[index]!.time;
     let replay = replayRef.current;
     if (replay === null) {
@@ -1095,17 +1197,20 @@ const ChartPanel = forwardRef<ChartPanelHandle, ChartPanelProps>(function ChartP
       replay = replayRef.current;
     }
     if (replay === null) return;
-    if (replay.getStatus().currentIndex !== index) replay.seekToBar(index);
+    const synchronizedStatus = replay.getStatus();
+    if (synchronizedStatus.state === "idle" || synchronizedStatus.state === "disposed" || synchronizedStatus.state === "error") return;
+    if (synchronizedStatus.currentIndex !== index) replay.seekToBar(index);
     if (replay.getStatus().speed !== status.speed) replay.setSpeed(status.speed);
     if (status.state === "playing" || status.state === "completed") replay.play();
     else replay.pause();
-  }, [enterReplay, exitReplay]);
+  }, [enterReplay, exitReplay, panel.timeframe]);
 
   useImperativeHandle(ref, () => ({
     getChart: () => chartRef.current,
     serializeWorkspace: serializeCanonicalWorkspace,
     refresh: () => publish(),
     getSnapshot: () => snapshot,
+    getReplayStatus: () => replayRef.current?.getStatus() ?? snapshot.replayStatus,
     replaceMarketData,
     restoreWorkspace,
     enterReplay,
@@ -1148,7 +1253,7 @@ const ChartPanel = forwardRef<ChartPanelHandle, ChartPanelProps>(function ChartP
   }, []);
 
   const visibleRangeLabel = visibleTimeRange === null || visibleTimeRange.from === null || visibleTimeRange.to === null ? "empty" : `${visibleTimeRange.from}:${visibleTimeRange.to}`;
-  return <article ref={rootRef} className={`${styles.multiChartPanel} ${active ? styles.multiChartPanelActive : ""}`} onPointerDown={() => onActivate(panel.panelId)} data-panel-id={panel.panelId} data-studio-chart-ready={String(initializedRef.current && chartRef.current !== null)} data-crosshair-time={crosshairTime === null ? "" : String(crosshairTime)} data-visible-time-range={visibleRangeLabel} data-replay-cutoff={snapshot.replayStatus.currentTimestamp === null ? "" : String(snapshot.replayStatus.currentTimestamp)} data-replay-speed={String(snapshot.replayStatus.speed)} data-replay-visible-latest={snapshot.replayVisibleLatest === null ? "" : String(snapshot.replayVisibleLatest)}>
+  return <article ref={rootRef} className={`${styles.multiChartPanel} ${active ? styles.multiChartPanelActive : ""}`} onPointerDown={() => onActivate(panel.panelId)} data-panel-id={panel.panelId} data-studio-chart-ready={String(initializedRef.current && chartRef.current !== null)} data-crosshair-time={crosshairTime === null ? "" : String(crosshairTime)} data-visible-time-range={visibleRangeLabel} data-replay-source-length={String(snapshot.replaySourceLength)} data-replay-cutoff={snapshot.replayStatus.currentTimestamp === null ? "" : String(snapshot.replayStatus.currentTimestamp)} data-replay-speed={String(snapshot.replayStatus.speed)} data-replay-visible-latest={snapshot.replayVisibleLatest === null ? "" : String(snapshot.replayVisibleLatest)}>
     <header className={styles.multiPanelHeader}><button type="button" className={styles.panelSelect} aria-label={`Activate ${panel.panelId}`} aria-pressed={active} onClick={() => onActivate(panel.panelId)}>{panel.panelId} · {panel.symbol} · {panel.timeframe}</button><span>{snapshot.indicators.length} indicators</span><span>{snapshot.drawings.length} drawings</span><span aria-label={`UTC crosshair for ${panel.panelId}`}>{crosshairTime === null ? "Crosshair —" : `Crosshair ${new Date(crosshairTime).toISOString()}`}</span></header>
     <div className={styles.multiChartCanvas} data-studio-chart-surface="true"><FinancialChart ref={chartHandle} autoSize theme={theme} locale={locale} timeZone="UTC" pricePrecision={2} onChartReady={attachChart} style={{ height: "100%" }} /></div>
   </article>;
@@ -1304,7 +1409,7 @@ export default function MultiChartStudioClient() {
     skipStylePreferenceSaveRef.current = true;
     stylePreferenceWritableWorkspaceRef.current = null;
     try {
-      const raw = window.localStorage.getItem(`${CHART_STYLE_SETTINGS_KEY}:${workspaceId}`);
+      const raw = readStudioStyleExtension(workspaceId);
       const parsed = raw === null ? null : JSON.parse(raw) as unknown;
       const next: Record<string, ChartStylePanelPreference> = {};
       let nextReplayPositionSync = false;
@@ -1755,7 +1860,18 @@ export default function MultiChartStudioClient() {
     if (controller.hasChart(panelId)) controller.removeChart(panelId);
     controller.addChart(panelId, chart);
     setPanelReadyEpoch((value) => value + 1);
-  }, []);
+    if (!replayPositionSync) return;
+    const leaderId = activePanelIdRef.current;
+    const leaderSnapshot = snapshotsRef.current[leaderId];
+    const sourceTimeframe = panels.find((candidate) => candidate.panelId === leaderId)?.timeframe;
+    if (leaderSnapshot === undefined || sourceTimeframe === undefined) return;
+    const status = leaderSnapshot.replayStatus;
+    if (status.currentTimestamp === null || status.state === "idle" || status.state === "disposed" || status.state === "error") return;
+    const recipients = panelId === leaderId ? [...panelRefs.current.entries()] : [[panelId, panelRefs.current.get(panelId)] as const];
+    for (const [recipientId, recipient] of recipients) {
+      if (recipient !== undefined && recipientId !== leaderId) recipient.syncReplayPosition(status, sourceTimeframe);
+    }
+  }, [panels, replayPositionSync]);
 
   useEffect(() => {
     syncControllerRef.current?.setOptions({ crosshair: sync.crosshair, visibleRange: sync.visibleRange });
@@ -1857,11 +1973,10 @@ export default function MultiChartStudioClient() {
 
   useEffect(() => {
     try {
-      const stored = window.localStorage.getItem(WORKSPACES_KEY);
+      const stored = readStudioApplicationStorage();
       if (stored !== null) {
-        const parsed = parseStudioWorkspaceCollection(JSON.parse(stored));
-        const current = parsed.workspaces.find((item) => item.id === parsed.currentId)!;
-        setWorkspaceId(current.id); setWorkspaceName(current.name); setWorkspaceEntries(parsed.workspaces.map((item) => ({ id: item.id, name: item.name }))); applyDocument(current);
+        const current = stored.collection.workspaces.find((item) => item.id === stored.collection.currentId)!;
+        setWorkspaceId(current.id); setWorkspaceName(current.name); setWorkspaceEntries(stored.collection.workspaces.map((item) => ({ id: item.id, name: item.name }))); applyDocument(current);
       } else {
         const legacy = window.localStorage.getItem(LEGACY_WORKSPACE_KEY);
         if (legacy !== null) { const migrated = migrateLegacyWorkspace(JSON.parse(legacy), { id: DEFAULT_WORKSPACE_ID, name: "Migrated workspace" }); applyDocument(migrated); setNotice("Migrated the legacy single-chart workspace without deleting its original storage key."); }
@@ -1947,11 +2062,36 @@ export default function MultiChartStudioClient() {
     }
   }, [collectDocument]);
 
-  const persist = useCallback((document: StudioWorkspaceDocument, all: readonly StudioWorkspaceDocument[]): boolean => {
+  const collectCurrentChartStylePreferences = (): Record<string, ChartStylePanelPreference> => {
+    const livePreferences: Record<string, ChartStylePanelPreference> = { ...chartStylePreferences };
+    for (const [chartId, handle] of panelRefs.current) {
+      const statuses = [handle.getReplayStatus(), handle.getSnapshot().replayStatus, snapshotsRef.current[chartId]?.replayStatus];
+      const observed = statuses
+        .find((candidate) => candidate.currentTimestamp !== null && candidate.state !== "idle" && candidate.state !== "disposed" && candidate.state !== "error");
+      if (observed === undefined) continue;
+      const status = observed;
+      if (status.currentTimestamp === null) continue;
+      const snapshot = handle.getSnapshot();
+      const existing = livePreferences[chartId] ?? { style: snapshot.chartStyle, settings: { [snapshot.chartStyle]: settingsForStyle(snapshot.chartStyle, {}) } };
+      livePreferences[chartId] = { ...existing, replaySourceTimestamp: status.currentTimestamp, replaySpeed: status.speed };
+    }
+    return livePreferences;
+  };
+
+  const persist = useCallback((document: StudioWorkspaceDocument, all: readonly StudioWorkspaceDocument[], extensionOverride?: string | null): boolean => {
     try {
-      window.localStorage.setItem(WORKSPACES_KEY, JSON.stringify({ version: 1, currentId: document.id, workspaces: all }));
+      const previous = readStudioApplicationStorage();
+      const extension = extensionOverride === undefined
+        ? serializeStudioStylePreferences(document.id, collectCurrentChartStylePreferences(), replayPositionSync)
+        : extensionOverride;
+      const experimentalChartStates: Record<string, string> = { ...(previous?.experimentalChartStates ?? {}) };
+      if (extension === null) delete experimentalChartStates[document.id];
+      else experimentalChartStates[document.id] = extension;
+      writeStudioApplicationStorage({ version: 1, currentId: document.id, workspaces: all }, experimentalChartStates);
       const activeChart = document.charts[0]?.workspace;
-      if (activeChart !== undefined) window.localStorage.setItem(LEGACY_WORKSPACE_KEY, JSON.stringify(activeChart));
+      if (activeChart !== undefined) {
+        try { window.localStorage.setItem(LEGACY_WORKSPACE_KEY, JSON.stringify(activeChart)); } catch { /* backup storage is not authoritative after the atomic commit */ }
+      }
       setNotice(`Workspace “${document.name}” saved locally.`);
       adoptPersistedBaseline(document);
       return true;
@@ -1960,15 +2100,17 @@ export default function MultiChartStudioClient() {
       setNotice("Workspace could not be saved. Browser storage may be unavailable or full.");
       return false;
     }
-  }, [adoptPersistedBaseline]);
+  }, [adoptPersistedBaseline, chartStylePreferences, replayPositionSync]);
 
   const saveWorkspace = useCallback((asNew = false): boolean => {
     let named: string;
     try { named = normalizeStudioWorkspaceName(workspaceName); }
     catch (error) { setNotice(error instanceof Error ? error.message : String(error)); return false; }
-    const raw = window.localStorage.getItem(WORKSPACES_KEY);
+    let stored: StudioApplicationStorage | null;
+    try { stored = readStudioApplicationStorage(); }
+    catch { setSaveFailed(true); setNotice("Saved workspace data is invalid; the current workspace remains unchanged."); return false; }
     let all: StudioWorkspaceDocument[] = [];
-    if (raw !== null) { try { all = [...parseStudioWorkspaceCollection(JSON.parse(raw)).workspaces]; } catch { all = []; } }
+    if (stored !== null) all = [...stored.collection.workspaces];
     // Detached / new desks must create a record (current id if free, otherwise allocate) rather than overwrite an unrelated library id.
     const hasBacking = libraryBackingId !== null && all.some((item) => item.id === libraryBackingId) && !asNew;
     const id = asNew || !hasBacking
@@ -1980,7 +2122,6 @@ export default function MultiChartStudioClient() {
     const index = all.findIndex((item) => item.id === id);
     if (index >= 0) all[index] = document; else all.push(document);
     if (!persist(document, all)) return false;
-    if (id !== workspaceId && !writeStudioStylePreferences(id, chartStylePreferences, replayPositionSync)) setNotice("Workspace saved, but its experimental chart-style extension could not be copied to the new workspace id.");
     setWorkspaceId(id); setWorkspaceName(document.name); setWorkspaceEntries(all.map((item) => ({ id: item.id, name: item.name })));
     return true;
   }, [chartStylePreferences, collectDocument, libraryBackingId, panels, persist, replayPositionSync, workspaceId, workspaceName]);
@@ -2148,11 +2289,16 @@ export default function MultiChartStudioClient() {
     const previousSnapshot = snapshotsRef.current[panelId];
     snapshotsRef.current[panelId] = snapshot;
     const replayStatus = snapshot.replayStatus;
-    if (replayPositionSync && panelId === activePanelIdRef.current && !replaySyncApplyingRef.current) {
+    const sourceWasInReplay = previousSnapshot !== undefined
+      && previousSnapshot.replayStatus.state !== "idle"
+      && previousSnapshot.replayStatus.state !== "disposed";
+    const sourceIsInReplay = replayStatus.state !== "idle" && replayStatus.state !== "disposed" && replayStatus.state !== "error";
+    if (replayPositionSync && panelId === activePanelIdRef.current && !replaySyncApplyingRef.current && (sourceIsInReplay || sourceWasInReplay)) {
       replaySyncApplyingRef.current = true;
       try {
+        const sourceTimeframe = panels.find((panel) => panel.panelId === panelId)?.timeframe;
         for (const [recipientId, recipient] of panelRefs.current) {
-          if (recipientId !== panelId) recipient.syncReplayPosition(replayStatus);
+          if (recipientId !== panelId && sourceTimeframe !== undefined) recipient.syncReplayPosition(replayStatus, sourceTimeframe);
         }
       } finally { replaySyncApplyingRef.current = false; }
     }
@@ -2177,7 +2323,7 @@ export default function MultiChartStudioClient() {
     if (panelId !== activePanelIdRef.current) return;
     setActiveSnapshotState(snapshot);
     setDrawingSnapMode(snapshot.drawingSnapMode);
-  }, [chartStylePreferences, markLiveDirty, replayPositionSync]);
+  }, [chartStylePreferences, markLiveDirty, panels, replayPositionSync]);
 
   useEffect(() => { if (scaleMode !== "linear") setNotice(`${scaleModes.find(([mode]) => mode === scaleMode)?.[1] ?? scaleMode} price scale applied without changing financial data.`); }, [scaleMode]);
   useEffect(() => { if (theme !== "dark") setNotice("Light theme applied without recreating the chart."); }, [theme]);
@@ -3000,16 +3146,52 @@ export default function MultiChartStudioClient() {
   };
   const removePanel = (panelId: string): void => { if (panels.length <= 1) return; showConfirm(`Remove ${panelId}`, "Its chart resources will be destroyed.", () => removePanelNow(panelId)); };
 
+  const exportWorkspaceFile = (): void => {
+    try {
+      const named = normalizeStudioWorkspaceName(workspaceName);
+      const document = collectDocument(workspaceId, named);
+      const state = parseExperimentalChartWorkspaceState(
+        serializeStudioStylePreferences(workspaceId, collectCurrentChartStylePreferences(), replayPositionSync),
+        experimentalWorkspaceId(workspaceId),
+      );
+      const payload = { ...document, experimentalChartState: state };
+      const file = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
+      const url = URL.createObjectURL(file);
+      const anchor = window.document.createElement("a");
+      anchor.href = url;
+      anchor.download = `openkline-${named.toLowerCase().replace(/\s+/g, "-")}.json`;
+      anchor.click();
+      URL.revokeObjectURL(url);
+      setNotice(`Exported “${named}” (${document.charts.length} panel${document.charts.length === 1 ? "" : "s"}) with chart style settings.`);
+    } catch (error) { setNotice(error instanceof Error ? error.message : String(error)); }
+  };
+
   const importInputRef = useRef<HTMLInputElement>(null);
   const importWorkspace = (file: File, trigger?: HTMLElement | null): void => {
     void file.text().then((rawText) => {
       try {
+        let importText = rawText;
+        let importedExperimentalState: { readonly sourceWorkspaceId: string; readonly raw: string } | null = null;
+        const importValue = JSON.parse(rawText) as unknown;
+        if (importValue !== null && typeof importValue === "object" && !Array.isArray(importValue) && "experimentalChartState" in importValue) {
+          const envelope = importValue as Record<string, unknown>;
+          const exportDocument = parseStudioWorkspace(importValue);
+          importText = JSON.stringify(exportDocument);
+          if (envelope.experimentalChartState !== null && envelope.experimentalChartState !== undefined) {
+            const state = parseExperimentalChartWorkspaceState(envelope.experimentalChartState, experimentalWorkspaceId(exportDocument.id));
+            if (state.charts.some((entry) => !exportDocument.charts.some((chart) => chart.panelId === entry.chartId))) {
+              throw new Error("Workspace export contains chart state for a missing chart panel.");
+            }
+            importedExperimentalState = { sourceWorkspaceId: exportDocument.id, raw: JSON.stringify(state) };
+          }
+        }
         const prepared = prepareStudioWorkspaceImport({
-          text: rawText,
+          text: importText,
           byteLength: file.size,
           existingIds: workspaceEntries.map((entry) => entry.id),
           existingNames: workspaceEntries.map((entry) => entry.name),
         });
+        if (importedExperimentalState !== null && importedExperimentalState.sourceWorkspaceId !== prepared.document.id) throw new Error("Workspace export identity does not match its experimental extension.");
         const collisionNotes = [
           prepared.idCollision ? "The imported id already exists locally; a new id will be assigned so nothing is overwritten." : null,
           prepared.nameCollision ? "Another saved workspace already uses a similar name; both remain available under different ids." : null,
@@ -3020,12 +3202,11 @@ export default function MultiChartStudioClient() {
           ...collisionNotes,
         ].join(" ");
         showPrompt("Import workspace", message, prepared.suggestedName, (value) => {
-          const storageRaw = window.localStorage.getItem(WORKSPACES_KEY);
+          let stored: StudioApplicationStorage | null;
+          try { stored = readStudioApplicationStorage(); }
+          catch { setNotice("Saved workspace data is invalid; the import was not applied."); return; }
           let all: StudioWorkspaceDocument[] = [];
-          if (storageRaw !== null) {
-            try { all = [...parseStudioWorkspaceCollection(JSON.parse(storageRaw)).workspaces]; }
-            catch { all = []; }
-          }
+          if (stored !== null) all = [...stored.collection.workspaces];
           const named = finalizeStudioWorkspaceImport(
             prepared.document,
             value,
@@ -3035,18 +3216,20 @@ export default function MultiChartStudioClient() {
           // self-declared approval metadata from untrusted JSON.
           const quarantined = quarantineStudioImportedScripts(named);
           const importDocument = parseStudioWorkspace(quarantined.document);
+          const importedExtension = importedExperimentalState === null
+            ? null
+            : rekeyExperimentalChartState(importedExperimentalState.raw, importedExperimentalState.sourceWorkspaceId, importDocument.id);
           const commitImport = (): void => {
-            const storageRawNow = window.localStorage.getItem(WORKSPACES_KEY);
+            let storedNow: StudioApplicationStorage | null;
+            try { storedNow = readStudioApplicationStorage(); }
+            catch { throw new Error("Saved workspace data changed or became invalid; the import was not applied."); }
             let nextAll: StudioWorkspaceDocument[] = [];
-            if (storageRawNow !== null) {
-              try { nextAll = [...parseStudioWorkspaceCollection(JSON.parse(storageRawNow)).workspaces]; }
-              catch { nextAll = []; }
-            }
+            if (storedNow !== null) nextAll = [...storedNow.collection.workspaces];
             if (nextAll.some((item) => item.id === importDocument.id)) {
               throw new Error("Import aborted: the allocated workspace id collided before commit. The current workspace was not changed.");
             }
             nextAll = [...nextAll, importDocument];
-            if (!persist(importDocument, nextAll)) {
+            if (!persist(importDocument, nextAll, importedExtension)) {
               throw new Error("Import validated but browser storage could not be updated. The current workspace was not changed.");
             }
             setWorkspaceEntries(nextAll.map((item) => ({ id: item.id, name: item.name })));
@@ -3108,11 +3291,10 @@ export default function MultiChartStudioClient() {
     });
   };
   const loadWorkspaceNow = (id: string): void => {
-    const raw = window.localStorage.getItem(WORKSPACES_KEY);
-    if (raw === null) return;
     try {
-      const stored = parseStudioWorkspaceCollection(JSON.parse(raw));
-      const document = stored.workspaces.find((item) => item.id === id);
+      const stored = readStudioApplicationStorage();
+      if (stored === null) return;
+      const document = stored.collection.workspaces.find((item) => item.id === id);
       if (document !== undefined) applyDocument(document);
     } catch {
       setNotice("Saved workspace collection is invalid; nothing was changed.");
@@ -3139,14 +3321,13 @@ export default function MultiChartStudioClient() {
       `Choose a new display name for “${currentLabel}”. The workspace id stays the same; charts, drawings, and panels are not rebuilt.`,
       currentLabel,
       (value) => {
-        const raw = window.localStorage.getItem(WORKSPACES_KEY);
-        if (raw === null) throw new Error("No saved workspace library is available to rename.");
-        let stored;
-        try { stored = parseStudioWorkspaceCollection(JSON.parse(raw)); }
+        let stored: StudioApplicationStorage | null;
+        try { stored = readStudioApplicationStorage(); }
         catch { throw new Error("Saved workspace collection is invalid; nothing was renamed."); }
-        const result = renameStudioWorkspaceRecord(stored, targetId, value);
+        if (stored === null) throw new Error("No saved workspace library is available to rename.");
+        const result = renameStudioWorkspaceRecord(stored.collection, targetId, value);
         try {
-          window.localStorage.setItem(WORKSPACES_KEY, JSON.stringify(result.collection));
+          writeStudioApplicationStorage(result.collection, stored.experimentalChartStates);
         } catch {
           throw new Error("Workspace could not be renamed. Browser storage may be unavailable or full.");
         }
@@ -3160,20 +3341,20 @@ export default function MultiChartStudioClient() {
     );
   };
   const deleteWorkspaceNow = (targetId: string, targetName: string): void => {
-    const raw = window.localStorage.getItem(WORKSPACES_KEY);
-    if (raw === null) {
-      setNotice("No saved workspace library entry to delete.");
-      return;
-    }
     try {
-      const stored = parseStudioWorkspaceCollection(JSON.parse(raw));
-      const result = deleteStudioWorkspaceRecord(stored, targetId);
+      const stored = readStudioApplicationStorage();
+      if (stored === null) {
+        setNotice("No saved workspace library entry to delete.");
+        return;
+      }
+      const result = deleteStudioWorkspaceRecord(stored.collection, targetId);
       if (result.collection === null) {
         try { window.localStorage.removeItem(WORKSPACES_KEY); }
         catch {
           setNotice("Workspace could not be deleted. Browser storage may be unavailable or full.");
           return;
         }
+        try { window.localStorage.removeItem(`${CHART_STYLE_SETTINGS_KEY}:${targetId}`); } catch { /* legacy orphan cleanup is best effort */ }
         setWorkspaceEntries([]);
         if (result.detachLiveWorkspace) {
           setWorkspaceId(allocateStudioWorkspaceId([], "workspace"));
@@ -3184,7 +3365,7 @@ export default function MultiChartStudioClient() {
         return;
       }
       try {
-        window.localStorage.setItem(WORKSPACES_KEY, JSON.stringify(result.collection));
+        writeStudioApplicationStorage(result.collection, stored.experimentalChartStates);
       } catch {
         setNotice("Workspace could not be deleted. Browser storage may be unavailable or full.");
         return;
@@ -3220,19 +3401,15 @@ export default function MultiChartStudioClient() {
     let named: string;
     try { named = normalizeStudioWorkspaceName(`${workspaceName} copy`); }
     catch (error) { setNotice(error instanceof Error ? error.message : String(error)); return; }
-    const raw = window.localStorage.getItem(WORKSPACES_KEY);
+    let stored: StudioApplicationStorage | null;
+    try { stored = readStudioApplicationStorage(); }
+    catch { setNotice("Saved workspace data is invalid; nothing was duplicated."); return; }
     let all: StudioWorkspaceDocument[] = [];
-    if (raw !== null) {
-      try { all = [...parseStudioWorkspaceCollection(JSON.parse(raw)).workspaces]; }
-      catch { all = []; }
-    }
+    if (stored !== null) all = [...stored.collection.workspaces];
     const id = allocateStudioWorkspaceId(all.map((item) => item.id), "copy");
     const document = collectDocument(id, named);
     const next = [...all, document];
     if (!persist(document, next)) return;
-    if (!writeStudioStylePreferences(id, chartStylePreferences, replayPositionSync)) {
-      setNotice("Workspace duplicated, but its experimental chart-style extension could not be copied to the new workspace id.");
-    }
     setWorkspaceId(id);
     setWorkspaceName(document.name);
     setWorkspaceEntries(next.map((item) => ({ id: item.id, name: item.name })));
@@ -3315,7 +3492,7 @@ export default function MultiChartStudioClient() {
       <label>{text("timeframe")}<select aria-label="Active timeframe" value={activePanel.timeframe} disabled={replayActive} onChange={(event) => changeActiveTimeframe(event.target.value as Timeframe)}>{timeframes.map((timeframe) => <option key={timeframe}>{timeframe}</option>)}</select></label>
       <div className={styles.topActions} role="group" aria-label={text("workspaceActions")} onFocusCapture={(event) => {
         if (window.matchMedia("(max-width: 640px)").matches && event.target instanceof HTMLElement) revealFocusedWorkspaceControl(event.currentTarget, event.target);
-      }}><button type="button" onClick={(event) => newWorkspace(event.currentTarget)}>{text("new")}</button><button type="button" onClick={() => { void saveWorkspace(false); }} disabled={workspaceSaveDisabled}>{text("save")}</button><button type="button" onClick={() => { void saveWorkspace(true); }} disabled={workspaceSaveDisabled}>{text("saveAs")}</button><button type="button" onClick={(event) => renameWorkspace(event.currentTarget)} disabled={workspaceSaveDisabled}>{text("rename")}</button><button type="button" onClick={duplicateWorkspace} disabled={workspaceSaveDisabled}>{text("duplicate")}</button><button type="button" onClick={(event) => deleteWorkspace(event.currentTarget)}>{text("delete")}</button><button type="button" onClick={(event) => loadWorkspace(workspaceId, event.currentTarget)}>{text("load")}</button><select aria-label="Workspace" value={workspaceEntries.some((entry) => entry.id === workspaceId) ? workspaceId : ""} onChange={(event) => { if (event.target.value !== "") loadWorkspace(event.target.value, event.currentTarget); }}>{workspaceEntries.some((entry) => entry.id === workspaceId) ? null : <option value="" disabled>{workspaceEntries.length === 0 ? "No saved workspaces" : "Unsaved desk"}</option>}{workspaceEntries.map((entry) => <option key={entry.id} value={entry.id}>{entry.id === workspaceId ? studioWorkspaceSelectorLabel({ id: entry.id, name: workspaceName }, workspaceEntries.map((candidate) => candidate.id === workspaceId ? { id: workspaceId, name: workspaceName } : candidate)) : studioWorkspaceSelectorLabel(entry, workspaceEntries)}</option>)}</select><input aria-label="Workspace name" value={workspaceName} onChange={(event) => setWorkspaceName(event.target.value)} /><output aria-label="Workspace save status" data-workspace-save-status={currentSaveStatus} data-workspace-library-id={libraryBackingId ?? ""} data-workspace-save-failed={saveFailed ? "true" : "false"}>{describeStudioWorkspaceSaveStatus(currentSaveStatus, workspaceName)}</output><button type="button" aria-label={text("export")} onClick={() => { try { const named = normalizeStudioWorkspaceName(workspaceName); const document = collectDocument(workspaceId, named); const file = new Blob([JSON.stringify(document, null, 2)], { type: "application/json" }); const url = URL.createObjectURL(file); const anchor = window.document.createElement("a"); anchor.href = url; anchor.download = `openkline-${named.toLowerCase().replace(/\s+/g, "-")}.json`; anchor.click(); URL.revokeObjectURL(url); setNotice(`Exported “${named}” (${document.charts.length} panel${document.charts.length === 1 ? "" : "s"}).`); } catch (error) { setNotice(error instanceof Error ? error.message : String(error)); } }}>{text("export")}</button><button type="button" aria-label={text("import")} onClick={(event) => { dialogTriggerRef.current = event.currentTarget; importInputRef.current?.click(); }}>{text("import")}</button><input ref={importInputRef} type="file" accept="application/json,.json" hidden aria-label="Workspace import file" onChange={(event) => { const file = event.target.files?.[0]; if (file !== undefined) importWorkspace(file, dialogTriggerRef.current); event.currentTarget.value = ""; }} /></div>
+      }}><button type="button" onClick={(event) => newWorkspace(event.currentTarget)}>{text("new")}</button><button type="button" onClick={() => { void saveWorkspace(false); }} disabled={workspaceSaveDisabled}>{text("save")}</button><button type="button" onClick={() => { void saveWorkspace(true); }} disabled={workspaceSaveDisabled}>{text("saveAs")}</button><button type="button" onClick={(event) => renameWorkspace(event.currentTarget)} disabled={workspaceSaveDisabled}>{text("rename")}</button><button type="button" onClick={duplicateWorkspace} disabled={workspaceSaveDisabled}>{text("duplicate")}</button><button type="button" onClick={(event) => deleteWorkspace(event.currentTarget)}>{text("delete")}</button><button type="button" onClick={(event) => loadWorkspace(workspaceId, event.currentTarget)}>{text("load")}</button><select aria-label="Workspace" value={workspaceEntries.some((entry) => entry.id === workspaceId) ? workspaceId : ""} onChange={(event) => { if (event.target.value !== "") loadWorkspace(event.target.value, event.currentTarget); }}>{workspaceEntries.some((entry) => entry.id === workspaceId) ? null : <option value="" disabled>{workspaceEntries.length === 0 ? "No saved workspaces" : "Unsaved desk"}</option>}{workspaceEntries.map((entry) => <option key={entry.id} value={entry.id}>{entry.id === workspaceId ? studioWorkspaceSelectorLabel({ id: entry.id, name: workspaceName }, workspaceEntries.map((candidate) => candidate.id === workspaceId ? { id: workspaceId, name: workspaceName } : candidate)) : studioWorkspaceSelectorLabel(entry, workspaceEntries)}</option>)}</select><input aria-label="Workspace name" value={workspaceName} onChange={(event) => setWorkspaceName(event.target.value)} /><output aria-label="Workspace save status" data-workspace-save-status={currentSaveStatus} data-workspace-library-id={libraryBackingId ?? ""} data-workspace-save-failed={saveFailed ? "true" : "false"}>{describeStudioWorkspaceSaveStatus(currentSaveStatus, workspaceName)}</output><button type="button" aria-label={text("export")} onClick={exportWorkspaceFile}>{text("export")}</button><button type="button" aria-label={text("import")} onClick={(event) => { dialogTriggerRef.current = event.currentTarget; importInputRef.current?.click(); }}>{text("import")}</button><input ref={importInputRef} type="file" accept="application/json,.json" hidden aria-label="Workspace import file" onChange={(event) => { const file = event.target.files?.[0]; if (file !== undefined) importWorkspace(file, dialogTriggerRef.current); event.currentTarget.value = ""; }} /></div>
     </header>
     <section className={styles.toolbar} aria-label={text("chartTools")} data-drawing-toolbar-panel={activePanel.panelId} data-active-drawing-tool={activeSnapshot.activeDrawingTool ?? ""}>
       <div className={styles.toolGroup} aria-label={text("chartType")}><ChartStyleSelectorHost value={activeSnapshot.chartStyle} settings={activeStyleSettings} theme={theme} direction={applicationLocale === "fa-IR" ? "rtl" : "ltr"} label={text("chartType")} onSelect={selectChartStyle} onSettingsChange={updateChartStyleSettings} /><button type="button" onClick={() => { activeHandle?.getChart()?.fitContent(); }} >{text("fit")}</button><button type="button" onClick={() => activeHandle?.getChart()?.resetView()}>{text("reset")}</button></div>

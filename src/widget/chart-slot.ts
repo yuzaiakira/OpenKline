@@ -436,7 +436,12 @@ export class ChartSlot {
     this.subscribe("dataUpdated", (event) => {
       this.hasData = this.chart.getData().length > 0;
       this.emptyElement.hidden = this.hasData;
-      if (!this.syncingPresentation && (event.kind === "set" || event.kind === "update")) {
+      // Chart replay emits the visible prefix through the ordinary dataUpdated
+      // event. The replay controller owns that temporary view; adopting it as
+      // new authoritative data would shrink the presentation source and make
+      // the replay binding stale. True provider updates resume after exit,
+      // when replayApi has been released.
+      if (!this.syncingPresentation && this.replayApi === null && (event.kind === "set" || event.kind === "update")) {
         if (event.kind === "set") this.adoptInstalledData(this.chart.getData());
         else {
           const next = this.findSourceCandle(event.time);

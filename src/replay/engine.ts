@@ -140,6 +140,11 @@ export class ReplayEngine implements ReplayApi {
     if (!Number.isInteger(index) || index < 0 || index >= this.source.length) {
       throw new ReplayValidationError(`Replay bar index must be an integer between 0 and ${Math.max(0, this.source.length - 1)}`);
     }
+    // Repeated slider or synchronized requests for the current source bar do
+    // not change the causal prefix. Keep the existing playback schedule and
+    // avoid rebuilding indicators, geometry and overlays for an identical
+    // cursor.
+    if (index === this.currentIndex) return;
     const wasPlaying = this.state === "playing";
     this.clearTimer();
     this.setCursor(index);

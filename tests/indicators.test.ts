@@ -10,6 +10,8 @@ import {
 } from "../src/index.js";
 import { shareIndicatorInputView } from "../src/indicators/engine.js";
 import { smaDefinition } from "../src/indicators/builtins.js";
+import { FinancialTransformationEngine } from "../src/experimental/financial-transformations.js";
+import { createTimeAlignedFinancialResult, equivolumeWidths, FinancialDisplayDomain } from "../src/experimental/financial-display-domain.js";
 
 const registry = createDefaultIndicatorRegistry();
 
@@ -38,6 +40,8 @@ function assertIndicatorResultsClose(actual: IndicatorResult, expected: Indicato
     const reference = expected.outputs[outputIndex];
     assert.ok(reference, `${label} output ${outputIndex} exists`);
     assert.equal(output.id, reference.id, `${label} output id`);
+    assert.equal(output.kind, reference.kind, `${label} output kind`);
+    assert.equal(output.bandRole, reference.bandRole, `${label} output band role`);
     assert.equal(output.points.length, reference.points.length, `${label} output point count`);
     output.points.forEach((point, pointIndex) => {
       const expectedPoint = reference.points[pointIndex];
@@ -640,6 +644,123 @@ test("compact built-in storage stays equivalent across append, replacement, corr
     reference.dispose();
     instance.dispose();
   }
+});
+
+test("each built-in indicator keeps correct source outputs and display mappings through mutation and replay across every financial domain", () => {
+  const initial = candles(Array.from({ length: 48 }, (_, index) => 90 + Math.sin(index / 3.4) * 4 + index * 0.11));
+  const domainSettings = [
+    { name: "renko-fixed", settings: { kind: "renko", brickSize: 1.25, reversalBricks: 2, showDeveloping: true } },
+    { name: "kagi", settings: { kind: "kagi", reversal: 1.25, reversalMode: "absolute", source: "high-low" } },
+    { name: "line-break", settings: { kind: "line-break", lineCount: 3, showDeveloping: true } },
+    { name: "point-and-figure", settings: { kind: "point-and-figure", boxSize: 0.5, reversalBoxes: 3, source: "high-low" } },
+    { name: "range-bars", settings: { kind: "range-bars", range: 1.5, showDeveloping: true } },
+    { name: "renko-atr", settings: { kind: "renko", brickSize: "atr", atrPeriod: 7, reversalBricks: 2, showDeveloping: true } },
+  ] as const;
+  const definitions = registry.listMetadata();
+  assert.equal(definitions.length, 29);
+  let verifiedOutputs = 0;
+  let verifiedMappings = 0;
+
+  for (const metadata of definitions) {
+    const parameters = Object.fromEntries(metadata.parameters.map((parameter) => [
+      parameter.name,
+      parameter.name === "anchorTime" ? initial[0]!.time : parameter.defaultValue ?? parameter.values?.[0] ?? parameter.min ?? 0,
+    ]));
+    const instance = registry.create(metadata.id, parameters);
+    let current = [...initial];
+    instance.setInput(current);
+
+    const verify = (label: string): void => {
+      const expected = registry.create(metadata.id, parameters);
+      expected.setInput(current);
+      const actualResult = instance.getResult();
+      const expectedResult = expected.getResult();
+      assertIndicatorResultsClose(actualResult, expectedResult, `${metadata.id} ${label}`);
+      for (const output of actualResult.outputs) {
+        verifiedOutputs += 1;
+        const sourceIndexByTime = new Map(current.map((candle, index) => [candle.time, index]));
+        const displayDomains: Array<{ name: string; domain: FinancialDisplayDomain }> = [];
+        const timeAligned = createTimeAlignedFinancialResult(current);
+        displayDomains.push({ name: "standard", domain: new FinancialDisplayDomain(timeAligned, { mode: "time-aligned" }) });
+        displayDomains.push({ name: "equivolume", domain: new FinancialDisplayDomain(timeAligned, { mode: "variable-width", widths: equivolumeWidths(timeAligned, current) }) });
+        for (const configuration of domainSettings) {
+          const engine = new FinancialTransformationEngine(configuration.settings);
+          const financial = engine.setData(current);
+          displayDomains.push({ name: configuration.name, domain: new FinancialDisplayDomain(financial) });
+          engine.dispose();
+        }
+        for (const { name, domain } of displayDomains) {
+          for (const point of output.points) {
+            const sourceIndex = sourceIndexByTime.get(point.time);
+            assert.notEqual(sourceIndex, undefined, `${metadata.id}/${output.id}/${name} source timestamp`);
+            const mapped = domain.sourceToDisplayRange(sourceIndex!);
+            if (mapped !== null) {
+              assert.ok(mapped.from >= 0 && mapped.to >= mapped.from && mapped.to < domain.length, `${metadata.id}/${output.id}/${name} display range`);
+              const elements = domain.elements.slice(mapped.from, mapped.to + 1);
+              assert.ok(elements.some((element) => element.sourceStartIndex <= sourceIndex! && element.sourceEndIndex >= sourceIndex!), `${metadata.id}/${output.id}/${name} source overlap`);
+            }
+            verifiedMappings += 1;
+          }
+        }
+      }
+      expected.dispose();
+    };
+
+    verify("initial");
+    const appended = { ...current.at(-1)!, time: current.at(-1)!.time + 60_000, close: current.at(-1)!.close + 0.35, high: current.at(-1)!.high + 0.35 };
+    current.push(appended);
+    instance.update(appended);
+    verify("append");
+    const replacement = { ...current.at(-1)!, close: current.at(-1)!.close - 0.22, high: current.at(-1)!.high };
+    current[current.length - 1] = replacement;
+    instance.update(replacement);
+    verify("latest replacement");
+
+    for (const [label, index, delta] of [["early correction", 2, 0.7], ["middle correction", 24, -0.55], ["recent correction", current.length - 2, 0.3]] as const) {
+      const existing = current[index]!;
+      const corrected = { ...existing, close: existing.close + delta, high: Math.max(existing.high, existing.close + delta), low: Math.min(existing.low, existing.close + delta) };
+      current[index] = corrected;
+      instance.update(corrected);
+      verify(label);
+    }
+
+    const insertionIndex = 19;
+    const prior = current[insertionIndex - 1]!;
+    const next = current[insertionIndex]!;
+    const inserted = { time: Math.floor((prior.time + next.time) / 2), open: prior.close, high: Math.max(prior.close, next.close) + 0.4, low: Math.min(prior.close, next.close) - 0.4, close: (prior.close + next.close) / 2, volume: 240 };
+    current.splice(insertionIndex, 0, inserted);
+    instance.update(inserted);
+    verify("historical insertion");
+
+    for (const prefixLength of [1, 5, 17, 33, current.length]) {
+      const prefix = current.slice(0, prefixLength);
+      instance.setInput(prefix);
+      const saved = current;
+      current = prefix;
+      verify(`replay prefix ${prefixLength}`);
+      current = saved;
+    }
+    instance.setInput(current);
+    verify("replay restore");
+    instance.dispose();
+  }
+
+  assert.ok(verifiedOutputs >= 29 * 8);
+  assert.ok(verifiedMappings > verifiedOutputs * 10);
+  const expected = registry.create("SMA", { period: 3 });
+  expected.setInput(initial);
+  const reference = expected.getResult();
+  const missingOutput = { ...reference, outputs: reference.outputs.slice(1) };
+  assert.throws(() => assertIndicatorResultsClose(missingOutput, reference, "negative-control missing output"));
+  const changedTime = { ...reference, outputs: reference.outputs.map((output, index) => index === 0 ? { ...output, points: output.points.map((point, pointIndex) => pointIndex === 0 ? { ...point, time: point.time + 1 } : point) } : output) };
+  assert.throws(() => assertIndicatorResultsClose(changedTime, reference, "negative-control timestamp"));
+  const changedValue = { ...reference, outputs: reference.outputs.map((output, index) => index === 0 ? { ...output, points: output.points.map((point, pointIndex) => pointIndex === output.points.length - 1 && point.value !== null ? { ...point, value: point.value + 100 } : point) } : output) };
+  assert.throws(() => assertIndicatorResultsClose(changedValue, reference, "negative-control value"));
+  const prefixOnly = registry.create("SMA", { period: 3 });
+  prefixOnly.setInput(initial.slice(0, 12));
+  assert.throws(() => assertIndicatorResultsClose(reference, prefixOnly.getResult(), "negative-control future output"));
+  expected.dispose();
+  prefixOnly.dispose();
 });
 
 test("a modified built-in definition does not inherit trusted internal result ownership", () => {

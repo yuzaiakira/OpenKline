@@ -88,6 +88,24 @@ test("ReplayEngine supports irregular timestamp seeks, boundaries, and completio
   assert.throws(() => engine.seekToTimestamp(2.5), ReplayValidationError);
 });
 
+test("ReplayEngine treats a repeated source position as a no-op", () => {
+  const scheduler = new FakeScheduler();
+  const cursors: number[] = [];
+  const states: string[] = [];
+  const engine = new ReplayEngine({ source, scheduler, onCursorChange: ({ index }) => { if (index !== null) cursors.push(index); } });
+  engine.subscribe((status) => states.push(status.state));
+  engine.start();
+  engine.seekToBar(1);
+  engine.play();
+  const scheduledBefore = scheduler.pending;
+  const delayCountBefore = scheduler.delays.length;
+  engine.seekToBar(1);
+  assert.equal(scheduler.pending, scheduledBefore);
+  assert.equal(scheduler.delays.length, delayCountBefore);
+  assert.deepEqual(cursors, [0, 1]);
+  assert.deepEqual(states, ["ready", "paused", "playing"]);
+});
+
 test("ReplayEngine playback uses an injectable scheduler and supports speed changes", () => {
   const scheduler = new FakeScheduler();
   const states: string[] = [];

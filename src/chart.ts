@@ -30,6 +30,7 @@ import type { ReplayApi, ReplayCursor, ReplayOptions, ReplayStatus } from "./rep
 import { MarketReplayController, type MarketReplayControllerOptions, type MarketReplaySnapshot, type MarketReplayState } from "./replay/market-replay-controller.js";
 import { registerInteractiveDrawingCancellation } from "./internal/drawing-cancellation.js";
 import { registerChartIndicatorOutputReader, unregisterChartIndicatorOutputReader } from "./internal/chart-indicator-output-access.js";
+import { registerChartSourceDataReader, unregisterChartSourceDataReader } from "./internal/chart-source-data-access.js";
 import { registerChartPresentationMutationRunner, unregisterChartPresentationMutationRunner } from "./internal/chart-presentation-mutation.js";
 import type { ExtensionHandle, OpenKlineExtension } from "./extensions/types.js";
 import type {
@@ -382,6 +383,7 @@ export class Chart {
   private orderFlowWorkspaceReference: import("./workspace.js").WorkspaceOrderFlow | null = null;
   private orderFlowRevision = 0;
   private chartDataRevision = 0;
+  private rawCandleRevision = 0;
   private footprintRenderCache: FootprintRenderCache | null = null;
   private cvdCalculator: CumulativeVolumeDeltaCalculator | null = null;
   private cvdCalculatorOptionsKey: string | null = null;
@@ -497,6 +499,22 @@ export class Chart {
         points: output.points,
       }));
     }));
+    registerChartSourceDataReader(this, () => ({
+      revision: this.rawCandleRevision,
+      length: this.rawCandles.length,
+      getSnapshot: () => this.rawCandles,
+      getCandleAtTime: (time) => {
+        let low = 0;
+        let high = this.rawCandles.length;
+        while (low < high) {
+          const middle = (low + high) >>> 1;
+          if (this.rawCandles[middle]!.time < time) low = middle + 1;
+          else high = middle;
+        }
+        const candle = this.rawCandles[low];
+        return candle?.time === time ? candle : null;
+      },
+    }));
     this.priceScale = normalizePriceScaleOptions(options.priceScale);
     this.interaction = resolveInteraction(options.interaction);
     this.width = options.width ?? container.clientWidth;
@@ -552,6 +570,7 @@ export class Chart {
         finally { performance.measure("openkline.largeData.chart." + name, { start, duration: performance.now() - start }); }
       };
       this.rawCandles = candles;
+      this.rawCandleRevision += 1;
       if (this.corporateActionDataset !== null && this.corporateActionMode !== "raw") {
         timed("corporateAdjustment", () => this.applyCorporateActionDisplay(false));
         this.rawCandlesSharedWithModel = false;
@@ -1412,6 +1431,7 @@ export class Chart {
       this.model.setSeriesData(item.id, item.data as SeriesData);
       if (this.model.isPrimaryCandleSeries(item.id)) this.rawCandles = item.data.map((point) => ({ ...(point as Candle) }));
     }
+    this.rawCandleRevision += 1;
     if (parsed.corporateActions !== undefined) {
       this.corporateActionWorkspaceReference = { ...parsed.corporateActions };
       const sameSource = attachedCorporateActions !== null
@@ -3408,6 +3428,7 @@ export class Chart {
     }
     this.destroying = true;
     unregisterChartIndicatorOutputReader(this);
+    unregisterChartSourceDataReader(this);
     unregisterChartPresentationMutationRunner(this);
     const cleanupErrors: unknown[] = [];
     try { this.emit("chartDestroy", { timestamp: Date.now() }); } catch (error) { cleanupErrors.push(error); }
@@ -4954,6 +4975,7 @@ export class Chart {
     const owned = candles.map((candle) => ({ ...candle }));
     validateCandles(owned);
     this.rawCandles = owned;
+    if (this.chartPresentationMutationDepth === 0) this.rawCandleRevision += 1;
     this.rawCandlesSharedWithModel = true;
     this.applyCorporateActionDisplay(false);
   }
@@ -4965,13 +4987,18 @@ export class Chart {
       // canonical source with the same timestamp semantics instead of asking
       // the model for an O(N) defensive snapshot on every realtime tick.
       if (!this.rawCandlesSharedWithModel) upsertRawCandleInPlace(this.rawCandles, candle);
+      if (this.chartPresentationMutationDepth === 0) this.rawCandleRevision += 1;
       return;
     }
-    if (this.corporateActionMode === "split-adjusted" && this.tryUpdateSplitAdjustedCandle(candle)) return;
+    if (this.corporateActionMode === "split-adjusted" && this.tryUpdateSplitAdjustedCandle(candle)) {
+      if (this.chartPresentationMutationDepth === 0) this.rawCandleRevision += 1;
+      return;
+    }
     const next = [...this.rawCandles];
     upsertRawCandleInPlace(next, candle);
     const preservedViewport = this.model.isFollowingLatest() ? undefined : this.model.getViewportState();
     this.rawCandles = next;
+    if (this.chartPresentationMutationDepth === 0) this.rawCandleRevision += 1;
     this.rawCandlesSharedWithModel = false;
     this.applyCorporateActionDisplay(false, preservedViewport);
   }
@@ -5920,6 +5947,7 @@ export class Chart {
         ? snapshot.completedCandles.map(({ instrumentId: _instrumentId, ...candle }) => candle)
         : snapshot.completedCandles.filter((candle) => candle.instrumentId === instrumentId).map(({ instrumentId: _instrumentId, ...candle }) => candle);
       this.rawCandles = candles.map((candle) => ({ ...candle }));
+      this.rawCandleRevision += 1;
       this.model.setData(this.rawCandles);
       this.rawCandlesSharedWithModel = false;
       this.chartDataRevision += 1;
@@ -5971,6 +5999,7 @@ export class Chart {
     this.marketReplayApplying = true;
     try {
       this.rawCandles = candles.map((candle) => ({ ...candle }));
+      this.rawCandleRevision += 1;
       this.model.setData(this.rawCandles);
       this.rawCandlesSharedWithModel = false;
       this.chartDataRevision += 1;
@@ -6036,11 +6065,32 @@ export class Chart {
     this.invalidateVolumeAnalytics();
     this.refreshCvdSeries();
     this.model.resetView();
-    const isSequentialAppend = cursor.index !== null
-      && this.replayCursorIndex !== null
-      && cursor.index === this.replayCursorIndex + 1;
-    const visibleLastCandle = isSequentialAppend ? this.model.allCandles.at(-1) : undefined;
-    if (visibleLastCandle === undefined) {
+    const previousCursorIndex = this.replayCursorIndex;
+    const forwardDistance = cursor.index === null || previousCursorIndex === null ? 0 : cursor.index - previousCursorIndex;
+    const hasWorkerIndicators = [...this.indicators.values()].some((state) => state.worker !== undefined);
+    // Feeding every intervening candle preserves exact state while avoiding a
+    // full prefix rebuild for short forward seeks. Larger/backward seeks and
+    // worker-backed scripts still use source-prefix reconstruction.
+    const canAdvanceIncrementally = forwardDistance > 0 && forwardDistance <= 16 && !hasWorkerIndicators;
+    if (canAdvanceIncrementally && previousCursorIndex !== null && cursor.index !== null) {
+      const visibleCandles = this.model.allCandles;
+      for (let sourceIndex = previousCursorIndex + 1; sourceIndex <= cursor.index; sourceIndex += 1) {
+        const candle = visibleCandles[sourceIndex];
+        if (candle === undefined) throw new Error("Replay prefix is missing an intervening source candle");
+        this.refreshIndicatorsFromUpdate(candle, true);
+        this.refreshSessionAnalysisFromUpdate(candle);
+        this.evaluateReplayAlerts(candle, "append");
+      }
+      this.refreshMultiTimeframe();
+    } else if (forwardDistance === 1 && hasWorkerIndicators) {
+      const visibleLastCandle = this.model.allCandles.at(-1);
+      if (visibleLastCandle === undefined) throw new Error("Replay prefix is missing its latest source candle");
+      this.refreshIndicatorsFromUpdate(visibleLastCandle, true);
+      this.refreshMultiTimeframe();
+      this.refreshSessionAnalysisFromUpdate(visibleLastCandle);
+      this.refreshWorkerIndicatorsFromUpdate(visibleLastCandle);
+      this.evaluateReplayAlerts(visibleLastCandle, "append");
+    } else {
       this.refreshIndicatorsFromInput();
       this.refreshMultiTimeframe();
       this.refreshSessionAnalysisFromInput();
@@ -6048,12 +6098,6 @@ export class Chart {
       this.alertEngine.reset("replay", true);
       const visibleCandles = this.model.allCandles;
       visibleCandles.forEach((candle, index) => this.evaluateReplayAlerts(candle, index === 0 ? "seed" : "append"));
-    } else {
-      this.refreshIndicatorsFromUpdate(visibleLastCandle, true);
-      this.refreshMultiTimeframe();
-      this.refreshSessionAnalysisFromUpdate(visibleLastCandle);
-      this.refreshWorkerIndicatorsFromUpdate(visibleLastCandle);
-      this.evaluateReplayAlerts(visibleLastCandle, "append");
     }
     this.replayCursorIndex = cursor.index;
     this.emit("dataUpdated", { kind: "set", time: cursor.timestamp, appendOnly: false });
