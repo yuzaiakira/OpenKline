@@ -787,9 +787,14 @@ The implementation and consolidated acceptance status are recorded in
   every-output mutation and replay coverage remains open.
 - **Studio retaining path — UNRESOLVED.** The controlled 30-cycle probe
   retains a roughly 0.43 MiB/cycle post-GC slope on the new/restore path. The
-  current heap root reaches a quote-provider callback closure, but it does not
-  identify the growing arrays or prove causation. No zero-leakage claim is
-  made.
+  production heap snapshots show a strong path from `Window` through the
+  active DOM timer and deterministic quote-provider callback into the React
+  state closure. The one live timer is cleared on full teardown. A diagnostic
+  probe verified matching panel, imperative-ref, synchronization, and snapshot
+  IDs at 65 checkpoints, ruling out stale entries in those owner maps. Snapshot
+  growth still includes generic object/runtime allocations and additional
+  chart-handle closures; their exact owner is not isolated, and the timer is
+  not proven to cause the slope. No zero-leakage claim is made.
 - **Performance — BELOW THE MAIN-THREAD CEILING.** The refreshed one-run
   million-candle Playground measurement is 1,085.9 ms action-to-screenshot
   with a 90 ms largest task, versus Task 15.3's 1,073.9 ms / 99 ms. It is

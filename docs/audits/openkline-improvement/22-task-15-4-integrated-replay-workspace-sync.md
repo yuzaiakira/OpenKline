@@ -129,10 +129,28 @@ slope but do not identify the growing arrays or prove that the timer is the
 cause. The Studio retaining path is **UNRESOLVED**; zero-leakage is not
 claimed.
 
+A follow-up production run captured Chromium heap snapshots after warmup and
+cycles 1, 5, 10, and 15, plus after one second idle. The active strong-retainer
+path for the surviving timer is `Window → DOMTimerCoordinator → DOMTimer →
+ScheduledAction → V8Function → deterministic quote-provider callback → React
+state dispatch/context`. There was one active interval at each one-panel
+checkpoint, and full navigation to `about:blank` cleared it and returned the
+measured heap to 1.074 MiB. An eight-cycle run with Studio diagnostics also
+confirmed that mounted panel IDs, imperative-ref IDs, synchronization IDs, and
+snapshot IDs matched at all 65 measured checkpoints. That rules out stale
+entries in those owner maps as the cause. The snapshots still show growth in
+generic object/runtime allocations and additional `ChartPanel`
+imperative-handle closures; the exact strong owner of those closures has not
+been isolated from React's current component context. The timer path is real
+but not proven to cause the slope, so the memory blocker remains open.
+
 Private evidence:
 
 - `/home/akira/.local/share/openkline/task15-4/heap/phase-16-5-4-heap-retainer-summary-2026-12-31T14-55-15.019Z.json`
 - `/home/akira/.local/share/openkline/task15-4/heap-timer/phase-16-5-4-heap-retainer-summary-2026-12-31T15-09-25.973Z.json`
+- `/home/akira/.local/share/openkline/task15-4/heap-snapshots/phase-16-5-4-heap-retainer-summary-2026-12-31T17-46-31.376Z.json`
+- `/home/akira/.local/share/openkline/task15-4/heap-snapshots/` (raw Chromium snapshots; warmup, cycles 1/5/10/15, and post-idle)
+- `/home/akira/.local/share/openkline/task15-4/heap-ref-check/phase-16-5-4-heap-retainer-summary-2026-12-31T17-52-20.019Z.json`
 
 ## Performance and verification
 
@@ -255,3 +273,8 @@ The final Core run used port 4650 and output directory
 `/home/akira/.local/share/openkline/task15-4/container-core-final-task154-rerun`;
 the final React run used port 4610 and output directory
 `/home/akira/.local/share/openkline/task15-4/react-final-task154-rerun`.
+
+Run the Studio memory/ref lifecycle probe with
+`OPENKLINE_HEAP_SNAPSHOTS=1 OPENKLINE_HEAP_ARTIFACT_DIR=/absolute/private/path OPENKLINE_HEAP_RETAINER_CYCLES=15 OPENKLINE_HEAP_SNAPSHOT_CYCLES=1,5,10,15 OPENKLINE_HEAP_NEXT_DIST=.next-private node scripts/studio-heap-retainer-investigation.mjs`.
+It asserts that mounted panel IDs match the live imperative-ref map at each
+checkpoint and leaves snapshots outside the tracked repository.
