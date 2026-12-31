@@ -693,3 +693,69 @@ Implementation and current evidence are recorded in
   persistence and mixed-domain synchronization, exhaustive feature matrices,
   and the million-candle mutation matrix remain unimplemented or unqualified.
   Task 16 remains not started.
+
+## Task 15.3 rendering and overlay update — 2026-12-31
+
+The focused implementation and evidence are recorded in
+[`21-task-15-3-rendering-closure.md`](21-task-15-3-rendering-closure.md).
+Task 15.3 does not begin Task 15.4 or Task 16.
+
+- **F-001 native synthetic WebGL2 — COMPLETE for opt-in series submission;
+  PARTIAL for full shared scene architecture.** Synthetic financial geometry
+  now uses `WebGl2Renderer`, the shared context pool, `RenderScheduler`, and
+  `WebGlGeometryWriter`. Real Chromium tests submitted geometry for all six
+  synthetic/variable-width styles and all five new time-aligned display styles.
+  Canvas2D remains default and fallback. Domain-specific viewport, axes,
+  coordinate projection, and input handling remain in the synthetic adapter.
+- **F-002 drawing projection — COMPLETE; drawing lifecycle matrix — PARTIAL.**
+  All 96 canonical definitions projected through seven domains with finite
+  geometry, preserved anchors, and hit-test candidates: 672/672 tested,
+  672 passed, zero unavailable. One real trend-line drag/select/switch/restore
+  flow passed in Chromium. Specialized creation/edit/undo workflows for every
+  tool and host/backend combination are not all covered; this is not evidence
+  of full 96-tool workflow parity.
+- **F-003 indicator copying — COMPLETE for internal live-render projection.**
+  The internal adapter adopts read-only output point arrays and copies only
+  small wrappers; the public setter remains defensive. Visible display-index
+  mapping and per-pane range caches are revision-aware. A browser matrix
+  exercised 29 indicators × 7 domains (203 combinations), checked unchanged
+  source output, and verified line, band, histogram, pane and crosshair paths.
+  GPU rendering remains for financial geometry; supported overlays are
+  Canvas2D-composited.
+- **F-004 historical insertion — IMPROVED, still linear by design.**
+  Presentation and transformation insertion each build one transactional
+  candidate array rather than combining two source slices. Affected financial
+  suffixes are still recomputed to preserve exact results. At 100k candles,
+  all styles used 30 measured samples: early-correction p50 ranged 8.1–15.2
+  ms and early-insertion p50 9.6–15.9 ms. At 1m, five-sample p50 early
+  correction ranged 63.1–161.6 ms and early insertion 72.2–164.9 ms; no
+  constant-time historical-edit claim is made.
+- **F-005 shared geometry, interaction and lifecycle — PARTIAL.** Shared
+  scheduler, GPU writer, context pool, renderer, drawing painter, display
+  domain, and output caches are reused. The synthetic adapter still has its
+  own pane/price projection, axis paint, pointer policy, and scene composition.
+  A full migration to the standard `RendererScene`/`ChartCoordinates` input
+  contract remains outside the completed change.
+- **Million-candle memory — BOUNDED IN ISOLATED ENGINE RUNS.** Per-transform
+  child processes retained roughly 172–173 MiB JS heap after GC; peak RSS
+  ranged from 1.67 GiB (Kagi) to 2.68 GiB (Line Break) under the established
+  4096 MiB old-space ceiling. External memory was about 2 MiB and tracked
+  ArrayBuffers about 0.13 MiB. These are engine snapshots, not chart/GPU
+  memory. Five samples at 1m are small-sample observations.
+- **Drawing interaction cost — MEASURED.** With 5,000 drawings and 30 warmed
+  samples, projection p50 was 3.8–4.5 ms across seven domains. Hit-test p50
+  ranged from 0.064 ms (Renko) to 2.696 ms (Point and Figure); no spatial
+  index was added. Every style retained exact source anchors through mapping.
+- **Studio retained heap — RECHECKED, SMALL RESIDUAL SLOPE.** The 30-cycle
+  production restore run measured 0.0369 MiB/cycle after New and 0.0003
+  MiB/cycle idle after forced GC. Panel and canvas counts returned to the
+  one/four-panel baselines; full teardown returned DOM listeners and canvas
+  counts to zero. The result does not prove zero native/GPU retention.
+- **Final verification — PASS with documented partial scope.** `npm test`
+  passed 584/584. The pinned-browser Core matrix passed 621 tests with 74
+  existing project skips; React passed 499 with one existing skip. Typecheck,
+  API, Studio, package, installed consumer, and documentation gates passed.
+  The host WebKit attempt lacked two system libraries; the complete browser
+  matrix passed in the pinned container. The detailed evidence and remaining
+  drawing/indicator/renderer limits are in
+  [`21-task-15-3-rendering-closure.md`](21-task-15-3-rendering-closure.md).

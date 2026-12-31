@@ -324,3 +324,62 @@ experimental transformations with source-range mappings. Their derived
 elements do not enter this renderer, the shared time/price coordinates,
 crosshair, drawing anchors, replay, or Workspace. They must not be presented
 as rendered chart types until those interaction and causality contracts exist.
+
+## Task 15.3 financial-domain renderer and overlays
+
+`SyntheticFinancialChart` remains an experimental adapter with Canvas2D as its
+default. Its optional WebGL2 mode now mounts the same `WebGl2Renderer`, uses
+the page context pool, the shared `RenderScheduler`, and the shared reusable
+`WebGlGeometryWriter`. `synthetic-financial-geometry.ts` projects values from
+`FinancialDisplayDomain`; it does not calculate financial transformations.
+The host retains an accessible Canvas2D interaction surface and composes GPU
+financial geometry below Canvas2D text, axes, crosshair, indicators, and
+annotations. Context failure, loss, restoration, and resource exhaustion are
+reported by the actual backend and return to Canvas2D.
+
+Native WebGL2 geometry now covers the five synthetic types (Renko, Kagi, Line
+Break, Point and Figure, and Range Bars), Equivolume, and the five added
+time-aligned display styles (Step Line, Line with Markers, High-Low,
+High-Low-Close, and Price Columns). The existing nine series modes remain
+available through the common WebGL renderer. Financial source/result revisions
+and visible geometry keys gate series buffer upload; crosshair and drawing-only
+invalidations do not upload financial geometry. The hybrid fallback remains
+complete for this surface. Canvas2D is still the default.
+
+`financial-drawing-adapter.ts` resolves all 96 canonical drawing definitions
+from the existing catalog. It preserves complete source snapshots and uses
+each definition's existing validation, geometry, and hit-test functions.
+Source timestamps are mapped by exact search; absent anchors stay stored and
+are reported as temporarily unavailable. When one source observation maps to
+multiple display elements, projection chooses the last generated element and
+marks the drawing as ambiguous. Contract tests exercise 96 definitions across
+seven domains (672 combinations) for finite projected geometry, source-anchor
+preservation, and representative hit candidates. This is projection and
+selection coverage; it does not establish every specialized tool's full
+creation/editing workflow in every host or renderer.
+
+The presentation adapter adopts read-only indicator output point arrays from
+the owning Chart through an internal bridge. Public `setIndicators` remains a
+defensive-copy boundary. Visible time-range mapping uses revision-aware typed
+index caches; crosshair and drawing invalidations reuse the mapping. The
+Canvas2D overlay preserves single lines, multi-output lines, bands, histogram
+bars, null gaps, warmup gaps, pane placement, and replay visibility cutoffs.
+An independent browser matrix covers all 29 built-in indicators in the seven
+domains (203 combinations) and checks unchanged source results. Calculations
+still use source OHLCV values. Detailed GPU parity for all indicator output
+semantics and every pane/domain combination remains partial.
+
+Historical insertion now materializes one candidate source array before
+insertion rather than concatenating two source slices. It remains O(n) to
+preserve transactional publication, and transformation suffix reconstruction
+remains proportional to the affected financial history. Isolated million-row
+measurements show no material append or correction regression against the
+matched Task 15.2 engine baseline. See the Task 15.3 closure report for raw
+timings and the limitation that million-row scenarios use five samples.
+
+The synthetic adapter still owns domain-specific price/time projection,
+synthetic viewport interaction, axes, and Canvas2D overlay composition. It
+reuses renderer lifecycle, scheduling, GPU writer, context pool, and drawing
+painter, but it is not yet a full implementation of the standard renderer
+scene/coordinate contract. This is an explicit architectural boundary, not a
+claim that the two interaction engines have been unified.
