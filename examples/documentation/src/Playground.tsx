@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type JSX } from "react";
-import { builtInDrawingTools, createDefaultIndicatorRegistry, createChart, type Candle, type Chart, type ChartIndicatorApi, type DrawingToolDefinition, type IndicatorMetadata } from "openkline";
+import { builtInDrawingTools, createDefaultIndicatorRegistry, createChart, type Candle, type Chart, type ChartIndicatorApi, type DrawingToolDefinition, type IndicatorMetadata, type ReplayApi, type ReplayStatus } from "openkline";
 import { createExperimentalChartStyleController, getChartStyleDefinition, getExperimentalChartStyleCatalog, isSyntheticFinancialStyle, mountChartStyleSelector, validateChartStyleSettings, type ExperimentalChartStyleId, type ExperimentalChartStyleController, type ChartStyleSelector, type ChartStyleSettingValue } from "openkline/experimental/chart-styles";
 import { FinancialTransformationEngine, type FinancialTransformationSettings } from "openkline/experimental/financial-transformations";
 import { createTimeAlignedFinancialResult, equivolumeWidths } from "openkline/experimental/financial-display-domain";
@@ -42,6 +42,7 @@ interface PlaygroundConfig {
   readonly drawings: { readonly version: 1; readonly drawings: readonly unknown[] };
   readonly experimentalFinancialSettings: FinancialSettingsV1;
   readonly styleSettings: Readonly<Partial<Record<ExperimentalChartStyleId, Readonly<Record<string, ChartStyleSettingValue>>>>>;
+  readonly replay?: { readonly sourceTimestamp: number; readonly paused: true };
 }
 interface PreparedMillionData { readonly key: string; readonly data: Candle[]; }
 interface LargeLoadState { readonly phase: "idle" | "generating" | "mapping" | "installing" | "ready" | "cancelled" | "failed"; readonly completed: number; readonly total: number; readonly detail: string; }
@@ -164,8 +165,13 @@ function parseConfig(text: string): PlaygroundConfig {
   if (!isRecord(value.drawings) || value.drawings.version !== 1 || !Array.isArray(value.drawings.drawings) || value.drawings.drawings.length > 500) throw new Error("Drawing document is invalid or too large.");
   const experimentalFinancialSettings = parseFinancialSettings(value.experimentalFinancialSettings);
   const styleSettings = parseStyleSettings(value.styleSettings);
+  let replay: PlaygroundConfig["replay"];
+  if (value.replay !== undefined) {
+    if (!isRecord(value.replay) || Object.keys(value.replay).some((key) => key !== "sourceTimestamp" && key !== "paused") || typeof value.replay.sourceTimestamp !== "number" || !Number.isSafeInteger(value.replay.sourceTimestamp) || value.replay.sourceTimestamp < 0 || (value.replay.paused !== undefined && value.replay.paused !== true)) throw new Error("Saved replay state must contain a source timestamp and remain paused.");
+    replay = { sourceTimestamp: Number(value.replay.sourceTimestamp), paused: true };
+  }
   try { new Intl.DateTimeFormat(value.locale, { timeZone: value.timeZone }); } catch { throw new Error("Locale or time zone is not recognized by this browser."); }
-  return { schemaVersion: 2, style: value.style as ExperimentalChartStyleId, dataset: value.dataset, profile: value.profile as DataProfile, timeframe: value.timeframe, candleCount: value.candleCount as CandleCount, autoSize: value.autoSize, chartWidth: value.chartWidth, chartHeight: value.chartHeight, priceScale: value.priceScale as PlaygroundConfig["priceScale"], direction: value.direction as "ltr" | "rtl", locale: value.locale, timeZone: value.timeZone, crosshair: value.crosshair, lineWidth: value.lineWidth, volume: value.volume, colors: value.colors as PlaygroundConfig["colors"], indicators: chosen, drawings: value.drawings as PlaygroundConfig["drawings"], experimentalFinancialSettings, styleSettings };
+  return { schemaVersion: 2, style: value.style as ExperimentalChartStyleId, dataset: value.dataset, profile: value.profile as DataProfile, timeframe: value.timeframe, candleCount: value.candleCount as CandleCount, autoSize: value.autoSize, chartWidth: value.chartWidth, chartHeight: value.chartHeight, priceScale: value.priceScale as PlaygroundConfig["priceScale"], direction: value.direction as "ltr" | "rtl", locale: value.locale, timeZone: value.timeZone, crosshair: value.crosshair, lineWidth: value.lineWidth, volume: value.volume, colors: value.colors as PlaygroundConfig["colors"], indicators: chosen, drawings: value.drawings as PlaygroundConfig["drawings"], experimentalFinancialSettings, styleSettings, ...(replay === undefined ? {} : { replay }) };
 }
 
 function parseStyleSettings(input: unknown): PlaygroundConfig["styleSettings"] {
@@ -285,6 +291,8 @@ export default function Playground({ theme, direction, locale }: { readonly them
   const [notice, setNotice] = useState("");
   const [running, setRunning] = useState(false);
   const [speed, setSpeed] = useState(1);
+  const [replaySpeed, setReplaySpeed] = useState(1);
+  const [replayStatus, setReplayStatus] = useState<ReplayStatus>({ state: "idle", currentIndex: null, currentTimestamp: null, totalBars: 0, speed: 1 });
   const [revision, setRevision] = useState(0);
   const [fullscreen, setFullscreen] = useState(false);
   const [editing, setEditing] = useState<string | null>(null);
@@ -298,6 +306,8 @@ export default function Playground({ theme, direction, locale }: { readonly them
   const styleSelectorHost = useRef<HTMLDivElement>(null);
   const styleSelectorRef = useRef<ChartStyleSelector | null>(null);
   const chartRef = useRef<Chart | null>(null);
+  const replayRef = useRef<ReplayApi | null>(null);
+  const replayUnsubscribeRef = useRef<(() => void) | null>(null);
   const styleRef = useRef<ExperimentalChartStyleController | null>(null);
   const syntheticChartRef = useRef<SyntheticFinancialChart | null>(null);
   const transformationEngineRef = useRef<FinancialTransformationEngine | null>(null);
@@ -342,25 +352,95 @@ export default function Playground({ theme, direction, locale }: { readonly them
   function patch(value: Partial<PlaygroundConfig>): void { setPersistReady(true); setConfig((old) => ({ ...old, ...value })); setError(""); }
   function cancelLargePreparation(): void { cancelPreparationRef.current?.(); cancelPreparationRef.current = null; }
   function message(value: string): void { setNotice(value); if (noticeTimer.current !== null) clearTimeout(noticeTimer.current); noticeTimer.current = window.setTimeout(() => setNotice(""), 2400); }
+  function applyReplayStatus(status: ReplayStatus): void {
+    setReplayStatus(status);
+    const active = status.state !== "idle" && status.state !== "disposed";
+    const currentConfig = latestConfigRef.current;
+    if (usesSyntheticDisplay(currentConfig) && syntheticChartRef.current !== null) {
+      const sourceCount = active ? status.currentIndex === null ? 0 : status.currentIndex + 1 : bars.current.length;
+      const source = active ? bars.current.slice(0, sourceCount) : bars.current;
+      let result;
+      if (currentConfig.style === "equivolume") result = timeAlignedFinancialData(source).result;
+      else if (transformationEngineRef.current !== null) result = transformationEngineRef.current.setReplayPosition(sourceCount);
+      if (result !== undefined) {
+        syntheticChartRef.current.setData(result, source);
+        if (currentConfig.style === "equivolume") syntheticChartRef.current.setWidths(timeAlignedFinancialData(source).widths);
+        refreshSyntheticOverlays(active ? status.currentTimestamp ?? undefined : undefined);
+      }
+    }
+    if (active && status.state !== "playing" && status.currentTimestamp !== null) {
+      setPersistReady(true);
+      setConfig((old) => ({ ...old, replay: { sourceTimestamp: status.currentTimestamp!, paused: true } }));
+    } else if (status.state === "idle") {
+      setPersistReady(true);
+      setConfig((old) => { const { replay: _replay, ...next } = old; return next; });
+    }
+    setRevision((value) => value + 1);
+  }
+  function startReplay(index = Math.floor(Math.max(0, bars.current.length - 1) * 0.45)): void {
+    const chart = chartRef.current;
+    if (chart === null || bars.current.length === 0 || replayRef.current !== null) return;
+    const source = bars.current;
+    const position = Math.max(0, Math.min(source.length - 1, Math.floor(index)));
+    try {
+      const replay = chart.createReplay({ source, startAt: source[position]!.time, speed: replaySpeed });
+      replayRef.current = replay;
+      replayUnsubscribeRef.current = replay.subscribe((status) => { if (replayRef.current === replay) applyReplayStatus(status); });
+      replay.start();
+      message("Source-bar replay started in paused-ready state.");
+    } catch (reason) { replayRef.current = null; setError("Replay could not start: " + (reason instanceof Error ? reason.message : String(reason))); }
+  }
+  function stopReplay(): void {
+    const replay = replayRef.current;
+    if (replay === null) return;
+    try { replay.exit(); }
+    catch (reason) { setError("Replay exit failed: " + (reason instanceof Error ? reason.message : String(reason))); }
+    finally {
+      replayUnsubscribeRef.current?.(); replayUnsubscribeRef.current = null;
+      replay.dispose(); replayRef.current = null;
+      setReplayStatus({ state: "idle", currentIndex: null, currentTimestamp: null, totalBars: bars.current.length, speed: replaySpeed });
+      setPersistReady(true);
+      setConfig((old) => { const { replay: _replay, ...next } = old; return next; });
+    }
+  }
+  function replayCommand(command: "play" | "pause" | "back" | "forward" | "restart" | "exit"): void {
+    try {
+      if (command === "exit") { stopReplay(); return; }
+      if (command === "restart") { if (replayRef.current === null) startReplay(0); else replayRef.current.reset(); return; }
+      if (replayRef.current === null) startReplay();
+      const replay = replayRef.current;
+      if (replay === null) return;
+      if (command === "back") replay.stepBackward();
+      else if (command === "forward") replay.stepForward();
+      else if (command === "pause") {
+        if (replay.getStatus().state === "ready") replay.play();
+        replay.pause();
+      } else if (replay.getStatus().state === "paused") replay.resume();
+      else replay.play();
+    } catch (reason) { setError("Replay command failed: " + (reason instanceof Error ? reason.message : String(reason))); }
+  }
   function refreshDrawings(): void {
     try { const value = chartRef.current?.serializeDrawings(); if (value !== undefined) { const json = JSON.stringify(value); if (json !== drawingSnapshotApplied.current) { drawingSnapshotApplied.current = json; setPersistReady(true); setConfig((old) => ({ ...old, drawings: value })); } } } catch { /* disposal can race a selection event */ }
     refreshSyntheticOverlays();
     setRevision((value) => value + 1);
   }
-  function refreshSyntheticOverlays(): void {
+  function refreshSyntheticOverlays(visibleUntilTime?: number): void {
     const synthetic = syntheticChartRef.current;
     const chart = chartRef.current;
     if (synthetic === null || chart === null) return;
+    const replayStatusNow = replayRef.current?.getStatus();
+    const replayActive = replayStatusNow !== undefined && replayStatusNow.state !== "idle" && replayStatusNow.state !== "disposed";
+    const cutoff = visibleUntilTime ?? (replayActive ? replayStatusNow.currentTimestamp ?? Number.NEGATIVE_INFINITY : undefined);
     const lines: SyntheticFinancialIndicatorLine[] = [];
     for (const choice of config.indicators) {
       if (!choice.visible) continue;
       try {
         const result = indicatorApis.current.get(choice.instanceId)?.getResult();
-        for (const output of result?.outputs ?? []) lines.push({ id: choice.instanceId + ":" + output.id, title: output.title, color: choice.color, points: output.points.map((point) => ({ time: point.time, value: point.value })) });
+        for (const output of result?.outputs ?? []) lines.push({ id: choice.instanceId + ":" + output.id, title: output.title, color: choice.color, ...(cutoff === undefined ? {} : { visibleUntilTime: cutoff }), points: output.points.map((point) => ({ time: point.time, value: point.value })) });
       } catch { /* Core owns indicator validation and disposal */ }
     }
     synthetic.setIndicators(lines);
-    try { synthetic.setDrawings(chart.getDrawings().map((drawing) => ({ id: drawing.id, type: drawing.type, points: drawing.points, ...(drawing.style.color === undefined ? {} : { color: drawing.style.color }), ...(drawing.style.lineWidth === undefined ? {} : { lineWidth: drawing.style.lineWidth }), ...(drawing.style.visible === undefined ? {} : { visible: drawing.style.visible }) }))); } catch { /* disposal can race an overlay update */ }
+    try { synthetic.setDrawings(chart.getDrawings().filter((drawing) => cutoff === undefined || drawing.points.every((point) => point.time <= cutoff)).map((drawing) => ({ id: drawing.id, type: drawing.type, points: drawing.points, ...(drawing.style.color === undefined ? {} : { color: drawing.style.color }), ...(drawing.style.lineWidth === undefined ? {} : { lineWidth: drawing.style.lineWidth }), ...(drawing.style.visible === undefined ? {} : { visible: drawing.style.visible }) }))); } catch { /* disposal can race an overlay update */ }
   }
   function finishSyntheticDrawing(): void {
     const tool = syntheticDrawingTool.current;
@@ -422,7 +502,7 @@ export default function Playground({ theme, direction, locale }: { readonly them
   function updateIndicator(id: string, value: Partial<IndicatorChoice>): void { patch({ indicators: config.indicators.map((item) => item.instanceId === id ? { ...item, ...value } : item) }); }
   function pickDrawing(tool: DrawingToolDefinition): void { try { if (syntheticChartRef.current !== null) { syntheticDrawingTool.current = tool; syntheticDrawingPoints.current = []; } else chartRef.current?.startDrawing(tool.type, { snap, keepActive: false }); setRecent((old) => [tool.type, ...old.filter((item) => item !== tool.type)].slice(0, 5)); message((tool.name ?? tool.type) + " selected · place it on the chart"); } catch (reason) { setError(reason instanceof Error ? reason.message : String(reason)); } }
   function exportConfig(): void { try { const value = { ...config, drawings: chartRef.current?.serializeDrawings() ?? config.drawings }; const blob = new Blob([JSON.stringify(value, null, 2)], { type: "application/json" }); const url = URL.createObjectURL(blob); const link = document.createElement("a"); link.href = url; link.download = "openkline-playground-v2.json"; link.click(); URL.revokeObjectURL(url); } catch (reason) { setError("Export failed: " + (reason instanceof Error ? reason.message : String(reason))); } }
-  function importConfig(text: string): void { try { const value = parseConfig(text); setPersistReady(true); setConfig(value); drawingSnapshotApplied.current = ""; setError(""); message("Configuration imported and validated."); } catch (reason) { setError(reason instanceof Error ? reason.message : String(reason)); } }
+  function importConfig(text: string): void { try { const value = parseConfig(text); if (replayRef.current !== null) stopReplay(); setPersistReady(true); setConfig(value); drawingSnapshotApplied.current = ""; setError(""); message("Configuration imported and validated."); } catch (reason) { setError(reason instanceof Error ? reason.message : String(reason)); } }
   async function share(): Promise<void> { try { const text = JSON.stringify({ ...config, drawings: { version: 1, drawings: [] } }); const bytes = new TextEncoder().encode(text); if (bytes.length > 4_000) throw new Error("Configuration is too large for a share URL. Export JSON instead."); const encoded = btoa(String.fromCharCode(...bytes)); if (encoded.length > 5_500) throw new Error("Configuration is too large for a share URL. Export JSON instead."); const url = new URL(location.href); url.searchParams.set("config", encoded); history.replaceState(null, "", url); await navigator.clipboard.writeText(url.toString()); message("Share URL copied. Drawings are omitted from this bounded URL."); } catch (reason) { setError(reason instanceof Error ? reason.message : String(reason)); } }
   async function copyCode(): Promise<void> { try { await navigator.clipboard.writeText(generated); message("Code copied."); } catch { setError("Clipboard unavailable. Select and copy the code manually."); } }
   function downloadCode(): void { const url = URL.createObjectURL(new Blob([generated], { type: "text/plain" })); const link = document.createElement("a"); link.href = url; link.download = "openkline-example." + (framework === "javascript" ? "js" : framework === "react" || framework === "next" ? "tsx" : "ts"); link.click(); URL.revokeObjectURL(url); }
@@ -595,7 +675,7 @@ export default function Playground({ theme, direction, locale }: { readonly them
     const stopIndicators = chart.subscribe("indicatorChange", () => setRevision((old) => old + 1));
     if (config.drawings.drawings.length > 0) { try { chart.restoreDrawings(config.drawings); drawingSnapshotApplied.current = JSON.stringify(config.drawings); } catch (reason) { setError("Saved drawings could not be restored: " + (reason instanceof Error ? reason.message : String(reason))); } }
     else drawingSnapshotApplied.current = JSON.stringify(config.drawings);
-    return () => { stopSelection(); stopIndicators(); if (timer.current !== null) clearInterval(timer.current); timer.current = null; for (const api of indicatorApis.current.values()) { try { api.remove(); } catch { /* chart teardown releases registered resources */ } } indicatorApis.current.clear(); syntheticChartRef.current?.destroy(); syntheticChartRef.current = null; transformationEngineRef.current?.dispose(); transformationEngineRef.current = null; styleRef.current?.dispose(); styleRef.current = null; chart.destroy(); chartRef.current = null; };
+    return () => { stopSelection(); stopIndicators(); if (timer.current !== null) clearInterval(timer.current); timer.current = null; replayUnsubscribeRef.current?.(); replayUnsubscribeRef.current = null; if (replayRef.current !== null) { try { replayRef.current.exit(); } catch { /* chart teardown still releases replay resources */ } replayRef.current.dispose(); replayRef.current = null; } for (const api of indicatorApis.current.values()) { try { api.remove(); } catch { /* chart teardown releases registered resources */ } } indicatorApis.current.clear(); syntheticChartRef.current?.destroy(); syntheticChartRef.current = null; transformationEngineRef.current?.dispose(); transformationEngineRef.current = null; styleRef.current?.dispose(); styleRef.current = null; chart.destroy(); chartRef.current = null; };
   // One Core chart owns all interactive state for the lifetime of this page instance.
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -628,6 +708,7 @@ export default function Playground({ theme, direction, locale }: { readonly them
   }, [config.colors.background, config.colors.grid, config.crosshair, config.direction, config.locale, config.priceScale, config.timeZone, theme]);
   useEffect(() => {
     if (chartRef.current === null) return;
+    if (replayRef.current !== null && bars.current !== data) stopReplay();
     const alreadyInstalled = preinstalledDataRef.current === data;
     bars.current = data;
     if (alreadyInstalled) preinstalledDataRef.current = null;
@@ -671,6 +752,7 @@ export default function Playground({ theme, direction, locale }: { readonly them
       host.current?.classList.remove("synthetic-financial-active");
       styleRef.current?.setStyle(config.style, { lineWidth: config.lineWidth, color: config.colors.line, upColor: config.colors.up, downColor: config.colors.down, hollowUpColor: config.colors.up, fillColor: config.colors.line, fillOpacity: 0.2 });
     }
+    if (replayRef.current !== null) applyReplayStatus(replayRef.current.getStatus());
   }, [config.experimentalFinancialSettings, config.style]);
   useEffect(() => {
     const chart = chartRef.current; if (chart === null) return;
@@ -705,8 +787,15 @@ export default function Playground({ theme, direction, locale }: { readonly them
       } catch (reason) { setError(choice.id + ": " + (reason instanceof Error ? reason.message : String(reason))); }
     }
   }, [config.indicators]);
+  useEffect(() => {
+    const savedReplay = config.replay;
+    if (savedReplay === undefined || replayRef.current !== null || bars.current.length === 0) return;
+    const index = bars.current.findIndex((candle) => candle.time >= savedReplay.sourceTimestamp);
+    startReplay(index < 0 ? bars.current.length - 1 : index);
+  }, [config.replay?.sourceTimestamp, data.length]);
   useEffect(() => { if (!running || chartRef.current === null) return; timer.current = window.setInterval(() => {
     const chart = chartRef.current; const last = bars.current.at(-1); if (chart === null || last === undefined) return;
+    if (replayRef.current !== null) return;
     tick.current += 1;
     const append = tick.current % 4 !== 0; const delta: Record<string, number> = { "1m": 60_000, "5m": 300_000, "15m": 900_000, "1h": 3_600_000, "1d": 86_400_000 };
     const close = Math.max(0.0001, last.close + Math.sin(tick.current * 0.73) * last.close * 0.0005);
@@ -731,6 +820,24 @@ export default function Playground({ theme, direction, locale }: { readonly them
   const categories = [...new Set(drawings.map((item) => item.category ?? "shape"))];
   return <section className={"playground " + (fullscreen ? "playground-fullscreen" : "")}>
     <div className="play-toolbar"><div className="play-toolbar-left"><span className="live-indicator"><i /> {chartRef.current === null ? "Chart starting" : "Chart ready"}</span><button className="control-button" onClick={() => setRunning(!running)}>{running ? "Ⅱ Pause fixture" : "▶ Simulate updates"}</button><label className="speed-control"><span>Speed</span><select value={speed} onChange={(event) => setSpeed(Number(event.target.value))}><option value="0.5">0.5×</option><option value="1">1×</option><option value="2">2×</option><option value="4">4×</option></select></label></div><div className="play-toolbar-right"><button className="control-button" onClick={exportConfig}>Export JSON</button><button className="control-button" onClick={() => importRef.current?.click()}>Import</button><input ref={importRef} type="file" accept=".json,application/json" hidden onChange={(event) => { const file = event.target.files?.[0]; if (!file) return; if (file.size > 256_000) setError("Import is limited to 256 KB."); else void file.text().then(importConfig).catch(() => setError("Could not read the selected file.")); event.target.value = ""; }} /><button className="control-button" onClick={share}>Share</button><button className="control-button" onClick={() => { setPersistReady(true); setConfig({ ...defaults, direction, locale: locale === "fa" ? "fa-IR" : "en-US" }); drawingSnapshotApplied.current = ""; setError(""); }}>Reset</button><button className="icon-button compact-icon" aria-label="Toggle fullscreen preview" onClick={() => setFullscreen(!fullscreen)}>{fullscreen ? "⤢" : "⛶"}</button></div></div>
+    <section className="play-replay-controls" aria-label="Historical source-bar replay">
+      <div className="play-replay-status" role="status" aria-live="polite">
+        <strong>{replayStatus.state === "idle" ? "Replay ready" : `Replay ${replayStatus.state}`}</strong>
+        <span>{replayStatus.currentIndex === null ? `${data.length} source bars` : `${replayStatus.currentIndex + 1} / ${replayStatus.totalBars} source bars`}</span>
+        {replayStatus.currentTimestamp === null ? null : <time dateTime={new Date(replayStatus.currentTimestamp).toISOString()}>{new Date(replayStatus.currentTimestamp).toLocaleString(config.locale, { timeZone: config.timeZone })}</time>}
+      </div>
+      <div className="play-replay-actions">
+        <button className="secondary-button small-button" disabled={chartRef.current === null || data.length < 2 || replayRef.current !== null} onClick={() => startReplay()}>Start</button>
+        <button className="secondary-button small-button" disabled={replayRef.current === null || replayStatus.state === "completed"} onClick={() => replayCommand(replayStatus.state === "playing" ? "pause" : "play")}>{replayStatus.state === "playing" ? "Pause" : replayStatus.state === "paused" ? "Resume" : "Play"}</button>
+        <button className="secondary-button small-button" aria-label="Replay previous source bar" disabled={replayRef.current === null} onClick={() => replayCommand("back")}>Step back</button>
+        <button className="secondary-button small-button" aria-label="Replay next source bar" disabled={replayRef.current === null} onClick={() => replayCommand("forward")}>Step forward</button>
+        <button className="secondary-button small-button" disabled={replayRef.current === null} onClick={() => replayCommand("restart")}>Restart</button>
+        <button className="secondary-button small-button" disabled={replayRef.current === null} onClick={() => replayCommand("exit")}>Return to live</button>
+      </div>
+      <label className="play-replay-position"><span>Historical position</span><input aria-label="Replay source position" type="range" min="0" max={Math.max(0, replayRef.current === null ? data.length - 1 : replayStatus.totalBars - 1)} value={replayRef.current === null ? Math.floor(Math.max(0, data.length - 1) * 0.45) : replayStatus.currentIndex ?? 0} disabled={data.length < 2} onChange={(event) => { const index = Number(event.target.value); if (replayRef.current === null) startReplay(index); else { try { replayRef.current.seekToBar(index); } catch (reason) { setError(reason instanceof Error ? reason.message : String(reason)); } } }} /></label>
+      <label className="play-replay-speed"><span>Replay speed</span><select aria-label="Replay speed" value={replayRef.current === null ? replaySpeed : replayStatus.speed} onChange={(event) => { const next = Number(event.target.value); setReplaySpeed(next); replayRef.current?.setSpeed(next); }}><option value="0.25">0.25×</option><option value="0.5">0.5×</option><option value="1">1×</option><option value="2">2×</option><option value="5">5×</option><option value="10">10×</option></select></label>
+      <small>Replay advances only through available source candles. Synthetic display elements do not define replay position.</small>
+    </section>
     {error ? <div className="play-error" role="alert"><b>Configuration error</b><span>{error}</span><button aria-label="Dismiss error" onClick={() => setError("")}>×</button></div> : null}
     {notice ? <div className="play-notice" role="status">{notice}</div> : null}
     <div className="play-tabs" role="tablist" aria-label="Playground panels">{(["preview", "settings", "code"] as const).map((value) => <button key={value} role="tab" aria-selected={mobilePanel === value} onClick={() => setMobilePanel(value)}>{value === "preview" ? "Chart" : value === "settings" ? "Settings" : "Code"}</button>)}</div>

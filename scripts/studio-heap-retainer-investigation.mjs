@@ -316,6 +316,27 @@ async function runInContext(browser, options, run) {
   page.setDefaultTimeout(60_000);
   const cdp = await context.newCDPSession(page);
   await cdp.send("HeapProfiler.enable").catch(() => undefined);
+  await page.addInitScript(() => {
+    const active = new Map();
+    const originalSetInterval = window.setInterval.bind(window);
+    const originalClearInterval = window.clearInterval.bind(window);
+    let created = 0;
+    let cleared = 0;
+    window.setInterval = (callback, delay, ...args) => {
+      const handle = originalSetInterval(callback, delay, ...args);
+      active.set(handle, new Error().stack ?? "stack unavailable");
+      created += 1;
+      return handle;
+    };
+    window.clearInterval = (handle) => {
+      if (active.delete(handle)) cleared += 1;
+      originalClearInterval(handle);
+    };
+    Object.defineProperty(window, "__openklineHeapTimerDiagnostics", {
+      configurable: true,
+      value: () => ({ active: [...active.values()], created, cleared }),
+    });
+  });
   try {
     const result = await run(page, cdp);
     const browserAgent = await page.evaluate(() => navigator.userAgent);
@@ -370,6 +391,7 @@ async function measureCheckpoint(page, cdp, label) {
     }
     return { ...read(), diagnosticsAvailable: true };
   });
+  const timerDiagnostics = await page.evaluate(() => window.__openklineHeapTimerDiagnostics?.() ?? null);
   let domCounters = null;
   try {
     domCounters = await cdp.send("Memory.getDOMCounters");
@@ -382,6 +404,7 @@ async function measureCheckpoint(page, cdp, label) {
     heapTotalMb: heap === null ? null : Number((heap.totalJSHeapSize / 1_048_576).toFixed(3)),
     heap,
     diagnostics,
+    timerDiagnostics,
     domCounters,
   };
 }

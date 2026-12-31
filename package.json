@@ -124,6 +124,7 @@
     "benchmark:financial-mutations": "npm run build && node --expose-gc scripts/financial-mutation-benchmark.mjs",
     "benchmark:financial-drawings": "npm run build && node scripts/financial-drawing-benchmark.mjs",
     "test:chart-style-registry": "npm run build && npm exec -- tsc -p tsconfig.test.json && node --test test-dist/tests/chart-style-registry.test.js",
+    "test:experimental-workspace-state": "npm run build && npm exec -- tsc -p tsconfig.test.json && node --test test-dist/tests/experimental-workspace-state.test.js",
     "experimental:surface:inventory": "npm run build && node scripts/experimental-surface-inventory.mjs",
     "benchmark:widget": "npm run build && node scripts/widget-benchmark.mjs",
     "benchmark:multi-chart": "npm run build && node scripts/multi-chart-benchmark.mjs",

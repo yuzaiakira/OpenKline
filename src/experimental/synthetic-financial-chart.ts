@@ -136,6 +136,8 @@ export class SyntheticFinancialChart {
   private readonly indicatorRangeCache = new Map<string, { readonly signature: string; readonly range: [number, number] | null }>();
   private theme: SyntheticFinancialChartTheme;
   private source: Candle[] = [];
+  private sourceIsShared = false;
+  private visibleSourceCount = 0;
   private result: FinancialTransformationResult | null = null;
   private domain: FinancialDisplayDomain | null = null;
   private indicators: readonly SyntheticFinancialIndicatorLine[] = [];
@@ -289,19 +291,31 @@ export class SyntheticFinancialChart {
   }
 
   public setData(result: FinancialTransformationResult, source: readonly Candle[], widths?: readonly number[]): void {
+    this.installData(result, source, widths, source.length, true);
+  }
+
+  /** @internal Reuses owner-held source and transformation snapshots for replay prefixes. */
+  public setReplayData(result: FinancialTransformationResult, source: readonly Candle[], sourceCount: number, widths?: readonly number[]): void {
+    if (!Number.isInteger(sourceCount) || sourceCount < 0 || sourceCount > source.length || result.sourceCount !== sourceCount) throw new RangeError("Synthetic replay prefix does not match its source position");
+    this.installData(result, source, widths, sourceCount, false);
+  }
+
+  private installData(result: FinancialTransformationResult, source: readonly Candle[], widths: readonly number[] | undefined, sourceCount: number, copy: boolean): void {
     this.assertAlive();
     let nextMode: FinancialDisplayDomainMode = this.defaultMode;
     let nextWidths: number[] | undefined = this.defaultWidths?.slice();
     if (widths !== undefined) {
       if (widths.length !== result.elements.length) throw new RangeError("Display width count must match the financial element count");
       nextMode = "variable-width";
-      nextWidths = widths.slice();
+      nextWidths = copy ? widths.slice() : widths as number[];
     }
-    const nextResult = { ...result, elements: result.elements.map((element) => ({ ...element }) as DerivedFinancialElement) };
-    const nextSource = source.map((candle) => ({ ...candle }));
+    const nextResult = copy ? { ...result, elements: result.elements.map((element) => ({ ...element }) as DerivedFinancialElement) } : result;
+    const nextSource = copy ? source.map((candle) => ({ ...candle })) : source as Candle[];
     const nextDomain = new FinancialDisplayDomain(nextResult, { mode: nextMode, ...(nextWidths === undefined ? {} : { widths: nextWidths }) });
     this.result = nextResult;
     this.source = nextSource;
+    this.sourceIsShared = !copy;
+    this.visibleSourceCount = sourceCount;
     this.domain = nextDomain;
     this.financialGeometryRevision += 1;
     this.gpuGeometryKey = "";
@@ -318,7 +332,7 @@ export class SyntheticFinancialChart {
     const result = this.result;
     const domain = this.domain;
     if (result === null || domain === null) throw new Error("Synthetic chart data must be set before applying a delta");
-    const currentCount = this.source.length;
+    const currentCount = this.visibleSourceCount;
     const candle = mutation.candle;
     if (mutation.kind === "append") {
       if (delta.sourceCount !== currentCount + 1 || (this.source.at(-1) !== undefined && candle.time <= this.source.at(-1)!.time)) throw new RangeError("Synthetic append does not continue the current source history");
@@ -333,14 +347,17 @@ export class SyntheticFinancialChart {
       if ((before !== undefined && candle.time <= before.time) || (after !== undefined && candle.time >= after.time)) throw new RangeError("Synthetic insertion must preserve source ordering");
     }
     domain.applyDelta(delta);
-    if (mutation.kind === "append") this.source.push({ ...candle });
-    else if (mutation.kind === "replace-latest") this.source[this.source.length - 1] = { ...candle };
-    else if (mutation.kind === "correct") this.source[mutation.index] = { ...candle };
-    else this.source.splice(mutation.index, 0, { ...candle });
+    if (!this.sourceIsShared) {
+      if (mutation.kind === "append") this.source.push({ ...candle });
+      else if (mutation.kind === "replace-latest") this.source[this.visibleSourceCount - 1] = { ...candle };
+      else if (mutation.kind === "correct") this.source[mutation.index] = { ...candle };
+      else this.source.splice(mutation.index, 0, { ...candle });
+    }
     const elements = result.elements as DerivedFinancialElement[];
     elements.length = delta.firstChangedDisplayIndex;
     for (const element of delta.changed) elements.push({ ...element } as DerivedFinancialElement);
     this.result = { kind: delta.kind, revision: delta.revision, sourceCount: delta.sourceCount, elements };
+    this.visibleSourceCount = delta.sourceCount;
     this.financialGeometryRevision += 1;
     this.gpuGeometryKey = "";
     this.updateDataAttributes();
@@ -463,9 +480,9 @@ export class SyntheticFinancialChart {
     this.assertAlive();
     if (!Number.isFinite(range.from) || !Number.isFinite(range.to) || range.from > range.to) throw new RangeError("Synthetic visible source range must be finite and ordered");
     const domain = this.domain;
-    if (domain === null || this.source.length === 0) return;
-    const sourceFrom = nearestSourceIndex(this.source, range.from);
-    const sourceTo = nearestSourceIndex(this.source, range.to);
+    if (domain === null || this.visibleSourceCount === 0) return;
+    const sourceFrom = nearestSourceIndex(this.source, range.from, this.visibleSourceCount);
+    const sourceTo = nearestSourceIndex(this.source, range.to, this.visibleSourceCount);
     const mapped = domain.sourceRangeToDisplayRange(Math.min(sourceFrom, sourceTo), Math.max(sourceFrom, sourceTo));
     if (mapped === null) return;
     const first = domain.elements[mapped.from]!;
@@ -485,7 +502,7 @@ export class SyntheticFinancialChart {
     this.assertAlive();
     this.canvas.dataset.chartCrosshairTime = time === null ? "" : String(time);
     const domain = this.domain;
-    if (time === null || domain === null || this.source.length === 0) {
+    if (time === null || domain === null || this.visibleSourceCount === 0 || time > this.source[this.visibleSourceCount - 1]!.time) {
       this.pointer = null;
       this.tooltip.hidden = true;
       delete this.canvas.dataset.crosshairTime;
@@ -493,7 +510,7 @@ export class SyntheticFinancialChart {
       this.render("crosshair");
       return;
     }
-    const sourceIndex = nearestSourceIndex(this.source, time);
+    const sourceIndex = nearestSourceIndex(this.source, time, this.visibleSourceCount);
     const mapped = domain.sourceToDisplayRange(sourceIndex);
     if (mapped === null) return;
     const displayIndex = mapped.to;
@@ -541,6 +558,8 @@ export class SyntheticFinancialChart {
     this.host.style.position = this.originalPosition;
     this.host.style.backgroundColor = this.originalBackgroundColor;
     this.source = [];
+    this.sourceIsShared = false;
+    this.visibleSourceCount = 0;
     this.result = null;
     this.domain = null;
     this.indicators = [];
@@ -595,7 +614,7 @@ export class SyntheticFinancialChart {
   }
 
   private updateDataAttributes(): void {
-    this.canvas.dataset.sourceCount = String(this.source.length);
+    this.canvas.dataset.sourceCount = String(this.visibleSourceCount);
     this.canvas.dataset.elementCount = String(this.domain?.length ?? 0);
   }
 
@@ -1340,11 +1359,12 @@ export class SyntheticFinancialChart {
   private assertAlive(): void { if (this.disposed) throw new Error("Synthetic financial chart is destroyed"); }
 }
 
-function nearestSourceIndex(source: readonly Candle[], time: number): number {
+function nearestSourceIndex(source: readonly Candle[], time: number, sourceCount = source.length): number {
+  const count = Math.max(0, Math.min(source.length, sourceCount));
   let low = 0;
-  let high = source.length;
+  let high = count;
   while (low < high) { const middle = (low + high) >>> 1; if (source[middle]!.time < time) low = middle + 1; else high = middle; }
-  if (low >= source.length) return source.length === 0 ? -1 : source.length - 1;
+  if (low >= count) return count === 0 ? -1 : count - 1;
   if (low === 0) return 0;
   return time - source[low - 1]!.time <= source[low]!.time - time ? low - 1 : low;
 }

@@ -129,6 +129,10 @@ const runtime = {
   drawingSettingsError: null,
   drawingSettingsApplying: false,
   replayPaused: false,
+  replayApi: null,
+  replayUnsubscribe: null,
+  replayStatus: { state: "idle", currentIndex: null, currentTimestamp: null, totalBars: 0, speed: 1 },
+  replaySpeed: 1,
   devDiagnostics: null,
   financialEngine: null,
   syntheticChart: null,
@@ -720,6 +724,7 @@ function syncSyntheticChartType() {
   if (equivolume) runtime.syntheticChart.setWidths(equivolumeWidths(result, runtime.candles));
   runtime.syntheticChart.adoptIndicatorReferences(syntheticIndicatorLines());
   runtime.syntheticChart.setDrawings(syntheticDrawingSnapshots());
+  if (replayIsActive()) applyWorkbenchReplayStatus(runtime.replayStatus);
 }
 
 function finishSyntheticDrawing() {
@@ -738,7 +743,7 @@ function finishSyntheticDrawing() {
   } catch (error) { toast(`Drawing could not be added: ${error instanceof Error ? error.message : String(error)}`, "error"); }
 }
 
-function syntheticIndicatorLines() {
+function syntheticIndicatorLines(visibleUntilTime) {
   if (runtime.chart === null) return [];
   return readChartIndicatorOutputs(runtime.chart).filter((output) => output.visible).map((output) => ({
     id: `${output.id}:${output.outputId}`,
@@ -749,6 +754,7 @@ function syntheticIndicatorLines() {
     kind: output.kind,
     ...(output.bandRole === undefined ? {} : { bandRole: output.bandRole }),
     overlay: output.overlay,
+    ...(visibleUntilTime === undefined ? {} : { visibleUntilTime }),
     points: output.points,
   }));
 }
@@ -757,11 +763,21 @@ function syntheticDrawingSnapshots() {
   return runtime.chart?.getDrawings() ?? [];
 }
 
+function syntheticReplayDrawings(timestamp) {
+  if (!Number.isFinite(timestamp)) return [];
+  return syntheticDrawingSnapshots().filter((drawing) => drawing.points.every((point) => point.time <= timestamp));
+}
+
 function updateSummary() {
-  const current = latestCandle(runtime.candles);
-  const previous = previousCandle(runtime.candles);
+  const replayActive = runtime.replayApi !== null && runtime.replayStatus.state !== "idle" && runtime.replayStatus.state !== "disposed";
+  const replayIndex = runtime.replayStatus.currentIndex;
+  const current = replayActive ? replayIndex === null ? null : runtime.candles[replayIndex] ?? null : latestCandle(runtime.candles);
+  const previous = replayActive ? replayIndex === null || replayIndex <= 0 ? null : runtime.candles[replayIndex - 1] ?? null : previousCandle(runtime.candles);
   const info = currentSymbol();
-  if (current === null) return;
+  if (current === null) {
+    $("#status-bars").textContent = `Replay · 0 / ${runtime.replayStatus.totalBars} bars`;
+    return;
+  }
   const delta = current.close - (previous?.close ?? current.open);
   const percent = (delta / (previous?.close ?? current.open)) * 100;
   $("#toolbar-symbol").textContent = info.symbol;
@@ -782,7 +798,9 @@ function updateSummary() {
   const change = $("#chart-change");
   change.textContent = `${delta >= 0 ? "+" : ""}${formatPrice(delta, state.symbol)} (${delta >= 0 ? "+" : ""}${percent.toFixed(2)}%)`;
   change.className = `chart-change ${delta >= 0 ? "positive" : "negative"}`;
-  $("#status-bars").textContent = `${runtime.candles.length} bars · ${state.timeframe}`;
+  $("#status-bars").textContent = replayActive
+    ? `Replay · ${replayIndex + 1} / ${runtime.replayStatus.totalBars} bars · ${state.timeframe}`
+    : `${runtime.candles.length} bars · ${state.timeframe}`;
   $("#timezone-select").value = state.timezone;
   renderIndicatorLegend();
 }
@@ -790,24 +808,110 @@ function updateSummary() {
 function syncReplayButton() {
   const button = $("#replay-button");
   if (!(button instanceof HTMLElement)) return;
-  button.classList.toggle("active", runtime.replayPaused);
-  button.setAttribute("aria-pressed", String(runtime.replayPaused));
-  button.title = runtime.replayPaused ? "Resume deterministic replay" : "Pause deterministic replay";
+  const active = runtime.replayApi !== null && runtime.replayStatus.state !== "idle" && runtime.replayStatus.state !== "disposed";
+  const paused = active && runtime.replayStatus.state !== "playing";
+  button.classList.toggle("active", paused);
+  button.setAttribute("aria-pressed", String(paused));
+  button.title = active ? `${paused ? "Resume" : "Pause"} source-bar replay` : "Open source-bar replay controls";
 }
 
 function setReplayPaused(paused) {
-  runtime.replayPaused = paused;
+  if (runtime.replayApi === null) startReplay();
+  const replay = runtime.replayApi;
+  if (replay === null) return;
+  try {
+    if (paused) {
+      if (replay.getStatus().state === "ready") replay.play();
+      replay.pause();
+    }
+    else replay.getStatus().state === "paused" ? replay.resume() : replay.play();
+  } catch (error) { toast(`Replay command failed: ${error instanceof Error ? error.message : String(error)}`, "error"); }
   syncReplayButton();
-  setStatus(paused ? "Deterministic replay paused" : "Deterministic replay running");
-  toast(paused ? "Replay paused" : "Replay resumed");
+  setStatus(paused ? "Source-bar replay paused" : "Source-bar replay running");
 }
 
 function resetReplay() {
-  runtime.replayPaused = false;
-  runtime.candles = buildCandles(state.symbol, state.timeframe, fixtureCandleCount());
-  applySeriesData();
+  if (runtime.replayApi === null) {
+    startReplay(0);
+    return;
+  }
+  try { runtime.replayApi.reset(); }
+  catch (error) { toast(`Replay could not restart: ${error instanceof Error ? error.message : String(error)}`, "error"); }
   syncReplayButton();
-  toast("Replay reset to the deterministic fixture");
+  toast("Replay returned to its first source bar");
+}
+
+function replayIsActive() {
+  return runtime.replayApi !== null && runtime.replayStatus.state !== "idle" && runtime.replayStatus.state !== "disposed";
+}
+
+function startReplay(startIndex = Math.floor(Math.max(0, runtime.candles.length - 1) * 0.45), speed = runtime.replaySpeed) {
+  if (runtime.chart === null || runtime.candles.length === 0 || runtime.replayApi !== null) return;
+  const index = Math.max(0, Math.min(runtime.candles.length - 1, Math.floor(startIndex)));
+  try {
+    runtime.replayPaused = true;
+    const replay = runtime.chart.createReplay({ source: runtime.candles, startAt: runtime.candles[index].time, speed });
+    runtime.replayApi = replay;
+    runtime.replayUnsubscribe = replay.subscribe((status) => applyWorkbenchReplayStatus(status));
+    replay.start();
+    toast("Source-bar replay started");
+  } catch (error) {
+    runtime.replayApi = null;
+    runtime.replayPaused = false;
+    toast(`Replay could not start: ${error instanceof Error ? error.message : String(error)}`, "error");
+  }
+}
+
+function exitReplay() {
+  const replay = runtime.replayApi;
+  if (replay === null) return;
+  try { replay.exit(); }
+  catch (error) { toast(`Replay exit failed: ${error instanceof Error ? error.message : String(error)}`, "error"); }
+  finally {
+    runtime.replayUnsubscribe?.();
+    runtime.replayUnsubscribe = null;
+    replay.dispose();
+    runtime.replayApi = null;
+    runtime.replayPaused = false;
+    runtime.replayStatus = { state: "idle", currentIndex: null, currentTimestamp: null, totalBars: runtime.candles.length, speed: 1 };
+    syncReplayButton();
+    updateSummary();
+  }
+}
+
+function applyWorkbenchReplayStatus(status) {
+  runtime.replayStatus = status;
+  const active = status.state !== "idle" && status.state !== "disposed";
+  runtime.replayPaused = active;
+  const sourceCount = status.currentIndex === null ? 0 : status.currentIndex + 1;
+  if (runtime.syntheticChart !== null && active) {
+    let result;
+    let widths;
+    if (state.chartType === "equivolume") {
+      result = createTimeAlignedFinancialResult(runtime.candles, sourceCount);
+      widths = equivolumeWidths(result, runtime.candles, { sourceCount });
+    }
+    else if (runtime.financialEngine !== null) result = runtime.financialEngine.setReplayPosition(sourceCount);
+    if (result !== undefined) {
+      runtime.syntheticChart.setReplayData(result, runtime.candles, sourceCount, widths);
+      runtime.syntheticChart.adoptIndicatorReferences(syntheticIndicatorLines(status.currentTimestamp));
+      runtime.syntheticChart.setDrawings(syntheticReplayDrawings(status.currentTimestamp));
+    }
+  } else if (runtime.syntheticChart !== null && runtime.financialEngine !== null && status.state === "idle") {
+    const result = runtime.financialEngine.setReplayPosition(runtime.candles.length);
+    runtime.syntheticChart.setData(result, runtime.candles);
+    runtime.syntheticChart.adoptIndicatorReferences(syntheticIndicatorLines());
+    runtime.syntheticChart.setDrawings(syntheticDrawingSnapshots());
+  } else if (runtime.syntheticChart !== null && state.chartType === "equivolume" && status.state === "idle") {
+    const result = createTimeAlignedFinancialResult(runtime.candles);
+    runtime.syntheticChart.setData(result, runtime.candles);
+    runtime.syntheticChart.setWidths(equivolumeWidths(result, runtime.candles));
+    runtime.syntheticChart.adoptIndicatorReferences(syntheticIndicatorLines());
+    runtime.syntheticChart.setDrawings(syntheticDrawingSnapshots());
+  }
+  syncReplayButton();
+  updateSummary();
+  renderDevDiagnostics();
 }
 
 function candleOhlcReadout(candle) {
@@ -895,6 +999,8 @@ function initializeChart(savedChart) {
     get syntheticChart() { return runtime.syntheticChart; },
     get financialEngine() { return runtime.financialEngine; },
     get financialSettingsKey() { return runtime.financialSettingsKey; },
+    get replayStatus() { return runtime.replayStatus; },
+    get replayApi() { return runtime.replayApi; },
     get candles() { return runtime.candles.map((candle) => ({ ...candle })); },
     get state() { return clone(state); },
   };
@@ -1020,6 +1126,7 @@ function startStreaming() {
 
 function selectSymbol(symbol) {
   if (!SYMBOLS.some((item) => item.symbol === symbol)) return;
+  if (replayIsActive()) exitReplay();
   state.symbol = symbol;
   runtime.candles = buildCandles(symbol, state.timeframe, fixtureCandleCount());
   applySeriesData();
@@ -1047,6 +1154,7 @@ function clearComparison() {
 }
 
 function selectTimeframe(timeframe) {
+  if (replayIsActive()) exitReplay();
   state.timeframe = timeframe;
   runtime.candles = buildCandles(state.symbol, timeframe, fixtureCandleCount(timeframe));
   applySeriesData();
@@ -2259,7 +2367,7 @@ function openFloatingMenu(kind, anchor) {
   if (kind === "templates") menu.innerHTML = `<button type="button" data-template="clean"><span>Clean chart</span><span class="tool-note">Reset indicators</span></button><button type="button" data-template="trend-momentum"><span>Trend &amp; momentum</span><span class="tool-note">SMA · RSI</span></button><button type="button" data-template="volume-trend"><span>Volume &amp; trend</span><span class="tool-note">EMA · VWAP</span></button>`;
   if (kind === "more") menu.innerHTML = `<button type="button" data-more-action="workspace">Workspace library</button><button type="button" data-more-action="reset">Reset local workspace</button><button type="button" data-more-action="about">About OpenKline engine</button>`;
   if (kind === "save") menu.innerHTML = `<button type="button" data-save-action="save"><span class="tool-glyph">${icon("save")}</span><span>Save workspace</span><span class="tool-note">Ctrl+S</span></button><button type="button" data-save-action="workspace"><span class="tool-glyph">${icon("sidebar")}</span><span>Workspace library</span></button>`;
-  if (kind === "replay") menu.innerHTML = `<button type="button" data-replay-action="play"><span class="tool-glyph">${icon("replay")}</span><span>Resume replay</span><span class="tool-note">Local fixture</span></button><button type="button" data-replay-action="pause"><span class="tool-glyph">${icon("pause")}</span><span>Pause replay</span></button><button type="button" data-replay-action="reset"><span class="tool-glyph">${icon("repeat")}</span><span>Reset replay</span></button>`;
+  if (kind === "replay") menu.innerHTML = `<div class="replay-menu-status" data-replay-status role="status" aria-live="polite"></div><label class="replay-menu-field">Source position<input aria-label="Replay source position" data-replay-input="seek" type="range" min="0" max="${Math.max(0, runtime.candles.length - 1)}" value="${runtime.replayStatus.currentIndex ?? Math.floor(Math.max(0, runtime.candles.length - 1) * 0.45)}"></label><label class="replay-menu-field">Playback speed<select aria-label="Replay speed" data-replay-input="speed"><option value="0.25">0.25×</option><option value="0.5">0.5×</option><option value="1">1×</option><option value="2">2×</option><option value="5">5×</option><option value="10">10×</option></select></label><div class="replay-menu-actions"><button type="button" data-replay-action="start">Start</button><button type="button" data-replay-action="play"><span class="tool-glyph">${icon("replay")}</span><span>Play / resume</span></button><button type="button" data-replay-action="pause"><span class="tool-glyph">${icon("pause")}</span><span>Pause</span></button><button type="button" data-replay-action="step-backward">Step back</button><button type="button" data-replay-action="step-forward">Step forward</button><button type="button" data-replay-action="reset"><span class="tool-glyph">${icon("repeat")}</span><span>Restart</span></button><button type="button" data-replay-action="exit">Return to live</button></div>`;
   if (kind === "watchlist") { const searchLabel = runtime.watchlistSearchOpen ? "Close search" : "Search watchlist"; const searchIcon = runtime.watchlistSearchOpen ? "close" : "search"; menu.innerHTML = `<button type="button" data-watchlist-menu-action="search"><span class="tool-glyph">${icon(searchIcon)}</span><span>${searchLabel}</span><span class="tool-note">/</span></button><button type="button" data-watchlist-menu-action="add"><span class="tool-glyph">${icon("plus")}</span><span>Add instrument</span></button><button type="button" data-watchlist-menu-action="sort"><span class="tool-glyph">${icon("sort")}</span><span>Sort by symbol</span></button>`; }
   document.body.append(menu);
   const rect = anchor.getBoundingClientRect();
@@ -2282,7 +2390,35 @@ function openFloatingMenu(kind, anchor) {
   menu.querySelectorAll("[data-save-action]").forEach((button) => button.addEventListener("click", () => { const action = button.dataset.saveAction; closeFloatingMenu(); if (action === "save") saveState(); else if (action === "workspace") openWorkspaceDialog(); }));
   menu.querySelectorAll("[data-more-action]").forEach((button) => button.addEventListener("click", () => { const action = button.dataset.moreAction; closeFloatingMenu(); if (action === "workspace") openWorkspaceDialog(); else if (action === "reset") resetWorkspace(); else toast("OpenKline canvas engine · deterministic offline provider"); }));
   menu.querySelectorAll("[data-watchlist-menu-action]").forEach((button) => button.addEventListener("click", () => { const action = button.dataset.watchlistMenuAction; closeFloatingMenu(); if (action === "search") { state.sidebarPanel = "watchlist"; state.sidebarOpen = true; runtime.watchlistSearchOpen = !runtime.watchlistSearchOpen; if (!runtime.watchlistSearchOpen) runtime.query = ""; renderSidebar(); if (runtime.watchlistSearchOpen) window.setTimeout(() => $("[data-watchlist-search]")?.focus(), 0); } else if (action === "add") openSymbolDialog(); else if (action === "sort") { state.watchlist = [...state.watchlist].sort(); renderSidebar(); scheduleSave(); toast("Watchlist sorted by symbol"); } }));
-  menu.querySelectorAll("[data-replay-action]").forEach((button) => button.addEventListener("click", () => { const action = button.dataset.replayAction; closeFloatingMenu(); if (action === "play") setReplayPaused(false); else if (action === "pause") setReplayPaused(true); else if (action === "reset") resetReplay(); }));
+  if (kind === "replay") {
+    const status = menu.querySelector("[data-replay-status]");
+    if (status !== null) status.textContent = replayIsActive() ? `${runtime.replayStatus.state} · source ${runtime.replayStatus.currentIndex === null ? 0 : runtime.replayStatus.currentIndex + 1} / ${runtime.replayStatus.totalBars}${runtime.replayStatus.currentTimestamp === null ? "" : ` · ${formatTime(runtime.replayStatus.currentTimestamp, state.timeframe)}`}` : `${runtime.candles.length} source bars ready`;
+    const speed = menu.querySelector("[data-replay-input='speed']");
+    if (speed instanceof HTMLSelectElement) speed.value = String(runtime.replayStatus.speed ?? runtime.replaySpeed);
+    menu.querySelectorAll("[data-replay-action]").forEach((button) => button.addEventListener("click", () => {
+      const action = button.dataset.replayAction;
+      const seek = menu.querySelector("[data-replay-input='seek']");
+      const index = seek instanceof HTMLInputElement ? Number(seek.value) : Math.floor(Math.max(0, runtime.candles.length - 1) * 0.45);
+      closeFloatingMenu();
+      if (action === "start") startReplay(index, runtime.replaySpeed);
+      else if (action === "play") setReplayPaused(false);
+      else if (action === "pause") setReplayPaused(true);
+      else if (action === "step-forward") { if (runtime.replayApi === null) startReplay(index, runtime.replaySpeed); runtime.replayApi?.stepForward(); }
+      else if (action === "step-backward") { if (runtime.replayApi === null) startReplay(index, runtime.replaySpeed); runtime.replayApi?.stepBackward(); }
+      else if (action === "reset") resetReplay();
+      else if (action === "exit") exitReplay();
+    }));
+    const seek = menu.querySelector("[data-replay-input='seek']");
+    seek?.addEventListener("change", () => {
+      const index = Number(seek.value);
+      if (runtime.replayApi === null) startReplay(index, runtime.replaySpeed);
+      else runtime.replayApi.seekToBar(index);
+    });
+    speed?.addEventListener("change", () => {
+      runtime.replaySpeed = Number(speed.value);
+      runtime.replayApi?.setSpeed(runtime.replaySpeed);
+    });
+  }
 }
 
 function closeFloatingMenu() {
@@ -2499,6 +2635,12 @@ function bindChrome() {
     const target = event.target instanceof Element ? event.target : null;
     const typingTarget = target !== null && target.closest("input,textarea,select,[contenteditable='true'],[role='textbox'],[role='searchbox']") !== null;
     const controlTarget = target !== null && target.closest("button,[role='button'],[role='menuitem'],[data-chart-style-selector]") !== null;
+    if (replayIsActive() && !typingTarget && !$("dialog[open]") && !event.ctrlKey && !event.metaKey && !event.altKey) {
+      if (event.key === "ArrowRight") { event.preventDefault(); runtime.replayApi?.stepForward(); }
+      else if (event.key === "ArrowLeft") { event.preventDefault(); runtime.replayApi?.stepBackward(); }
+      else if (event.key === " ") { event.preventDefault(); setReplayPaused(runtime.replayStatus.state === "playing"); }
+      else if (event.key === "Escape") { event.preventDefault(); exitReplay(); }
+    }
     if (event.key === "Delete" && !typingTarget && !controlTarget) deleteSelectedDrawing();
   });
 }

@@ -77,6 +77,35 @@ test.describe("independently designed OpenKline example", () => {
     await page.screenshot({ path: test.info().outputPath("task15-high-low.png"), animations: "disabled" });
   });
 
+  test("workbench replay controls reveal source prefixes in synthetic charts and return to live data", async ({ page }) => {
+    await page.goto(route, { waitUntil: "networkidle" });
+    const total = await page.evaluate(() => (window.__openklineDemo as any).candles.length);
+    await page.locator("#replay-button").click();
+    await page.locator('[data-replay-action="start"]').click();
+    await expect.poll(() => page.evaluate(() => (window.__openklineDemo as any).replayStatus.currentIndex)).toBeGreaterThan(0);
+    const initial = await page.evaluate(() => ({
+      cursor: (window.__openklineDemo as any).replayStatus.currentIndex,
+      visibleSource: (window.__openklineDemo as any).chart.getData().length,
+      statusLabel: document.querySelector("#status-bars")?.textContent,
+    }));
+    expect(initial.visibleSource).toBe(initial.cursor + 1);
+    expect(initial.visibleSource).toBeLessThan(total);
+    expect(initial.statusLabel).toContain(`${initial.visibleSource} / ${total}`);
+
+    await selectWorkbenchChartStyle(page, "renko", "Renko");
+    const syntheticPrefix = await page.evaluate(() => Number((window.__openklineDemo as any).syntheticChart.canvas.dataset.sourceCount));
+    expect(syntheticPrefix).toBe(initial.visibleSource);
+    await page.locator("#replay-button").click();
+    await page.locator('[data-replay-action="step-forward"]').click();
+    await expect.poll(() => page.evaluate(() => (window.__openklineDemo as any).replayStatus.currentIndex)).toBe(initial.cursor + 1);
+    await expect.poll(() => page.evaluate(() => Number((window.__openklineDemo as any).syntheticChart.canvas.dataset.sourceCount))).toBe(initial.visibleSource + 1);
+
+    await page.locator("#replay-button").click();
+    await page.locator('[data-replay-action="exit"]').click();
+    await expect.poll(() => page.evaluate(() => (window.__openklineDemo as any).chart.getData().length)).toBe(total);
+    await expect.poll(() => page.evaluate(() => Number((window.__openklineDemo as any).syntheticChart.canvas.dataset.sourceCount))).toBe(total);
+  });
+
   test("all eleven Task 15 styles update the actual chart and preserve source candles", async ({ page }) => {
     test.setTimeout(90_000);
     const errors: string[] = [];
@@ -232,6 +261,23 @@ test.describe("independently designed OpenKline example", () => {
     await page.goto(route, { waitUntil: "networkidle" });
     await page.locator("#replay-button").click();
     await selectWorkbenchChartStyle(page, "renko", "Renko");
+    await page.waitForFunction(() => {
+      const display = (window.__openklineDemo as any).syntheticChart;
+      if (display?.domain === null || display?.domain === undefined) return false;
+      const plot = display.plotBounds();
+      const view = display.getViewState();
+      const visible = display.domain.visibleDisplayRange(view.left, view.left + plot.width / view.pixelsPerUnit);
+      if (visible === null) return false;
+      let minimum = Number.POSITIVE_INFINITY;
+      let maximum = Number.NEGATIVE_INFINITY;
+      for (let index = visible.from; index <= visible.to; index += 1) {
+        const value = display.domain.elements[index]?.value;
+        if (value?.kind !== "bar") continue;
+        minimum = Math.min(minimum, value.low);
+        maximum = Math.max(maximum, value.high);
+      }
+      return Number.isFinite(minimum) && display.priceMin <= minimum && display.priceMax >= maximum;
+    });
     const fixture = await page.evaluate(() => {
       const chart = (window.__openklineDemo as any).chart;
       const display = (window.__openklineDemo as any).syntheticChart;
@@ -250,8 +296,11 @@ test.describe("independently designed OpenKline example", () => {
       const mapped = display.domain.sourceToDisplayRange(sourceIndex);
       const x = display.domain.displayToScreen(mapped.to, { left: view.left, pixelsPerUnit: view.pixelsPerUnit, screenLeft: plot.left });
       const y = plot.bottom - (first.price - display.priceMin) / (display.priceMax - display.priceMin) * plot.height;
-      return { id: drawing.id, before: drawing.getSnapshot(), x, y, sourceIndex };
+      const pointerDisplayIndex = display.domain.screenToDisplay(x, { left: view.left, pixelsPerUnit: view.pixelsPerUnit, screenLeft: plot.left });
+      return { id: drawing.id, before: drawing.getSnapshot(), x, y, sourceIndex, hit: display.hitDrawing(x, y), pointerMapping: pointerDisplayIndex === null ? null : display.domain.displayToSource(pointerDisplayIndex) };
     });
+    expect(fixture.hit).toEqual({ id: fixture.id, pointIndex: 0 });
+    expect(fixture.pointerMapping?.sourceEndIndex).toBe(fixture.sourceIndex);
     await expect.poll(() => page.locator("#chart-host canvas[data-openkline-synthetic='true']").getAttribute("data-projected-drawing-count")).toBe("1");
     const canvas = page.locator("#chart-host canvas[data-openkline-synthetic='true']");
     const canvasBounds = await canvas.boundingBox();
@@ -261,7 +310,7 @@ test.describe("independently designed OpenKline example", () => {
     await page.mouse.move(canvasBounds!.x + fixture.x + 28, canvasBounds!.y + fixture.y - 20, { steps: 4 });
     await page.mouse.up();
     const afterEdit = await page.evaluate((id) => (window.__openklineDemo as any).chart.getDrawings().find((drawing: any) => drawing.id === id), fixture.id);
-    expect(afterEdit.points[0]).not.toEqual(fixture.before.points[0]);
+    expect(afterEdit.points[0], JSON.stringify({ fixture, afterEdit })).not.toEqual(fixture.before.points[0]);
     expect(afterEdit.points[1]).toEqual(fixture.before.points[1]);
     expect(afterEdit.style.color).toBe("#f2bd52");
     await selectWorkbenchChartStyle(page, "candlestick");
@@ -349,6 +398,7 @@ test.describe("independently designed OpenKline example", () => {
   });
 
   test("all 29 built-in indicators project their unchanged source results through all seven financial domains", async ({ page }) => {
+    test.setTimeout(60_000);
     await page.goto("/examples/vanilla/index.html");
     const matrix = await page.evaluate(async () => {
       const { createDefaultIndicatorRegistry, builtInIndicatorDefinitions } = await import("../../dist/src/indicators/index.js");
@@ -387,16 +437,51 @@ test.describe("independently designed OpenKline example", () => {
       const host = document.createElement("div");
       host.style.cssText = "position:relative;width:920px;height:560px";
       document.body.append(host);
-      const surface = new SyntheticFinancialChart(host);
+      const surface: any = new SyntheticFinancialChart(host);
       const results = [] as Array<{ domain: string; definitions: number; outputs: number; projectedPoints: number; resultCount: number }>;
+      const outputChecks = [] as Array<{ domain: string; id: string; kind: string; paneId: string; expectedPoints: number; renderedPoints: number; missingPoints: number; overlay: boolean }>;
+      const sourceIndexByTime = new Map(source.map((candle, index) => [candle.time, index]));
       surface.setData(createTimeAlignedFinancialResult(source), source);
       surface.adoptIndicatorReferences(outputLines);
       const record = (domain: string) => {
         const canvas = host.querySelector<HTMLCanvasElement>("canvas[data-openkline-synthetic='true']")!;
         results.push({ domain, definitions: instances.length, outputs: outputLines.length, projectedPoints: Number(canvas.dataset.indicatorProjectedPointCount), resultCount: Number(canvas.dataset.indicatorOutputCount) });
       };
+      const verifyIndividualOutputs = async (domain: string) => {
+        for (const output of outputLines) {
+          surface.adoptIndicatorReferences([output]);
+          await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+          const view = surface.getViewState().visibleRange as { from: number; to: number } | null;
+          const element = host.querySelector<HTMLCanvasElement>("canvas[data-openkline-synthetic='true']")!;
+          const renderedFrom = view === null ? 0 : Math.max(0, view.from - 1);
+          const renderedTo = view === null ? -1 : Math.min(surface.domain.length - 1, view.to + 1);
+          const expectedPoints = output.points.reduce((count: number, point: { time: number; value: number | null }) => {
+            if (point.value === null || !Number.isFinite(point.value) || view === null) return count;
+            const sourceIndex = sourceIndexByTime.get(point.time);
+            if (sourceIndex === undefined) return count;
+            const mapped = surface.domain.sourceToDisplayRange(sourceIndex);
+            return mapped !== null && mapped.to >= renderedFrom && mapped.to <= renderedTo ? count + 1 : count;
+          }, 0);
+          const renderedPoints = Number(element.dataset.indicatorProjectedPointCount);
+          const installed = surface.indicators[0] as typeof output | undefined;
+          if (element.dataset.indicatorOutputCount !== "1" || renderedPoints !== expectedPoints || installed?.kind !== output.kind || installed?.paneId !== output.paneId) {
+            throw new Error(`${domain}/${output.id} output contract failed: ${renderedPoints} rendered, ${expectedPoints} expected, ${String(installed?.kind)} kind, ${String(installed?.paneId)} pane`);
+          }
+          outputChecks.push({
+            domain,
+            id: output.id,
+            kind: output.kind,
+            paneId: output.paneId,
+            expectedPoints,
+            renderedPoints,
+            missingPoints: output.points.filter((point: { value: number | null }) => point.value === null).length,
+            overlay: output.overlay,
+          });
+        }
+      };
       await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
       record("standard");
+      await verifyIndividualOutputs("standard");
       const standardCanvas = host.querySelector<HTMLCanvasElement>("canvas[data-openkline-synthetic='true']")!;
       const cachedProjectionBuilds = standardCanvas.dataset.indicatorProjectionBuildCount;
       const cachedRangeCalculations = standardCanvas.dataset.indicatorRangeCalculationCount;
@@ -408,6 +493,7 @@ test.describe("independently designed OpenKline example", () => {
       surface.adoptIndicatorReferences(outputLines);
       await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
       record("equivolume");
+      await verifyIndividualOutputs("equivolume");
       const settings = [
         { kind: "renko", brickSize: 1, reversalBricks: 2, showDeveloping: true },
         { kind: "kagi", reversal: 1.2, reversalMode: "absolute", source: "high-low" },
@@ -421,23 +507,32 @@ test.describe("independently designed OpenKline example", () => {
         surface.adoptIndicatorReferences(outputLines);
         await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
         record(setting.kind);
+        await verifyIndividualOutputs(setting.kind);
         engine.dispose();
       }
       const unchanged = instances.every(({ instance }, index) => JSON.stringify(instance.getResult()) === expectedResults[index]);
       surface.destroy();
       for (const { instance } of instances) instance.dispose();
       host.remove();
-      return { results, unchanged, crosshairCacheStable, canonicalCount: builtInIndicatorDefinitions.length };
+      return { results, outputChecks, unchanged, crosshairCacheStable, canonicalCount: builtInIndicatorDefinitions.length };
     });
     expect(matrix.canonicalCount).toBe(29);
     expect(matrix.unchanged).toBe(true);
     expect(matrix.crosshairCacheStable).toBe(true);
     expect(matrix.results).toHaveLength(7);
+    expect(matrix.outputChecks.length).toBeGreaterThanOrEqual(203);
+    expect(new Set(matrix.outputChecks.map((item) => `${item.domain}:${item.id}`)).size).toBe(matrix.outputChecks.length);
+    expect(matrix.outputChecks.some((item) => item.missingPoints > 0)).toBe(true);
     for (const row of matrix.results) {
       expect(row.definitions, row.domain).toBe(29);
       expect(row.outputs, row.domain).toBeGreaterThanOrEqual(29);
       expect(row.resultCount, row.domain).toBe(row.outputs);
       expect(row.projectedPoints, row.domain).toBeGreaterThan(0);
+    }
+    for (const output of matrix.outputChecks) {
+      expect(output.kind, `${output.domain}/${output.id}`).toMatch(/^(line|histogram|band)$/);
+      expect(output.paneId, `${output.domain}/${output.id}`).not.toBe("");
+      expect(output.renderedPoints, `${output.domain}/${output.id}`).toBe(output.expectedPoints);
     }
   });
 

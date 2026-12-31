@@ -36,6 +36,39 @@ async function expectHitTestTarget(locator: Locator): Promise<void> {
   expect(receivesPointer).toBe(true);
 }
 
+test("Studio saves and restores a synthetic replay session paused at its source timestamp", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  await page.goto("/");
+  await selectStudioChartStyle(page, "renko", "Renko");
+  await page.getByRole("button", { name: "Enter replay", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Exit replay", exact: true })).toBeEnabled();
+  await page.getByRole("region", { name: "Chart replay controls" }).getByLabel("Replay speed").selectOption("5");
+  await expect(page.locator('[data-panel-id="chart-1"]')).toHaveAttribute("data-replay-speed", "5");
+  const sourceTimestamp = Number(await page.locator('[data-panel-id="chart-1"]').getAttribute("data-replay-cutoff"));
+  expect(Number.isSafeInteger(sourceTimestamp)).toBe(true);
+  await page.getByLabel("Workspace name").fill("Paused Renko Replay");
+  await expect(page.getByRole("button", { name: "Save As", exact: true })).toBeEnabled();
+  await page.getByRole("button", { name: "Save As", exact: true }).click();
+  const saved = await page.evaluate(() => {
+    const collection = JSON.parse(window.localStorage.getItem("openkline-studio-workspaces-v1") ?? "null") as { workspaces: Array<{ id: string; name: string }> };
+    const workspace = collection.workspaces.find((item) => item.name === "Paused Renko Replay");
+    if (workspace === undefined) throw new Error("Saved Studio workspace was not found");
+    const extension = JSON.parse(window.localStorage.getItem(`openkline-studio-chart-style-settings-v1:${workspace.id}`) ?? "null") as { version: number; charts: Array<{ chartId: string; style: string; replay?: { sourceTimestamp: number; paused: boolean } }> };
+    return { workspaceId: workspace.id, extension };
+  });
+  expect(saved.extension).toMatchObject({ version: 1 });
+  expect(saved.extension.charts.find((entry) => entry.chartId === "chart-1")).toMatchObject({ style: "renko", replay: { sourceTimestamp, paused: true, speed: 5 } });
+
+  await page.reload();
+  await expect(page.locator('[data-panel-id="chart-1"]')).toHaveAttribute("data-replay-cutoff", String(sourceTimestamp));
+  await expect(page.locator('[data-panel-id="chart-1"]')).toHaveAttribute("data-replay-speed", "5");
+  await expect(page.getByRole("region", { name: "Chart replay controls" }).getByLabel("Replay speed")).toHaveValue("5");
+  await expect(page.getByRole("button", { name: "Exit replay", exact: true })).toBeEnabled();
+  await expect(page.getByRole("button", { name: "Enter replay", exact: true })).toBeDisabled();
+  expect(errors).toEqual([]);
+});
+
 test("Studio puts chart and primary controls in the initial desktop and mobile viewport", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/");
@@ -201,16 +234,21 @@ test("multi-chart Studio preserves panel identity, isolated state, sync settings
   expect(errors).toEqual([]);
 });
 
-test("Studio synchronizes crosshair and visible UTC ranges across different timeframes", async ({ page }) => {
+test("Studio synchronizes source time and visible ranges across standard and synthetic domains", async ({ page }) => {
   await page.goto("/");
-  await page.getByLabel("Chart layout").selectOption("two-horizontal");
+  await page.getByLabel("Chart layout").selectOption("four-grid");
   await page.getByLabel("Active chart panel").selectOption("chart-2");
   await page.getByLabel("Active timeframe").selectOption("4h");
+  await selectStudioChartStyle(page, "renko", "Renko");
+  await page.getByLabel("Active chart panel").selectOption("chart-3");
+  await selectStudioChartStyle(page, "kagi", "Kagi");
+  await page.getByLabel("Active chart panel").selectOption("chart-4");
+  await selectStudioChartStyle(page, "equivolume", "Equivolume");
   await page.getByLabel("Active chart panel").selectOption("chart-1");
   await tapStudioControl(page, page.getByLabel("Sync crosshair"));
   await tapStudioControl(page, page.getByLabel("Sync visible range"));
 
-  const firstCanvas = page.locator('[data-panel-id="chart-1"] canvas');
+  const firstCanvas = page.locator('[data-panel-id="chart-1"] canvas').first();
   const secondPanel = page.locator('[data-panel-id="chart-2"]');
   await firstCanvas.scrollIntoViewIfNeeded();
   const firstBox = await firstCanvas.boundingBox();
@@ -247,10 +285,60 @@ test("Studio synchronizes crosshair and visible UTC ranges across different time
   expect(await secondPanel.getAttribute("data-crosshair-time")).toBe(independentCrosshair);
   expect(await secondPanel.getAttribute("data-visible-time-range")).toBe(independentRange);
 
-  await page.getByRole("button", { name: "Remove chart", exact: true }).click();
-  await page.getByRole("dialog").getByRole("button", { name: "Confirm", exact: true }).click();
-  await expect(page.locator("[data-panel-id]")).toHaveCount(1);
-  await expect(studioChartCanvas(page)).toHaveCount(1);
+  for (const remaining of [3, 2, 1]) {
+    await page.getByRole("button", { name: "Remove chart", exact: true }).click();
+    await page.getByRole("dialog").getByRole("button", { name: "Confirm", exact: true }).click();
+    await expect(page.locator("[data-panel-id]")).toHaveCount(remaining);
+  }
+  await expect(studioChartCanvas(page)).toHaveCount(2);
+});
+
+test("Studio synchronizes replay by source time across mixed domains and persists the setting", async ({ page }) => {
+  await page.goto("/");
+  await page.getByLabel("Chart layout").selectOption("four-grid");
+  await page.getByLabel("Active chart panel").selectOption("chart-2");
+  await page.getByLabel("Active timeframe").selectOption("4h");
+  await selectStudioChartStyle(page, "renko", "Renko");
+  await page.getByLabel("Active chart panel").selectOption("chart-3");
+  await selectStudioChartStyle(page, "kagi", "Kagi");
+  await page.getByLabel("Active chart panel").selectOption("chart-4");
+  await selectStudioChartStyle(page, "equivolume", "Equivolume");
+  await page.getByLabel("Active chart panel").selectOption("chart-1");
+  await tapStudioControl(page, page.getByLabel("Synchronize source-time replay across charts"));
+
+  const extension = await page.evaluate(() => {
+    const stored = [...Array(window.localStorage.length)].map((_, index) => window.localStorage.key(index) ?? "").find((key) => key.startsWith("openkline-studio-chart-style-settings-v1:"));
+    return stored === undefined ? null : JSON.parse(window.localStorage.getItem(stored) ?? "null") as { replayPositionSync?: boolean; charts: Array<{ chartId: string }> };
+  });
+  expect(extension?.replayPositionSync).toBe(true);
+  expect(extension?.charts.map((entry) => entry.chartId).sort()).toEqual(["chart-2", "chart-3", "chart-4"]);
+
+  await tapStudioControl(page, page.getByRole("button", { name: "Enter replay", exact: true }));
+  const panels = ["chart-1", "chart-2", "chart-3", "chart-4"].map((id) => page.locator(`[data-panel-id="${id}"]`));
+  for (const panel of panels) await expect.poll(async () => panel.getAttribute("data-replay-cutoff")).not.toBe("");
+  const initialCutoffs = await Promise.all(panels.map(async (panel) => Number(await panel.getAttribute("data-replay-cutoff"))));
+  expect(initialCutoffs.every(Number.isFinite)).toBe(true);
+  const initialFourHourCutoff = initialCutoffs[1]!;
+  expect(initialFourHourCutoff).toBeLessThanOrEqual(initialCutoffs[0]!);
+
+  await tapStudioControl(page, page.getByRole("button", { name: "Replay next bar", exact: true }));
+  await expect.poll(async () => Number(await panels[0]!.getAttribute("data-replay-cutoff"))).toBeGreaterThan(initialCutoffs[0]!);
+  await expect.poll(async () => Number(await panels[2]!.getAttribute("data-replay-cutoff"))).toBeGreaterThan(initialCutoffs[2]!);
+  const synchronizedCutoffs = await Promise.all(panels.map(async (panel) => Number(await panel.getAttribute("data-replay-cutoff"))));
+  expect(synchronizedCutoffs[1]).toBeLessThanOrEqual(synchronizedCutoffs[0]!);
+  for (let index = 0; index < panels.length; index += 1) {
+    const latest = Number(await panels[index]!.getAttribute("data-replay-visible-latest"));
+    expect(Number.isFinite(latest)).toBe(true);
+    expect(latest).toBeLessThanOrEqual(synchronizedCutoffs[index]!);
+  }
+
+  await page.getByLabel("Active chart panel").selectOption("chart-2");
+  await selectStudioChartStyle(page, "line-break", "Line Break");
+  await expect(panels[1]!).toHaveAttribute("data-replay-cutoff", String(synchronizedCutoffs[1]));
+  await tapStudioControl(page, page.getByRole("button", { name: "Exit replay", exact: true }));
+  for (const panel of panels) await expect.poll(async () => panel.getAttribute("data-replay-cutoff")).toBe("");
+  await page.reload();
+  await expect(page.getByLabel("Synchronize source-time replay across charts")).toBeChecked();
 });
 
 test("Studio comparison mode preserves presentation state, normalizes assets, and persists settings", async ({ page }) => {
@@ -370,13 +458,14 @@ test("Studio reload restores canonical presentation after saving while compariso
   await page.getByRole("button", { name: "Save As", exact: true }).click();
 
   const savedWhileActive = await page.evaluate(() => JSON.parse(window.localStorage.getItem("openkline-studio-workspaces-v1") ?? "null") as {
-    workspaces: Array<{ name: string; charts: Array<{ workspace: { chart: { priceScale?: { mode?: string }; }; series: Array<{ id: string; style: { visible?: boolean }; data: Array<Record<string, unknown>> }>; indicators: unknown[]; } }>; comparison?: { active: boolean; mode: string; assetIds: string[] } }>;
+    workspaces: Array<{ id: string; name: string; charts: Array<{ workspace: { chart: { priceScale?: { mode?: string }; }; series: Array<{ id: string; style: { visible?: boolean }; data: Array<Record<string, unknown>> }>; indicators: unknown[]; } }>; comparison?: { active: boolean; mode: string; assetIds: string[] } }>;
   });
   const activeDocument = savedWhileActive.workspaces.find((workspace) => workspace.name === "Comparison Reload Verification");
   expect(activeDocument).toMatchObject({ comparison: { active: true, mode: "percentage", assetIds: ["BTC-USD", "ETH-USD", "AAPL"] } });
   expect(activeDocument?.charts[0]?.workspace.series.some((series) => series.id.startsWith("comparison-"))).toBe(false);
-  const savedStyleSettings = await page.evaluate(() => JSON.parse(window.localStorage.getItem("openkline-studio-chart-style-settings-v1:studio-default") ?? "null") as Record<string, { style: string }>);
-  expect(savedStyleSettings["chart-1"]?.style).toBe("line");
+  const savedStyleSettings = await page.evaluate((id) => JSON.parse(window.localStorage.getItem(`openkline-studio-chart-style-settings-v1:${id}`) ?? "null") as { version: number; charts: Array<{ chartId: string; style: string; styleSettings?: Record<string, unknown> }> }, activeDocument?.id);
+  expect(savedStyleSettings).toMatchObject({ version: 1 });
+  expect(savedStyleSettings.charts.find((entry) => entry.chartId === "chart-1")).toMatchObject({ style: "line", styleSettings: { line: expect.any(Object) } });
   expect(activeDocument?.charts[0]?.workspace.series.find((series) => series.id === "chart-1-style-line")).toMatchObject({ style: { visible: true } });
   expect(activeDocument?.charts[0]?.workspace.chart.priceScale?.mode).toBe("logarithmic");
   expect(activeDocument?.charts[0]?.workspace.series).toHaveLength(9);
@@ -1615,6 +1704,7 @@ test("Studio KlineScript compiles, applies via Worker, dirty-tracks, and restore
   await test.step("expand layout first, then compile invalid source without mutating", async () => {
     await page.getByLabel("Chart layout").selectOption("two-horizontal");
     await expect(page.locator("[data-panel-id]")).toHaveCount(2);
+    await expect.poll(async () => page.locator("[data-panel-id]").evaluateAll((nodes) => nodes.every((node) => node.getAttribute("data-studio-chart-ready") === "true"))).toBe(true);
     const panelIds = await page.locator("[data-panel-id]").evaluateAll((nodes) => nodes.map((node) => node.getAttribute("data-panel-id") ?? ""));
     panelAId = panelIds[0] || "chart-1";
     panelBId = panelIds[1] || "chart-2";

@@ -112,7 +112,7 @@ import { chartThemeForMode } from "../../../dist/src/design-system/tokens.js";
 import { applicationDirection, applicationParameterLabel, applicationText, type ApplicationLocale } from "./application-locale";
 import { TrustedPluginPanel } from "./trusted-plugin-panel";
 import { ChartStyleSelectorHost } from "./chart-style-selector-host";
-import { ExperimentalChartPresentation, validateChartStyleSettings, type ChartStyleId, type ChartStyleSettingValue } from "openkline/experimental/chart-styles";
+import { ExperimentalChartPresentation, createExperimentalChartWorkspaceState, parseExperimentalChartWorkspaceState, serializeExperimentalChartWorkspaceState, validateChartStyleSettings, type ChartStyleId, type ChartStyleSettingValue } from "openkline/experimental/chart-styles";
 import { financialSettingsFor, seriesStyleFor, settingsForStyle, type ChartStyleSettings } from "./chart-style-settings";
 import { binanceStudioInterval, binanceStudioSymbol, createBinanceDatafeed } from "../../shared/binance-datafeed.js";
 import styles from "./studio.module.css";
@@ -170,6 +170,30 @@ interface PanelSnapshot {
 interface ChartStylePanelPreference {
   readonly style: ChartStyleId;
   readonly settings: ChartStyleSettings;
+  readonly replaySourceTimestamp?: number;
+  readonly replaySpeed?: number;
+}
+
+function serializeStudioStylePreferences(workspaceId: string, preferences: Readonly<Record<string, ChartStylePanelPreference>>, replayPositionSync = false): string {
+  return serializeExperimentalChartWorkspaceState(createExperimentalChartWorkspaceState({
+    workspaceId: experimentalWorkspaceId(workspaceId),
+    replayPositionSync,
+    charts: Object.entries(preferences).map(([chartId, preference]) => ({
+      chartId,
+      style: preference.style,
+      settings: preference.settings[preference.style] ?? {},
+      styleSettings: preference.settings,
+      ...(preference.replaySourceTimestamp === undefined ? {} : { replay: { sourceTimestamp: preference.replaySourceTimestamp, speed: preference.replaySpeed ?? 1 } }),
+      ...(replayPositionSync ? { syncGroup: "studio-replay" } : {}),
+    })),
+  }));
+}
+
+function writeStudioStylePreferences(workspaceId: string, preferences: Readonly<Record<string, ChartStylePanelPreference>>, replayPositionSync = false): boolean {
+  try {
+    window.localStorage.setItem(`${CHART_STYLE_SETTINGS_KEY}:${workspaceId}`, serializeStudioStylePreferences(workspaceId, preferences, replayPositionSync));
+    return true;
+  } catch { return false; }
 }
 
 interface StudioDialog {
@@ -194,7 +218,8 @@ interface ChartPanelHandle {
   getSnapshot(): PanelSnapshot;
   replaceMarketData(symbol: string, timeframe: Timeframe): void;
   restoreWorkspace(document: WorkspaceDocument): void;
-  enterReplay(): void;
+  enterReplay(options?: { readonly startAt?: number; readonly speed?: number }): void;
+  syncReplayPosition(status: ReplayStatus): void;
   replayCommand(command: (replay: ReplayApi) => void): void;
   exitReplay(): void;
   setReplayStartIndex(index: number): void;
@@ -203,6 +228,7 @@ interface ChartPanelHandle {
 
 interface ChartPanelProps {
   readonly panel: PanelState;
+  readonly workspaceId: string;
   readonly active: boolean;
   readonly locale: ApplicationLocale;
   readonly theme: "dark" | "light";
@@ -233,6 +259,11 @@ const CHART_STYLE_SETTINGS_KEY = "openkline-studio-chart-style-settings-v1";
 const DRAWING_TOOLBAR_PREFS_KEY = "openkline-studio-drawing-toolbar-v1";
 const LEGACY_WORKSPACE_KEY = "openkline-studio-workspace-v1";
 const DEFAULT_WORKSPACE_ID = "studio-default";
+function experimentalWorkspaceId(workspaceId: string): string {
+  let hash = 2166136261;
+  for (let index = 0; index < workspaceId.length; index += 1) hash = Math.imul(hash ^ workspaceId.charCodeAt(index), 16777619);
+  return `studio-${(hash >>> 0).toString(16)}`;
+}
 const symbols = ["BTC-USD", "ETH-USD", "AAPL"] as const;
 const comparisonColors = ["#f59e0b", "#60a5fa", "#34d399"] as const;
 const timeframes: readonly Timeframe[] = ["5m", "1h", "4h", "1D"];
@@ -277,6 +308,20 @@ function buildCandles(symbol: string, timeframe: Timeframe): Candle[] {
     const spread = baseline * (0.004 + ((index + seed) % 7) * 0.00045);
     return { time: start + index * interval, open, high: Math.max(open, close) + spread, low: Math.min(open, close) - spread, close, volume: 120 + ((index * 17 + seed) % 180) * 8 };
   });
+}
+
+/** Floors a source timestamp into this chart's own source history. */
+function sourceIndexAtOrBefore(source: readonly Candle[], timestamp: number): number {
+  let low = 0;
+  let high = source.length - 1;
+  let result = -1;
+  while (low <= high) {
+    const middle = low + ((high - low) >>> 1);
+    const candidate = source[middle]?.time;
+    if (candidate === undefined || candidate > timestamp) high = middle - 1;
+    else { result = middle; low = middle + 1; }
+  }
+  return result;
 }
 
 /**
@@ -560,12 +605,15 @@ function syncMainPaneDiagnostics(target: Chart, root: HTMLElement | null): void 
   }
 }
 
-const ChartPanel = forwardRef<ChartPanelHandle, ChartPanelProps>(function ChartPanel({ panel, active, locale, theme, initialWorkspace, onActivate, onReady, onSnapshot, onCrosshair, onViewport, onNotice, onDrawingCommitted, comparison, stylePreference }, ref) {
+const ChartPanel = forwardRef<ChartPanelHandle, ChartPanelProps>(function ChartPanel({ panel, workspaceId, active, locale, theme, initialWorkspace, onActivate, onReady, onSnapshot, onCrosshair, onViewport, onNotice, onDrawingCommitted, comparison, stylePreference }, ref) {
   const chartHandle = useRef<FinancialChartHandle>(null);
   const chartRef = useRef<Chart | null>(null);
   const rootRef = useRef<HTMLElement | null>(null);
   const replayRef = useRef<ReplayApi | null>(null);
+  const replaySourceRef = useRef<readonly Candle[] | null>(null);
   const replayUnsubscribeRef = useRef<(() => void) | null>(null);
+  const restoredReplayKeyRef = useRef<string | null>(null);
+  const appliedStylePreferenceRef = useRef("");
   const presentationRef = useRef<ExperimentalChartPresentation | null>(null);
   const pendingSyntheticDrawingRef = useRef<Array<{ time: number; price: number }>>([]);
   const symbolWorkspacesRef = useRef(new Map<string, WorkspaceDocument>());
@@ -630,7 +678,6 @@ const ChartPanel = forwardRef<ChartPanelHandle, ChartPanelProps>(function ChartP
     onSnapshot(panel.panelId, next);
     const presentation = presentationRef.current;
     if (presentation !== null) {
-      if (replayStatus.currentIndex !== null) presentation.setReplayPosition(Math.min(replaySourceLength, replayStatus.currentIndex + 1));
       presentation.setDrawings(next.drawings.map((drawing) => ({
         id: drawing.id,
         type: drawing.type,
@@ -769,13 +816,34 @@ const ChartPanel = forwardRef<ChartPanelHandle, ChartPanelProps>(function ChartP
     if (presentation === null || stylePreference === undefined) return;
     try {
       const settings = settingsForStyle(stylePreference.style, stylePreference.settings);
-      if (presentation.getStyle() !== stylePreference.style) presentation.setStyle(stylePreference.style, financialSettingsFor(stylePreference.style, settings), seriesStyleFor(settings));
-      else presentation.setStyle(stylePreference.style, financialSettingsFor(stylePreference.style, settings), seriesStyleFor(settings));
-      publish();
+      const signature = `${stylePreference.style}:${JSON.stringify(settings)}`;
+      if (appliedStylePreferenceRef.current !== signature) {
+        presentation.setStyle(stylePreference.style, financialSettingsFor(stylePreference.style, settings), seriesStyleFor(settings));
+        appliedStylePreferenceRef.current = signature;
+        publish();
+      }
+      if (stylePreference.replaySourceTimestamp !== undefined && replayRef.current === null) {
+        const replayKey = `${workspaceId}:${panel.panelId}:${stylePreference.replaySourceTimestamp}`;
+        if (restoredReplayKeyRef.current !== replayKey) {
+          const target = chartRef.current;
+          const source = target?.getData() ?? [];
+          const startIndex = source.findIndex((candle) => candle.time === stylePreference.replaySourceTimestamp);
+          if (target === null || startIndex < 0 || source.length < 2) {
+            onNotice(`Saved replay for ${panel.panelId} needs its exact source timestamp; the workspace style was restored and replay remains idle.`);
+            restoredReplayKeyRef.current = replayKey;
+          } else {
+            const replay = presentation.createReplay({ startAt: stylePreference.replaySourceTimestamp, speed: stylePreference.replaySpeed ?? 1 });
+            replayRef.current = replay;
+            replayUnsubscribeRef.current = replay.subscribe((status) => publish(target, status, source.length, startIndex));
+            replay.start();
+            restoredReplayKeyRef.current = replayKey;
+          }
+        }
+      }
     } catch (error) {
       onNotice(`Could not restore ${stylePreference.style} style for ${panel.panelId}: ${error instanceof Error ? error.message : String(error)}`);
     }
-  }, [onNotice, panel.panelId, publish, stylePreference]);
+  }, [onNotice, panel.panelId, publish, stylePreference, workspaceId]);
 
   useEffect(() => {
     presentationRef.current?.setTheme(theme === "dark"
@@ -973,17 +1041,21 @@ const ChartPanel = forwardRef<ChartPanelHandle, ChartPanelProps>(function ChartP
     applyComparison(comparison);
   }, [applyComparison, comparison]);
 
-  const enterReplay = useCallback((): void => {
+  const enterReplay = useCallback((options: { readonly startAt?: number; readonly speed?: number } = {}): void => {
     const target = chartRef.current;
     if (target === null) return;
     try {
       const source = target.getData();
       if (source.length < 2) { onNotice("Replay needs at least two bars."); return; }
-      const startIndex = Math.min(Math.max(0, snapshot.replayStartIndex), source.length - 1);
-      const replay = target.createReplay({ source, startAt: source[startIndex]!.time, speed: 2 });
+      const startIndex = options.startAt === undefined ? Math.min(Math.max(0, snapshot.replayStartIndex), source.length - 1) : source.findIndex((candle) => candle.time === options.startAt);
+      if (startIndex < 0) { onNotice("Replay source timestamp is not present in the active chart history."); return; }
+      const replayOptions = { startAt: options.startAt ?? source[startIndex]!.time, speed: options.speed ?? 2 };
+      replaySourceRef.current = source;
+      const replay = presentationRef.current?.createReplay(replayOptions)
+        ?? target.createReplay({ source, ...replayOptions });
       replayRef.current = replay;
       replayUnsubscribeRef.current?.();
-      replayUnsubscribeRef.current = replay.subscribe((status) => publish(target, status, source.length, startIndex));
+      replayUnsubscribeRef.current = replay.subscribe((status) => publishRef.current(target, status, source.length, startIndex));
       replay.start();
     } catch (error) { onNotice(`Could not start replay: ${error instanceof Error ? error.message : String(error)}`); }
   }, [onNotice, publish, snapshot.replayStartIndex]);
@@ -999,8 +1071,35 @@ const ChartPanel = forwardRef<ChartPanelHandle, ChartPanelProps>(function ChartP
       publish(target, IDLE_REPLAY_STATUS, snapshot.replaySourceLength, snapshot.replayStartIndex);
     }
     catch (error) { onNotice(`Could not exit replay: ${error instanceof Error ? error.message : String(error)}`); }
-    finally { replayUnsubscribeRef.current?.(); replayUnsubscribeRef.current = null; replay.dispose(); replayRef.current = null; }
+    finally { replayUnsubscribeRef.current?.(); replayUnsubscribeRef.current = null; replay.dispose(); replayRef.current = null; replaySourceRef.current = null; }
   }, [onNotice, publish, snapshot.replaySourceLength, snapshot.replayStartIndex]);
+
+  const syncReplayPosition = useCallback((status: ReplayStatus): void => {
+    const target = chartRef.current;
+    if (target === null) return;
+    if (status.state === "idle" || status.state === "disposed" || status.state === "error") {
+      if (replayRef.current !== null) exitReplay();
+      return;
+    }
+    if (status.currentTimestamp === null) return;
+    const source = replaySourceRef.current ?? target.getData();
+    const index = sourceIndexAtOrBefore(source, status.currentTimestamp);
+    if (index < 0) {
+      if (replayRef.current !== null) exitReplay();
+      return;
+    }
+    const timestamp = source[index]!.time;
+    let replay = replayRef.current;
+    if (replay === null) {
+      enterReplay({ startAt: timestamp, speed: status.speed });
+      replay = replayRef.current;
+    }
+    if (replay === null) return;
+    if (replay.getStatus().currentIndex !== index) replay.seekToBar(index);
+    if (replay.getStatus().speed !== status.speed) replay.setSpeed(status.speed);
+    if (status.state === "playing" || status.state === "completed") replay.play();
+    else replay.pause();
+  }, [enterReplay, exitReplay]);
 
   useImperativeHandle(ref, () => ({
     getChart: () => chartRef.current,
@@ -1010,6 +1109,7 @@ const ChartPanel = forwardRef<ChartPanelHandle, ChartPanelProps>(function ChartP
     replaceMarketData,
     restoreWorkspace,
     enterReplay,
+    syncReplayPosition,
     replayCommand: (command) => { if (replayRef.current !== null) command(replayRef.current); },
     exitReplay,
     setReplayStartIndex: (index) => setSnapshot((current) => ({ ...current, replayStartIndex: index })),
@@ -1020,7 +1120,7 @@ const ChartPanel = forwardRef<ChartPanelHandle, ChartPanelProps>(function ChartP
       presentation.setStyle(style, financialSettingsFor(style, validated), seriesStyleFor(validated));
       publish();
     },
-  }), [enterReplay, exitReplay, publish, replaceMarketData, restoreWorkspace, serializeCanonicalWorkspace, snapshot]);
+  }), [enterReplay, exitReplay, publish, replaceMarketData, restoreWorkspace, serializeCanonicalWorkspace, snapshot, syncReplayPosition]);
 
   useEffect(() => {
     const nextKey = panelKey(panel);
@@ -1032,6 +1132,7 @@ const ChartPanel = forwardRef<ChartPanelHandle, ChartPanelProps>(function ChartP
     replayUnsubscribeRef.current = null;
     replayRef.current?.dispose();
     replayRef.current = null;
+    replaySourceRef.current = null;
     presentationRef.current?.dispose();
     presentationRef.current = null;
     chartRef.current = null;
@@ -1047,7 +1148,7 @@ const ChartPanel = forwardRef<ChartPanelHandle, ChartPanelProps>(function ChartP
   }, []);
 
   const visibleRangeLabel = visibleTimeRange === null || visibleTimeRange.from === null || visibleTimeRange.to === null ? "empty" : `${visibleTimeRange.from}:${visibleTimeRange.to}`;
-  return <article ref={rootRef} className={`${styles.multiChartPanel} ${active ? styles.multiChartPanelActive : ""}`} onPointerDown={() => onActivate(panel.panelId)} data-panel-id={panel.panelId} data-crosshair-time={crosshairTime === null ? "" : String(crosshairTime)} data-visible-time-range={visibleRangeLabel} data-replay-cutoff={snapshot.replayStatus.currentTimestamp === null ? "" : String(snapshot.replayStatus.currentTimestamp)} data-replay-visible-latest={snapshot.replayVisibleLatest === null ? "" : String(snapshot.replayVisibleLatest)}>
+  return <article ref={rootRef} className={`${styles.multiChartPanel} ${active ? styles.multiChartPanelActive : ""}`} onPointerDown={() => onActivate(panel.panelId)} data-panel-id={panel.panelId} data-studio-chart-ready={String(initializedRef.current && chartRef.current !== null)} data-crosshair-time={crosshairTime === null ? "" : String(crosshairTime)} data-visible-time-range={visibleRangeLabel} data-replay-cutoff={snapshot.replayStatus.currentTimestamp === null ? "" : String(snapshot.replayStatus.currentTimestamp)} data-replay-speed={String(snapshot.replayStatus.speed)} data-replay-visible-latest={snapshot.replayVisibleLatest === null ? "" : String(snapshot.replayVisibleLatest)}>
     <header className={styles.multiPanelHeader}><button type="button" className={styles.panelSelect} aria-label={`Activate ${panel.panelId}`} aria-pressed={active} onClick={() => onActivate(panel.panelId)}>{panel.panelId} · {panel.symbol} · {panel.timeframe}</button><span>{snapshot.indicators.length} indicators</span><span>{snapshot.drawings.length} drawings</span><span aria-label={`UTC crosshair for ${panel.panelId}`}>{crosshairTime === null ? "Crosshair —" : `Crosshair ${new Date(crosshairTime).toISOString()}`}</span></header>
     <div className={styles.multiChartCanvas} data-studio-chart-surface="true"><FinancialChart ref={chartHandle} autoSize theme={theme} locale={locale} timeZone="UTC" pricePrecision={2} onChartReady={attachChart} style={{ height: "100%" }} /></div>
   </article>;
@@ -1089,6 +1190,8 @@ export default function MultiChartStudioClient() {
   const [activeSnapshotState, setActiveSnapshotState] = useState<PanelSnapshot>(() => emptySnapshot());
   const [panelReadyEpoch, setPanelReadyEpoch] = useState(0);
   const [sync, setSync] = useState({ crosshair: false, visibleRange: false, symbol: false, timeframe: false });
+  const [replayPositionSync, setReplayPositionSync] = useState(false);
+  const replaySyncApplyingRef = useRef(false);
   const [watchlistModel, setWatchlistModel] = useState(() => new WatchlistModel(defaultWatchlists(), watchlistIdFactory));
   const [watchlists, setWatchlists] = useState<WatchlistDocument>(() => watchlistModel.getDocument());
   const [quotes, setQuotes] = useState<Record<string, WatchlistQuote>>({});
@@ -1137,7 +1240,9 @@ export default function MultiChartStudioClient() {
   const [sessionCalendarVisible, setSessionCalendarVisible] = useState(true);
   const [sessionPeriod, setSessionPeriod] = useState<TradingAggregationPeriod>("session");
   const [chartStylePreferences, setChartStylePreferences] = useState<Record<string, ChartStylePanelPreference>>({});
+  const [replaySpeed, setReplaySpeed] = useState(2);
   const skipStylePreferenceSaveRef = useRef(false);
+  const stylePreferenceWritableWorkspaceRef = useRef<string | null>(null);
   const [comparisonSettings, setComparisonSettings] = useState<StudioComparisonDocument>(() => ({
     active: false,
     mode: "indexed",
@@ -1197,31 +1302,46 @@ export default function MultiChartStudioClient() {
 
   useEffect(() => {
     skipStylePreferenceSaveRef.current = true;
+    stylePreferenceWritableWorkspaceRef.current = null;
     try {
       const raw = window.localStorage.getItem(`${CHART_STYLE_SETTINGS_KEY}:${workspaceId}`);
       const parsed = raw === null ? null : JSON.parse(raw) as unknown;
-      if (parsed !== null && typeof parsed === "object" && !Array.isArray(parsed)) {
-        const next: Record<string, ChartStylePanelPreference> = {};
+      const next: Record<string, ChartStylePanelPreference> = {};
+      let nextReplayPositionSync = false;
+      if (parsed !== null && typeof parsed === "object" && !Array.isArray(parsed) && "version" in parsed) {
+        const state = parseExperimentalChartWorkspaceState(parsed, experimentalWorkspaceId(workspaceId));
+        nextReplayPositionSync = state.replayPositionSync ?? false;
+        for (const entry of state.charts) next[entry.chartId] = { style: entry.style, settings: entry.styleSettings ?? { [entry.style]: entry.settings }, ...(entry.replay === undefined ? {} : { replaySourceTimestamp: entry.replay.sourceTimestamp, replaySpeed: entry.replay.speed }) };
+      } else if (parsed !== null && typeof parsed === "object" && !Array.isArray(parsed)) {
+        // Migrate the original unversioned application extension without
+        // changing Workspace v1 or accepting a partially valid envelope.
         for (const [panelId, candidate] of Object.entries(parsed)) {
           if (candidate === null || typeof candidate !== "object" || Array.isArray(candidate)) continue;
           const value = candidate as { style?: unknown; settings?: unknown };
-          if (typeof value.style !== "string" || !Array.isArray(value.settings) && (value.settings === null || typeof value.settings !== "object")) continue;
+          if (typeof value.style !== "string" || value.settings === null || typeof value.settings !== "object" || Array.isArray(value.settings)) continue;
           const style = value.style as ChartStyleId;
           try {
-            const settings = settingsForStyle(style, value.settings as ChartStyleSettings);
-            next[panelId] = { style, settings: { [style]: settings } };
-          } catch { /* Invalid extension entries are isolated from the workspace. */ }
+            const rawSettings = value.settings as ChartStyleSettings;
+            const styleSettings: ChartStyleSettings = {};
+            for (const [savedStyle, savedValues] of Object.entries(rawSettings)) {
+              const normalizedStyle = savedStyle as ChartStyleId;
+              styleSettings[normalizedStyle] = validateChartStyleSettings(normalizedStyle, savedValues ?? {});
+            }
+            next[panelId] = { style, settings: { ...styleSettings, [style]: settingsForStyle(style, rawSettings) } };
+          } catch { /* An invalid legacy entry is not restored. */ }
         }
-        setChartStylePreferences(next);
-      } else setChartStylePreferences({});
-    } catch { setChartStylePreferences({}); }
+      }
+      setChartStylePreferences(next);
+      setReplayPositionSync(nextReplayPositionSync);
+      stylePreferenceWritableWorkspaceRef.current = workspaceId;
+    } catch { setNotice("Saved chart-style extension was invalid or belongs to another workspace; it was preserved for recovery."); }
   }, [workspaceId]);
 
   useEffect(() => {
     if (skipStylePreferenceSaveRef.current) { skipStylePreferenceSaveRef.current = false; return; }
-    try { window.localStorage.setItem(`${CHART_STYLE_SETTINGS_KEY}:${workspaceId}`, JSON.stringify(chartStylePreferences)); }
-    catch { setNotice("Chart style extension changed for this session; browser storage is unavailable."); }
-  }, [chartStylePreferences, workspaceId]);
+    if (stylePreferenceWritableWorkspaceRef.current !== workspaceId) return;
+    if (!writeStudioStylePreferences(workspaceId, chartStylePreferences, replayPositionSync)) setNotice("Chart style extension changed for this session; browser storage is unavailable.");
+  }, [chartStylePreferences, panels, replayPositionSync, workspaceId]);
 
   useEffect(() => {
     try {
@@ -1438,6 +1558,7 @@ export default function MultiChartStudioClient() {
     ...activeSnapshot.indicators.map((indicator) => ({ key: `indicator:${indicator.id}`, id: indicator.id, label: indicator.indicatorId, detail: indicator.paneId, kind: "indicator" as const })),
   ], [activeSnapshot.drawings, activeSnapshot.indicators, activeSnapshot.selectedDrawingId, activeSnapshot.series]);
   const replayActive = activeSnapshot.replayStatus.state !== "idle" && activeSnapshot.replayStatus.state !== "disposed";
+  const workspaceSaveDisabled = replayActive && activeSnapshot.replayStatus.state === "playing";
   const chartReady = activeHandle !== null && activeHandle.getChart() !== null;
 
   useEffect(() => {
@@ -1857,9 +1978,10 @@ export default function MultiChartStudioClient() {
     const index = all.findIndex((item) => item.id === id);
     if (index >= 0) all[index] = document; else all.push(document);
     if (!persist(document, all)) return false;
+    if (id !== workspaceId && !writeStudioStylePreferences(id, chartStylePreferences, replayPositionSync)) setNotice("Workspace saved, but its experimental chart-style extension could not be copied to the new workspace id.");
     setWorkspaceId(id); setWorkspaceName(document.name); setWorkspaceEntries(all.map((item) => ({ id: item.id, name: item.name })));
     return true;
-  }, [collectDocument, libraryBackingId, persist, workspaceId, workspaceName]);
+  }, [chartStylePreferences, collectDocument, libraryBackingId, panels, persist, replayPositionSync, workspaceId, workspaceName]);
 
   const currentSaveStatus = resolveStudioWorkspaceSaveStatus({
     libraryBackingId,
@@ -2021,11 +2143,39 @@ export default function MultiChartStudioClient() {
   const onCrosshair = (panelId: string, event: CrosshairMoveEvent): void => { if (panelId === activePanelIdRef.current) setCrosshair(event); };
   const onViewport = (_panelId: string, _range: { from: number; to: number }): void => undefined;
   const onSnapshot = useCallback((panelId: string, snapshot: PanelSnapshot): void => {
+    const previousSnapshot = snapshotsRef.current[panelId];
     snapshotsRef.current[panelId] = snapshot;
+    const replayStatus = snapshot.replayStatus;
+    if (replayPositionSync && panelId === activePanelIdRef.current && !replaySyncApplyingRef.current) {
+      replaySyncApplyingRef.current = true;
+      try {
+        for (const [recipientId, recipient] of panelRefs.current) {
+          if (recipientId !== panelId) recipient.syncReplayPosition(replayStatus);
+        }
+      } finally { replaySyncApplyingRef.current = false; }
+    }
+    const replayTimestamp = replayStatus.state === "playing" || replayStatus.state === "idle" || replayStatus.state === "disposed"
+      ? undefined
+      : replayStatus.currentTimestamp ?? undefined;
+    const savedReplayTimestamp = chartStylePreferences[panelId]?.replaySourceTimestamp;
+    const replayChanged = previousSnapshot !== undefined && (previousSnapshot.replayStatus.currentTimestamp !== replayStatus.currentTimestamp || previousSnapshot.replayStatus.state !== replayStatus.state || previousSnapshot.replayStatus.speed !== replayStatus.speed);
+    const replayAlreadySaved = replayTimestamp !== undefined && savedReplayTimestamp === replayTimestamp && chartStylePreferences[panelId]?.replaySpeed === replayStatus.speed;
+    if (replayStatus.state !== "playing" && replayChanged && !replayAlreadySaved) markLiveDirty();
+    if (panelId === activePanelIdRef.current && replayTimestamp !== undefined) setReplaySpeed(replayStatus.speed);
+    setChartStylePreferences((current) => {
+      const existing = current[panelId];
+      if (replayTimestamp === undefined && existing?.replaySourceTimestamp === undefined) return current;
+      if (replayTimestamp !== undefined && existing !== undefined && existing.replaySourceTimestamp === replayTimestamp && existing.replaySpeed === replayStatus.speed) return current;
+      const preference = existing ?? { style: snapshot.chartStyle, settings: { [snapshot.chartStyle]: settingsForStyle(snapshot.chartStyle, {}) } };
+      const nextPreference: ChartStylePanelPreference = replayTimestamp === undefined
+        ? { style: preference.style, settings: preference.settings }
+        : { ...preference, replaySourceTimestamp: replayTimestamp, replaySpeed: replayStatus.speed };
+      return { ...current, [panelId]: nextPreference };
+    });
     if (panelId !== activePanelIdRef.current) return;
     setActiveSnapshotState(snapshot);
     setDrawingSnapMode(snapshot.drawingSnapMode);
-  }, []);
+  }, [chartStylePreferences, markLiveDirty, replayPositionSync]);
 
   useEffect(() => { if (scaleMode !== "linear") setNotice(`${scaleModes.find(([mode]) => mode === scaleMode)?.[1] ?? scaleMode} price scale applied without changing financial data.`); }, [scaleMode]);
   useEffect(() => { if (theme !== "dark") setNotice("Light theme applied without recreating the chart."); }, [theme]);
@@ -2044,7 +2194,8 @@ export default function MultiChartStudioClient() {
   const selectChartStyle = (style: ChartStyleId, settings: Readonly<Record<string, ChartStyleSettingValue>>): void => {
     try {
       const validated = validateChartStyleSettings(style, settings);
-      const nextPreference: ChartStylePanelPreference = { style, settings: { ...(chartStylePreferences[activePanel.panelId]?.settings ?? {}), [style]: validated } };
+      const previous = chartStylePreferences[activePanel.panelId];
+      const nextPreference: ChartStylePanelPreference = { style, settings: { ...(previous?.settings ?? {}), [style]: validated }, ...(previous?.replaySourceTimestamp === undefined ? {} : { replaySourceTimestamp: previous.replaySourceTimestamp, replaySpeed: previous.replaySpeed ?? 1 }) };
       setChartStylePreferences((current) => ({ ...current, [activePanel.panelId]: nextPreference }));
       activeHandle?.setChartStyle(style, validated);
       markLiveDirty();
@@ -3077,6 +3228,9 @@ export default function MultiChartStudioClient() {
     const document = collectDocument(id, named);
     const next = [...all, document];
     if (!persist(document, next)) return;
+    if (!writeStudioStylePreferences(id, chartStylePreferences, replayPositionSync)) {
+      setNotice("Workspace duplicated, but its experimental chart-style extension could not be copied to the new workspace id.");
+    }
     setWorkspaceId(id);
     setWorkspaceName(document.name);
     setWorkspaceEntries(next.map((item) => ({ id: item.id, name: item.name })));
@@ -3159,7 +3313,7 @@ export default function MultiChartStudioClient() {
       <label>{text("timeframe")}<select aria-label="Active timeframe" value={activePanel.timeframe} disabled={replayActive} onChange={(event) => changeActiveTimeframe(event.target.value as Timeframe)}>{timeframes.map((timeframe) => <option key={timeframe}>{timeframe}</option>)}</select></label>
       <div className={styles.topActions} role="group" aria-label={text("workspaceActions")} onFocusCapture={(event) => {
         if (window.matchMedia("(max-width: 640px)").matches && event.target instanceof HTMLElement) revealFocusedWorkspaceControl(event.currentTarget, event.target);
-      }}><button type="button" onClick={(event) => newWorkspace(event.currentTarget)}>{text("new")}</button><button type="button" onClick={() => { void saveWorkspace(false); }} disabled={replayActive}>{text("save")}</button><button type="button" onClick={() => { void saveWorkspace(true); }} disabled={replayActive}>{text("saveAs")}</button><button type="button" onClick={(event) => renameWorkspace(event.currentTarget)} disabled={replayActive}>{text("rename")}</button><button type="button" onClick={duplicateWorkspace} disabled={replayActive}>{text("duplicate")}</button><button type="button" onClick={(event) => deleteWorkspace(event.currentTarget)}>{text("delete")}</button><button type="button" onClick={(event) => loadWorkspace(workspaceId, event.currentTarget)}>{text("load")}</button><select aria-label="Workspace" value={workspaceEntries.some((entry) => entry.id === workspaceId) ? workspaceId : ""} onChange={(event) => { if (event.target.value !== "") loadWorkspace(event.target.value, event.currentTarget); }}>{workspaceEntries.some((entry) => entry.id === workspaceId) ? null : <option value="" disabled>{workspaceEntries.length === 0 ? "No saved workspaces" : "Unsaved desk"}</option>}{workspaceEntries.map((entry) => <option key={entry.id} value={entry.id}>{entry.id === workspaceId ? studioWorkspaceSelectorLabel({ id: entry.id, name: workspaceName }, workspaceEntries.map((candidate) => candidate.id === workspaceId ? { id: workspaceId, name: workspaceName } : candidate)) : studioWorkspaceSelectorLabel(entry, workspaceEntries)}</option>)}</select><input aria-label="Workspace name" value={workspaceName} onChange={(event) => setWorkspaceName(event.target.value)} /><output aria-label="Workspace save status" data-workspace-save-status={currentSaveStatus} data-workspace-library-id={libraryBackingId ?? ""} data-workspace-save-failed={saveFailed ? "true" : "false"}>{describeStudioWorkspaceSaveStatus(currentSaveStatus, workspaceName)}</output><button type="button" aria-label={text("export")} onClick={() => { try { const named = normalizeStudioWorkspaceName(workspaceName); const document = collectDocument(workspaceId, named); const file = new Blob([JSON.stringify(document, null, 2)], { type: "application/json" }); const url = URL.createObjectURL(file); const anchor = window.document.createElement("a"); anchor.href = url; anchor.download = `openkline-${named.toLowerCase().replace(/\s+/g, "-")}.json`; anchor.click(); URL.revokeObjectURL(url); setNotice(`Exported “${named}” (${document.charts.length} panel${document.charts.length === 1 ? "" : "s"}).`); } catch (error) { setNotice(error instanceof Error ? error.message : String(error)); } }}>{text("export")}</button><button type="button" aria-label={text("import")} onClick={(event) => { dialogTriggerRef.current = event.currentTarget; importInputRef.current?.click(); }}>{text("import")}</button><input ref={importInputRef} type="file" accept="application/json,.json" hidden aria-label="Workspace import file" onChange={(event) => { const file = event.target.files?.[0]; if (file !== undefined) importWorkspace(file, dialogTriggerRef.current); event.currentTarget.value = ""; }} /></div>
+      }}><button type="button" onClick={(event) => newWorkspace(event.currentTarget)}>{text("new")}</button><button type="button" onClick={() => { void saveWorkspace(false); }} disabled={workspaceSaveDisabled}>{text("save")}</button><button type="button" onClick={() => { void saveWorkspace(true); }} disabled={workspaceSaveDisabled}>{text("saveAs")}</button><button type="button" onClick={(event) => renameWorkspace(event.currentTarget)} disabled={workspaceSaveDisabled}>{text("rename")}</button><button type="button" onClick={duplicateWorkspace} disabled={workspaceSaveDisabled}>{text("duplicate")}</button><button type="button" onClick={(event) => deleteWorkspace(event.currentTarget)}>{text("delete")}</button><button type="button" onClick={(event) => loadWorkspace(workspaceId, event.currentTarget)}>{text("load")}</button><select aria-label="Workspace" value={workspaceEntries.some((entry) => entry.id === workspaceId) ? workspaceId : ""} onChange={(event) => { if (event.target.value !== "") loadWorkspace(event.target.value, event.currentTarget); }}>{workspaceEntries.some((entry) => entry.id === workspaceId) ? null : <option value="" disabled>{workspaceEntries.length === 0 ? "No saved workspaces" : "Unsaved desk"}</option>}{workspaceEntries.map((entry) => <option key={entry.id} value={entry.id}>{entry.id === workspaceId ? studioWorkspaceSelectorLabel({ id: entry.id, name: workspaceName }, workspaceEntries.map((candidate) => candidate.id === workspaceId ? { id: workspaceId, name: workspaceName } : candidate)) : studioWorkspaceSelectorLabel(entry, workspaceEntries)}</option>)}</select><input aria-label="Workspace name" value={workspaceName} onChange={(event) => setWorkspaceName(event.target.value)} /><output aria-label="Workspace save status" data-workspace-save-status={currentSaveStatus} data-workspace-library-id={libraryBackingId ?? ""} data-workspace-save-failed={saveFailed ? "true" : "false"}>{describeStudioWorkspaceSaveStatus(currentSaveStatus, workspaceName)}</output><button type="button" aria-label={text("export")} onClick={() => { try { const named = normalizeStudioWorkspaceName(workspaceName); const document = collectDocument(workspaceId, named); const file = new Blob([JSON.stringify(document, null, 2)], { type: "application/json" }); const url = URL.createObjectURL(file); const anchor = window.document.createElement("a"); anchor.href = url; anchor.download = `openkline-${named.toLowerCase().replace(/\s+/g, "-")}.json`; anchor.click(); URL.revokeObjectURL(url); setNotice(`Exported “${named}” (${document.charts.length} panel${document.charts.length === 1 ? "" : "s"}).`); } catch (error) { setNotice(error instanceof Error ? error.message : String(error)); } }}>{text("export")}</button><button type="button" aria-label={text("import")} onClick={(event) => { dialogTriggerRef.current = event.currentTarget; importInputRef.current?.click(); }}>{text("import")}</button><input ref={importInputRef} type="file" accept="application/json,.json" hidden aria-label="Workspace import file" onChange={(event) => { const file = event.target.files?.[0]; if (file !== undefined) importWorkspace(file, dialogTriggerRef.current); event.currentTarget.value = ""; }} /></div>
     </header>
     <section className={styles.toolbar} aria-label={text("chartTools")} data-drawing-toolbar-panel={activePanel.panelId} data-active-drawing-tool={activeSnapshot.activeDrawingTool ?? ""}>
       <div className={styles.toolGroup} aria-label={text("chartType")}><ChartStyleSelectorHost value={activeSnapshot.chartStyle} settings={activeStyleSettings} theme={theme} direction={applicationLocale === "fa-IR" ? "rtl" : "ltr"} label={text("chartType")} onSelect={selectChartStyle} onSettingsChange={updateChartStyleSettings} /><button type="button" onClick={() => { activeHandle?.getChart()?.fitContent(); }} >{text("fit")}</button><button type="button" onClick={() => activeHandle?.getChart()?.resetView()}>{text("reset")}</button></div>
@@ -3190,7 +3344,7 @@ export default function MultiChartStudioClient() {
       </div>
     </section>
     <section className={styles.comparisonPanel} aria-label="Asset comparison"><div className={styles.panelHeading}><div><h2>Asset comparison</h2><small>Normalized display values; raw market prices remain unchanged.</small></div><button type="button" aria-label="Comparison mode" aria-pressed={comparisonSettings.active} onClick={toggleComparison}>{comparisonSettings.active ? "Exit comparison" : "Compare assets"}</button></div>{comparisonSettings.active ? <><div className={styles.comparisonControls}><label>Data source<select aria-label="Comparison data source" value={comparisonSettings.dataSource ?? "demo"} disabled={replayActive} onChange={(event) => setComparisonDataSource(event.target.value as StudioComparisonSource)}><option value="demo">Demo fixtures · offline</option><option value="binance">Binance public · optional</option></select></label><label>Normalization<select aria-label="Comparison normalization" value={comparisonSettings.mode} disabled={replayActive} onChange={(event) => setComparisonMode(event.target.value as ComparisonNormalizationMode)}><option value="percentage">Percentage change</option><option value="indexed">Indexed · base 100</option></select></label><label>Baseline<select aria-label="Comparison baseline" disabled={replayActive} value={String(comparisonSettings.baselineTime ?? "")} onChange={(event) => setComparisonBaseline(Number(event.target.value))}>{(comparisonSettings.dataSource ?? "demo") === "binance" ? <option value={String(comparisonSettings.baselineTime ?? "")}>Provider window start</option> : comparisonBaselineOptions.map((candle) => <option key={candle.time} value={String(candle.time)}>{new Date(candle.time).toISOString().slice(0, 16).replace("T", " ")} UTC</option>)}</select></label></div><fieldset className={styles.comparisonAssets}><legend>Assets</legend>{symbols.map((symbol) => <label key={symbol} className={styles.check}><input aria-label={`Compare ${symbol}`} type="checkbox" checked={comparisonSettings.assetIds.includes(symbol)} disabled={symbol === activePanel.symbol || replayActive} onChange={() => toggleComparisonAsset(symbol)} />{symbol}{symbol === activePanel.symbol ? " · primary" : ""}</label>)}</fieldset><div className={styles.comparisonStatus} data-comparison-feed-status={comparisonFeedState?.status ?? "idle"} data-comparison-visible-latest={comparisonVisibleLatest === null ? "" : String(comparisonVisibleLatest)} data-comparison-replay-cutoff={comparisonFeedState?.replayCutoff === null || comparisonFeedState === null ? "" : String(comparisonFeedState.replayCutoff)}><small>Historical data: {comparisonFeedState?.status ?? "idle"} · {comparisonFeedState?.assets.filter((asset) => asset.state === "ready").length ?? 0}/{comparisonSettings.assetIds.length} assets ready</small><small>Source: {(comparisonSettings.dataSource ?? "demo") === "demo" ? "deterministic demo; not live market data" : "optional public provider; freshness is not guaranteed"}</small>{comparisonFeedState?.assets.map((asset) => { const latest = latestComparisonTime(comparisonLines, asset.id, asset.coverage.observedTo, replayActive); return <small key={asset.id}>{asset.id}: {asset.state}/{asset.realtime} · coverage {asset.coverage.completeness} · recovery {asset.recovery.state} · latest {latest === null ? "—" : new Date(latest).toISOString()}{asset.error === null ? "" : ` · ${asset.error}`}</small>; })}<div><button type="button" onClick={recoverComparison} disabled={replayActive || comparisonFeedState?.status === "loading"}>Recover missing history</button>{(comparisonSettings.dataSource ?? "demo") === "demo" ? <><button type="button" onClick={simulateComparisonGap} disabled={replayActive || comparisonFeedState?.status === "loading"}>Simulate missing history</button><button type="button" onClick={simulateComparisonCorrection} disabled={replayActive}>Simulate realtime correction</button><button type="button" onClick={advanceComparisonStream} disabled={replayActive}>Advance demo stream</button><button type="button" onClick={disconnectComparisonStream} disabled={replayActive}>Simulate disconnect</button><button type="button" onClick={reconnectComparisonStream} disabled={replayActive}>Reconnect and recover</button></> : null}</div></div><ul className={styles.comparisonLegend} aria-label="Comparison legend">{comparisonLines.map((line) => <li key={line.id}><span aria-hidden="true" style={{ backgroundColor: line.color ?? "#60a5fa" }} />{line.label}<strong>{formatComparisonValue(crosshair?.series.find((item) => item.id === comparisonSeriesId(line.id)) === undefined ? null : comparisonPointValue(crosshair?.series.find((item) => item.id === comparisonSeriesId(line.id))?.value ?? null), comparisonSettings.mode)}</strong></li>)}</ul><small>Baseline uses the latest observation at or before the selected UTC time, within {comparisonSettings.baselineMaxAgeMs / 3_600_000}h. No future bar is used; recovery never fabricates candles.</small></> : <p>Compare BTC-USD, ETH-USD, and AAPL using deterministic offline fixtures or explicitly selected optional public provider data.</p>}</section>
-    <section className={styles.replayBar} aria-label="Chart replay controls"><label>Replay speed<select aria-label="Replay speed" value={activeSnapshot.replayStatus.speed} disabled={!replayActive} onChange={(event) => activeHandle?.replayCommand((replay) => replay.setSpeed(Number(event.target.value)))}>{[0.5, 1, 2, 5, 10].map((speed) => <option key={speed} value={speed}>{speed}×</option>)}</select></label><label>Drawing snap mode<select aria-label="Drawing snap mode" value={drawingSnapMode} disabled={!chartReady} onChange={(event) => { const mode = event.target.value as DrawingSnapMode; activeHandle?.getChart()?.setDrawingSnapMode(mode); setDrawingSnapMode(mode); activeHandle?.refresh(); markLiveDirty(); }}><option value="none">Off</option><option value="weak">Weak · 8 px</option><option value="strong">Strong · 24 px</option><option value="visible-ohlc">Visible OHLC · 24 px</option><option value="indicator">Indicator · 12 px</option></select></label><label className={styles.check}><input aria-label="Snap drawings to visible OHLC" type="checkbox" disabled={!chartReady} checked={drawingSnapMode === "visible-ohlc"} onChange={(event) => { const mode: DrawingSnapMode = event.target.checked ? "visible-ohlc" : "none"; activeHandle?.getChart()?.setDrawingSnapMode(mode); setDrawingSnapMode(mode); activeHandle?.refresh(); markLiveDirty(); }} />Snap drawings to visible OHLC</label></section>
+    <section className={styles.replayBar} aria-label="Chart replay controls"><label>Replay speed<select aria-label="Replay speed" value={activeSnapshot.replayStatus.speed} disabled={!replayActive} onChange={(event) => activeHandle?.replayCommand((replay) => replay.setSpeed(Number(event.target.value)))}>{[0.25, 0.5, 1, 2, 5, 10].map((speed) => <option key={speed} value={speed}>{speed}×</option>)}</select></label><label>Drawing snap mode<select aria-label="Drawing snap mode" value={drawingSnapMode} disabled={!chartReady} onChange={(event) => { const mode = event.target.value as DrawingSnapMode; activeHandle?.getChart()?.setDrawingSnapMode(mode); setDrawingSnapMode(mode); activeHandle?.refresh(); markLiveDirty(); }}><option value="none">Off</option><option value="weak">Weak · 8 px</option><option value="strong">Strong · 24 px</option><option value="visible-ohlc">Visible OHLC · 24 px</option><option value="indicator">Indicator · 12 px</option></select></label><label className={styles.check}><input aria-label="Snap drawings to visible OHLC" type="checkbox" disabled={!chartReady} checked={drawingSnapMode === "visible-ohlc"} onChange={(event) => { const mode: DrawingSnapMode = event.target.checked ? "visible-ohlc" : "none"; activeHandle?.getChart()?.setDrawingSnapMode(mode); setDrawingSnapMode(mode); activeHandle?.refresh(); markLiveDirty(); }} />Snap drawings to visible OHLC</label></section>
     {scriptOpen ? <KlineScriptStudioEditor
       source={scriptSource}
       disabled={replayActive}
@@ -3376,8 +3530,8 @@ export default function MultiChartStudioClient() {
             </div>
           </nav>
         ) : null}
-        <div className={`${styles.multiChartGrid} ${styles[`layout-${layout}`]}`}>{panels.map((panel) => <ChartPanel key={panel.panelId} ref={(handle) => { if (handle === null) panelRefs.current.delete(panel.panelId); else panelRefs.current.set(panel.panelId, handle); }} panel={panel} active={panel.panelId === activePanelId} locale={applicationLocale} theme={theme} initialWorkspace={initialWorkspaceFor(panel.panelId)} stylePreference={chartStylePreferences[panel.panelId]} onActivate={setActivePanelId} onReady={onChartReady} onSnapshot={onSnapshot} onCrosshair={onCrosshair} onViewport={onViewport} onNotice={setNotice} onDrawingCommitted={onDrawingCommitted} comparison={panel.panelId === activePanelId ? comparisonPanel : null} />)}</div><div className={styles.status} aria-live="polite" data-workspace-restore-name={restoreSummary?.name ?? ""} data-workspace-restore-panels={restoreSummary?.panelCount ?? ""} data-workspace-restore-panel-ids={(restoreSummary?.panelIds ?? []).join(",")}><span>{textForCrosshair(crosshair)}</span><span>{notice}</span></div></section>
-      <aside className={styles.sidebar} aria-label="Active chart settings"><div className={styles.panelHeading}><h2>Active chart</h2><button type="button" disabled={panels.length <= 1} onClick={() => removePanel(activePanel.panelId)}>Remove chart</button></div><p className={styles.activeChartBadge}>{activePanel.panelId} · {activePanel.symbol} · {activePanel.timeframe}</p><details open><summary>Synchronization</summary><label className={styles.check}><input aria-label="Sync crosshair" type="checkbox" checked={sync.crosshair} onChange={(event) => { setSync((current) => ({ ...current, crosshair: event.target.checked })); markLiveDirty(); }} />Crosshair</label><label className={styles.check}><input aria-label="Sync visible range" type="checkbox" checked={sync.visibleRange} onChange={(event) => { setSync((current) => ({ ...current, visibleRange: event.target.checked })); markLiveDirty(); }} />Visible range</label><label className={styles.check}><input aria-label="Sync symbols" type="checkbox" checked={sync.symbol} onChange={(event) => { setSync((current) => ({ ...current, symbol: event.target.checked })); markLiveDirty(); }} />Symbols</label><label className={styles.check}><input aria-label="Sync timeframes" type="checkbox" checked={sync.timeframe} onChange={(event) => { setSync((current) => ({ ...current, timeframe: event.target.checked })); markLiveDirty(); }} />Timeframes</label><small>Replay sessions remain independent.</small></details><details open><summary>Indicators ({activeSnapshot.indicators.length})</summary><div className={styles.addRow}><select aria-label="Indicator" value={indicatorToAdd} disabled={replayActive} onChange={(event) => setIndicatorToAdd(event.target.value)}>{indicatorChoices.map(([id, label]) => <option key={id} value={id}>{label}</option>)}</select><button type="button" disabled={replayActive} onClick={() => addIndicator()}>Add</button></div><ul>{activeSnapshot.indicators.map((indicator) => <li key={indicator.id}><span>{indicator.indicatorId} <small>{indicator.paneId}</small></span><button type="button" disabled={replayActive} aria-label={`Remove ${indicator.id}`} onClick={() => removeAppliedIndicator(indicator.id)}>×</button></li>)}</ul></details><details open data-alert-input-value={alertNameInputRef.current?.value ?? alertName} data-alert-last-created-name={lastAlertDiagnostic?.createdName ?? ""} data-alert-last-outcome={lastAlertDiagnostic?.outcome ?? ""}><summary>Alerts ({activeSnapshot.alerts.length})</summary><div className={styles.alertForm}><label>Name<input ref={alertNameInputRef} aria-label="Alert name" defaultValue={alertName} disabled={replayActive} onInput={(event) => setAlertName(event.currentTarget.value)} onChange={(event) => setAlertName(event.target.value)} /></label><label>Close crosses above<input aria-label="Alert threshold" type="number" value={alertThreshold} disabled={replayActive} onChange={(event) => setAlertThreshold(Number(event.target.value))} /></label><label>Frequency<select aria-label="Alert frequency" value={alertFrequency} disabled={replayActive} onChange={(event) => setAlertFrequency(event.target.value as AlertFrequency)}><option value="once">Once</option><option value="every-event">Every event</option><option value="once-per-bar">Once per bar</option><option value="once-per-confirmed-bar">Confirmed bars</option></select></label><button type="button" disabled={replayActive} onClick={addAlert}>Create alert</button></div>{activeSnapshot.alerts.map((alert) => <div className={styles.alertItem} key={alert.id}><span>{alert.name}</span><button type="button" disabled={replayActive} onClick={() => { activeHandle?.getChart()?.updateAlert(alert.id, { enabled: alert.enabled === false }); activeHandle?.refresh(); }}>{alert.enabled === false ? "Enable" : "Pause"}</button><button type="button" aria-label={`Remove ${alert.name}`} disabled={replayActive} onClick={() => { activeHandle?.getChart()?.removeAlert(alert.id); activeHandle?.refresh(); }}>×</button></div>)}</details><details open><summary>Replay: {activeSnapshot.replayStatus.state}</summary><small>{textForReplay(activeSnapshot.replayStatus, timeZone)} · {activeSnapshot.replayStatus.currentIndex === null ? "No bars" : `${activeSnapshot.replayStatus.currentIndex + 1} / ${activeSnapshot.replayStatus.totalBars}`}</small><div className={styles.replayControls}><button type="button" onClick={() => activeHandle?.enterReplay()} disabled={replayActive}>Enter replay</button><button type="button" aria-label="Replay previous bar" disabled={!replayActive} onClick={() => activeHandle?.replayCommand((replay) => replay.stepBackward())}>◀</button><button type="button" disabled={!replayActive} onClick={() => activeHandle?.replayCommand((replay) => activeSnapshot.replayStatus.state === "playing" ? replay.pause() : replay.play())}>{activeSnapshot.replayStatus.state === "playing" ? "Pause" : "Play"}</button><button type="button" aria-label="Replay next bar" disabled={!replayActive} onClick={() => activeHandle?.replayCommand((replay) => replay.stepForward())}>▶</button><button type="button" disabled={!replayActive} onClick={() => activeHandle?.replayCommand((replay) => replay.jumpToStart())}>Beginning</button><button type="button" disabled={!replayActive} onClick={() => activeHandle?.replayCommand((replay) => replay.jumpToLatest())}>Latest</button><button type="button" onClick={() => activeHandle?.exitReplay()} disabled={!replayActive}>Exit replay</button></div><label>Replay position<input aria-label="Replay position" type="range" min="0" max={Math.max(0, activeSnapshot.replayStatus.totalBars - 1)} value={activeSnapshot.replayStatus.currentIndex ?? 0} disabled={!replayActive} onChange={(event) => activeHandle?.replayCommand((replay) => replay.seekToBar(Number(event.target.value)))} /></label></details><details open><summary>Display</summary><label>Locale<select aria-label="Locale" value={applicationLocale} onChange={(event) => { const next = event.target.value as ApplicationLocale; setApplicationLocale(next); try { window.localStorage.setItem("openkline-studio-locale-v1", next); } catch { setNotice("Locale changed for this session; browser storage is unavailable."); } }}><option value="en-US">English</option><option value="fa-IR">فارسی</option></select></label><label>Theme<select aria-label="Theme" value={theme} onChange={(event) => { const next = event.target.value as "dark" | "light"; activeHandle?.getChart()?.setOptions({ theme: next }); setTheme(next); markLiveDirty(); }}><option value="dark">Dark</option><option value="light">Light</option></select></label><label>Price scale<select aria-label="Price scale" value={scaleMode} onChange={(event) => { const next = event.target.value as PriceScaleMode; activeHandle?.getChart()?.setPriceScaleOptions({ mode: next }); setScaleMode(next); markLiveDirty(); }}>{scaleModes.map(([mode, label]) => <option key={mode} value={mode}>{label}</option>)}</select></label><label className={styles.check}><input aria-label="Auto scale" type="checkbox" checked={autoScale} onChange={(event) => { const next = event.target.checked; if (next) activeHandle?.getChart()?.resetPriceScale(); else activeHandle?.getChart()?.setPriceScaleOptions({ autoScale: false }); setAutoScale(next); }} />Auto scale</label><label className={styles.check}><input aria-label="Show price axis" type="checkbox" checked={axisVisible} onChange={(event) => { activeHandle?.getChart()?.setPriceScaleOptions({ axisVisible: event.target.checked }); setAxisVisible(event.target.checked); }} />Show price axis</label><label>Top margin<input aria-label="Top scale margin" type="number" step="0.01" value={marginTop} onChange={(event) => { const value = Number(event.target.value); activeHandle?.getChart()?.setPriceScaleOptions({ marginTop: value }); setMarginTop(value); }} /></label><label>Bottom margin<input aria-label="Bottom scale margin" type="number" step="0.01" value={marginBottom} onChange={(event) => { const value = Number(event.target.value); activeHandle?.getChart()?.setPriceScaleOptions({ marginBottom: value }); setMarginBottom(value); }} /></label></details><details><summary>Interaction</summary>{(Object.keys(interaction) as Array<keyof typeof interaction>).map((name) => <label key={name} className={styles.check}><input type="checkbox" checked={interaction[name]} onChange={() => { const next = { ...interaction, [name]: !interaction[name] }; activeHandle?.getChart()?.setOptions({ interaction: next }); setInteraction(next); }} />{name.replace(/[A-Z]/g, (letter) => ` ${letter.toLowerCase()}`)}</label>)}</details></aside>
+        <div className={`${styles.multiChartGrid} ${styles[`layout-${layout}`]}`}>{panels.map((panel) => <ChartPanel key={panel.panelId} ref={(handle) => { if (handle === null) panelRefs.current.delete(panel.panelId); else panelRefs.current.set(panel.panelId, handle); }} panel={panel} workspaceId={workspaceId} active={panel.panelId === activePanelId} locale={applicationLocale} theme={theme} initialWorkspace={initialWorkspaceFor(panel.panelId)} stylePreference={chartStylePreferences[panel.panelId]} onActivate={setActivePanelId} onReady={onChartReady} onSnapshot={onSnapshot} onCrosshair={onCrosshair} onViewport={onViewport} onNotice={setNotice} onDrawingCommitted={onDrawingCommitted} comparison={panel.panelId === activePanelId ? comparisonPanel : null} />)}</div><div className={styles.status} aria-live="polite" data-workspace-restore-name={restoreSummary?.name ?? ""} data-workspace-restore-panels={restoreSummary?.panelCount ?? ""} data-workspace-restore-panel-ids={(restoreSummary?.panelIds ?? []).join(",")}><span>{textForCrosshair(crosshair)}</span><span>{notice}</span></div></section>
+      <aside className={styles.sidebar} aria-label="Active chart settings"><div className={styles.panelHeading}><h2>Active chart</h2><button type="button" disabled={panels.length <= 1} onClick={() => removePanel(activePanel.panelId)}>Remove chart</button></div><p className={styles.activeChartBadge}>{activePanel.panelId} · {activePanel.symbol} · {activePanel.timeframe}</p><details open><summary>Synchronization</summary><label className={styles.check}><input aria-label="Sync crosshair" type="checkbox" checked={sync.crosshair} onChange={(event) => { setSync((current) => ({ ...current, crosshair: event.target.checked })); markLiveDirty(); }} />Crosshair</label><label className={styles.check}><input aria-label="Sync visible range" type="checkbox" checked={sync.visibleRange} onChange={(event) => { setSync((current) => ({ ...current, visibleRange: event.target.checked })); markLiveDirty(); }} />Visible range</label><label className={styles.check}><input aria-label="Sync symbols" type="checkbox" checked={sync.symbol} onChange={(event) => { setSync((current) => ({ ...current, symbol: event.target.checked })); markLiveDirty(); }} />Symbols</label><label className={styles.check}><input aria-label="Sync timeframes" type="checkbox" checked={sync.timeframe} onChange={(event) => { setSync((current) => ({ ...current, timeframe: event.target.checked })); markLiveDirty(); }} />Timeframes</label><label className={styles.check}><input aria-label="Synchronize source-time replay across charts" type="checkbox" checked={replayPositionSync} onChange={(event) => { setReplayPositionSync(event.target.checked); markLiveDirty(); }} />Replay position</label><small>Maps each source timestamp to the latest available bar at or before it; panels without a prior bar stay out of sync.</small></details><details open><summary>Indicators ({activeSnapshot.indicators.length})</summary><div className={styles.addRow}><select aria-label="Indicator" value={indicatorToAdd} disabled={replayActive} onChange={(event) => setIndicatorToAdd(event.target.value)}>{indicatorChoices.map(([id, label]) => <option key={id} value={id}>{label}</option>)}</select><button type="button" disabled={replayActive} onClick={() => addIndicator()}>Add</button></div><ul>{activeSnapshot.indicators.map((indicator) => <li key={indicator.id}><span>{indicator.indicatorId} <small>{indicator.paneId}</small></span><button type="button" disabled={replayActive} aria-label={`Remove ${indicator.id}`} onClick={() => removeAppliedIndicator(indicator.id)}>×</button></li>)}</ul></details><details open data-alert-input-value={alertNameInputRef.current?.value ?? alertName} data-alert-last-created-name={lastAlertDiagnostic?.createdName ?? ""} data-alert-last-outcome={lastAlertDiagnostic?.outcome ?? ""}><summary>Alerts ({activeSnapshot.alerts.length})</summary><div className={styles.alertForm}><label>Name<input ref={alertNameInputRef} aria-label="Alert name" defaultValue={alertName} disabled={replayActive} onInput={(event) => setAlertName(event.currentTarget.value)} onChange={(event) => setAlertName(event.target.value)} /></label><label>Close crosses above<input aria-label="Alert threshold" type="number" value={alertThreshold} disabled={replayActive} onChange={(event) => setAlertThreshold(Number(event.target.value))} /></label><label>Frequency<select aria-label="Alert frequency" value={alertFrequency} disabled={replayActive} onChange={(event) => setAlertFrequency(event.target.value as AlertFrequency)}><option value="once">Once</option><option value="every-event">Every event</option><option value="once-per-bar">Once per bar</option><option value="once-per-confirmed-bar">Confirmed bars</option></select></label><button type="button" disabled={replayActive} onClick={addAlert}>Create alert</button></div>{activeSnapshot.alerts.map((alert) => <div className={styles.alertItem} key={alert.id}><span>{alert.name}</span><button type="button" disabled={replayActive} onClick={() => { activeHandle?.getChart()?.updateAlert(alert.id, { enabled: alert.enabled === false }); activeHandle?.refresh(); }}>{alert.enabled === false ? "Enable" : "Pause"}</button><button type="button" aria-label={`Remove ${alert.name}`} disabled={replayActive} onClick={() => { activeHandle?.getChart()?.removeAlert(alert.id); activeHandle?.refresh(); }}>×</button></div>)}</details><details open><summary>Replay: {activeSnapshot.replayStatus.state}</summary><small>{textForReplay(activeSnapshot.replayStatus, timeZone)} · {activeSnapshot.replayStatus.currentIndex === null ? "No bars" : `${activeSnapshot.replayStatus.currentIndex + 1} / ${activeSnapshot.replayStatus.totalBars}`}</small><label>Speed<select aria-label="Replay speed" value={replaySpeed} onChange={(event) => { const speed = Number(event.target.value); setReplaySpeed(speed); if (replayActive) activeHandle?.replayCommand((replay) => replay.setSpeed(speed)); }}><option value={0.25}>0.25×</option><option value={0.5}>0.5×</option><option value={1}>1×</option><option value={2}>2×</option><option value={5}>5×</option><option value={10}>10×</option></select></label><div className={styles.replayControls}><button type="button" onClick={() => activeHandle?.enterReplay({ speed: replaySpeed })} disabled={replayActive}>Enter replay</button><button type="button" aria-label="Replay previous bar" disabled={!replayActive} onClick={() => activeHandle?.replayCommand((replay) => replay.stepBackward())}>◀</button><button type="button" disabled={!replayActive} onClick={() => activeHandle?.replayCommand((replay) => activeSnapshot.replayStatus.state === "playing" ? replay.pause() : replay.play())}>{activeSnapshot.replayStatus.state === "playing" ? "Pause" : "Play"}</button><button type="button" aria-label="Replay next bar" disabled={!replayActive} onClick={() => activeHandle?.replayCommand((replay) => replay.stepForward())}>▶</button><button type="button" disabled={!replayActive} onClick={() => activeHandle?.replayCommand((replay) => replay.jumpToStart())}>Beginning</button><button type="button" disabled={!replayActive} onClick={() => activeHandle?.replayCommand((replay) => replay.jumpToLatest())}>Latest</button><button type="button" onClick={() => activeHandle?.exitReplay()} disabled={!replayActive}>Exit replay</button></div><label>Replay position<input aria-label="Replay position" type="range" min="0" max={Math.max(0, activeSnapshot.replayStatus.totalBars - 1)} value={activeSnapshot.replayStatus.currentIndex ?? 0} disabled={!replayActive} onChange={(event) => activeHandle?.replayCommand((replay) => replay.seekToBar(Number(event.target.value)))} /></label></details><details open><summary>Display</summary><label>Locale<select aria-label="Locale" value={applicationLocale} onChange={(event) => { const next = event.target.value as ApplicationLocale; setApplicationLocale(next); try { window.localStorage.setItem("openkline-studio-locale-v1", next); } catch { setNotice("Locale changed for this session; browser storage is unavailable."); } }}><option value="en-US">English</option><option value="fa-IR">فارسی</option></select></label><label>Theme<select aria-label="Theme" value={theme} onChange={(event) => { const next = event.target.value as "dark" | "light"; activeHandle?.getChart()?.setOptions({ theme: next }); setTheme(next); markLiveDirty(); }}><option value="dark">Dark</option><option value="light">Light</option></select></label><label>Price scale<select aria-label="Price scale" value={scaleMode} onChange={(event) => { const next = event.target.value as PriceScaleMode; activeHandle?.getChart()?.setPriceScaleOptions({ mode: next }); setScaleMode(next); markLiveDirty(); }}>{scaleModes.map(([mode, label]) => <option key={mode} value={mode}>{label}</option>)}</select></label><label className={styles.check}><input aria-label="Auto scale" type="checkbox" checked={autoScale} onChange={(event) => { const next = event.target.checked; if (next) activeHandle?.getChart()?.resetPriceScale(); else activeHandle?.getChart()?.setPriceScaleOptions({ autoScale: false }); setAutoScale(next); }} />Auto scale</label><label className={styles.check}><input aria-label="Show price axis" type="checkbox" checked={axisVisible} onChange={(event) => { activeHandle?.getChart()?.setPriceScaleOptions({ axisVisible: event.target.checked }); setAxisVisible(event.target.checked); }} />Show price axis</label><label>Top margin<input aria-label="Top scale margin" type="number" step="0.01" value={marginTop} onChange={(event) => { const value = Number(event.target.value); activeHandle?.getChart()?.setPriceScaleOptions({ marginTop: value }); setMarginTop(value); }} /></label><label>Bottom margin<input aria-label="Bottom scale margin" type="number" step="0.01" value={marginBottom} onChange={(event) => { const value = Number(event.target.value); activeHandle?.getChart()?.setPriceScaleOptions({ marginBottom: value }); setMarginBottom(value); }} /></label></details><details><summary>Interaction</summary>{(Object.keys(interaction) as Array<keyof typeof interaction>).map((name) => <label key={name} className={styles.check}><input type="checkbox" checked={interaction[name]} onChange={() => { const next = { ...interaction, [name]: !interaction[name] }; activeHandle?.getChart()?.setOptions({ interaction: next }); setInteraction(next); }} />{name.replace(/[A-Z]/g, (letter) => ` ${letter.toLowerCase()}`)}</label>)}</details></aside>
     </section>
     {volumeAnalyticsControls}
     {multiTimeframeControls}

@@ -1,5 +1,6 @@
 import type { Chart } from "../chart.js";
 import type { Candle, SeriesStyle } from "../types.js";
+import type { ReplayApi, ReplayOptions, ReplayStatus } from "../replay/types.js";
 import { readChartIndicatorOutputs } from "../internal/chart-indicator-output-access.js";
 import { runChartPresentationMutation } from "../internal/chart-presentation-mutation.js";
 import {
@@ -51,6 +52,7 @@ export class ExperimentalChartPresentation {
   private readonly crosshairUnsubscribe: () => void;
   private readonly viewportUnsubscribe: () => void;
   private readonly drawingSelectionUnsubscribe: () => void;
+  private readonly replayBindings = new Set<ReplayApi>();
   private disposed = false;
 
   public constructor(
@@ -78,6 +80,7 @@ export class ExperimentalChartPresentation {
       if (range.from !== null && range.to !== null) this.synthetic?.setSourceVisibleTimeRange({ from: range.from, to: range.to });
     });
     this.drawingSelectionUnsubscribe = chart.subscribe("drawingSelection", () => {
+      this.syncDrawings();
       this.synthetic?.setSelectedDrawings(this.chart.getSelectedDrawingIds());
     });
     this.setStyle(this.selectedStyle, options.financialSettings);
@@ -88,6 +91,71 @@ export class ExperimentalChartPresentation {
   public getRendererBackend(): "chart-renderer" | "canvas2d" | "webgl2" | "canvas2d-fallback" {
     this.assertAlive();
     return this.synthetic === null ? "chart-renderer" : this.synthetic.backend;
+  }
+
+  /**
+   * Creates the Chart-owned replay controller over this presentation's
+   * authoritative source candles and keeps synthetic displays on the same
+   * inclusive source-bar cursor. Display indices are never used as replay
+   * positions. Disposing this presentation exits and releases its bindings.
+   */
+  public createReplay(options: Omit<ReplayOptions, "source"> = {}): ReplayApi {
+    this.assertAlive();
+    const replay = this.chart.createReplay({ ...options, source: this.source });
+    let active = false;
+    let disposed = false;
+    let unsubscribe = () => {};
+    const sync = (status: ReplayStatus): void => {
+      if (disposed) return;
+      if (status.state === "idle") {
+        if (active) {
+          active = false;
+          if (!this.disposed) this.resetReplay();
+        }
+        return;
+      }
+      if (status.state === "disposed") return;
+      active = true;
+      if (!this.disposed) {
+        const sourceCount = status.currentIndex === null ? 0 : status.currentIndex + 1;
+        const previousCount = this.replaySourceCount;
+        if (previousCount === sourceCount) return;
+        if (previousCount !== null && sourceCount === previousCount + 1) this.advanceReplay(1);
+        else if (previousCount !== null && sourceCount === previousCount - 1) this.rewindReplay(1);
+        else this.setReplayPosition(sourceCount);
+      }
+    };
+    unsubscribe = replay.subscribe(sync);
+    const binding: ReplayApi = {
+      getStatus: () => replay.getStatus(),
+      subscribe: (listener) => replay.subscribe(listener),
+      start: () => replay.start(),
+      play: () => replay.play(),
+      pause: () => replay.pause(),
+      resume: () => replay.resume(),
+      stepForward: () => replay.stepForward(),
+      stepBackward: () => replay.stepBackward(),
+      seekToBar: (index) => replay.seekToBar(index),
+      seekToTimestamp: (timestamp) => replay.seekToTimestamp(timestamp),
+      setSpeed: (speed) => replay.setSpeed(speed),
+      jumpToStart: () => replay.jumpToStart(),
+      jumpToLatest: () => replay.jumpToLatest(),
+      exit: () => replay.exit(),
+      reset: () => replay.reset(),
+      dispose: () => {
+        if (disposed) return;
+        try {
+          if (replay.getStatus().state !== "idle" && replay.getStatus().state !== "disposed") replay.exit();
+        } finally {
+          disposed = true;
+          unsubscribe();
+          replay.dispose();
+          this.replayBindings.delete(binding);
+        }
+      },
+    };
+    this.replayBindings.add(binding);
+    return binding;
   }
 
   public setStyle(style: ChartStyleId, financialSettings?: FinancialTransformationSettings, seriesStyle?: SeriesStyle): void {
@@ -268,31 +336,56 @@ export class ExperimentalChartPresentation {
 
   public setReplayPosition(sourceCount: number): void {
     this.assertAlive();
+    if (!Number.isInteger(sourceCount) || sourceCount < 0 || sourceCount > this.source.length) throw new RangeError("Replay source position is outside the available history");
+    if (this.selectedStyle === "equivolume") {
+      this.replaySourceCount = sourceCount;
+      this.renderEquivolume(this.source, sourceCount);
+      this.syncIndicators();
+      return;
+    }
     if (!isSyntheticFinancialStyle(this.selectedStyle)) return;
     this.replaySourceCount = sourceCount;
     const result = this.requireEngine().setReplayPosition(sourceCount);
-    this.renderSyntheticResult(result, this.source.slice(0, sourceCount));
+    this.renderSyntheticResult(result, this.source, sourceCount);
   }
 
   public advanceReplay(sourceCount = 1): void {
     this.assertAlive();
+    if (this.selectedStyle === "equivolume") {
+      this.setReplayPosition(Math.min(this.source.length, (this.replaySourceCount ?? this.source.length) + sourceCount));
+      return;
+    }
     if (!isSyntheticFinancialStyle(this.selectedStyle)) return;
     const result = this.requireEngine().advanceReplay(sourceCount);
     this.replaySourceCount = result.sourceCount;
-    this.renderSyntheticResult(result, this.source.slice(0, result.sourceCount));
+    this.renderSyntheticResult(result, this.source, result.sourceCount);
   }
 
   public rewindReplay(sourceCount = 1): void {
     this.assertAlive();
+    if (this.selectedStyle === "equivolume") {
+      this.setReplayPosition(Math.max(0, (this.replaySourceCount ?? this.source.length) - sourceCount));
+      return;
+    }
     if (!isSyntheticFinancialStyle(this.selectedStyle)) return;
     const result = this.requireEngine().rewindReplay(sourceCount);
     this.replaySourceCount = result.sourceCount;
-    this.renderSyntheticResult(result, this.source.slice(0, result.sourceCount));
+    this.renderSyntheticResult(result, this.source, result.sourceCount);
   }
 
   public resetReplay(): void {
     this.assertAlive();
-    if (this.replaySourceCount === null || !isSyntheticFinancialStyle(this.selectedStyle)) return;
+    if (this.replaySourceCount === null) return;
+    if (this.selectedStyle === "equivolume") {
+      this.replaySourceCount = null;
+      this.renderEquivolume(this.source);
+      this.syncIndicators();
+      return;
+    }
+    if (!isSyntheticFinancialStyle(this.selectedStyle)) {
+      this.replaySourceCount = null;
+      return;
+    }
     const settings = this.financialSettings;
     if (settings === null) return;
     this.replaySourceCount = null;
@@ -319,6 +412,7 @@ export class ExperimentalChartPresentation {
 
   public dispose(): void {
     if (this.disposed) return;
+    for (const replay of [...this.replayBindings]) replay.dispose();
     this.disposed = true;
     this.destroySynthetic();
     this.styles.dispose();
@@ -344,6 +438,7 @@ export class ExperimentalChartPresentation {
           this.chart.setCrosshairAtTime(mapping?.sourceTime ?? null);
           onCrosshair?.(mapping);
         },
+        onDrawingSelect: (id) => this.chart.selectDrawing(id),
         onDrawingEdit: (id, points) => {
           this.chart.setDrawingPoints(id, points);
           this.syncDrawings();
@@ -364,7 +459,10 @@ export class ExperimentalChartPresentation {
     }
     this.ensureEngine(settings);
     this.financialSettings = settings;
-    this.renderSyntheticResult(this.engine!.getResult());
+    const sourceCount = this.replaySourceCount;
+    const result = sourceCount === null ? this.engine!.getResult() : this.engine!.setReplayPosition(sourceCount);
+    if (sourceCount === null) this.renderSyntheticResult(result);
+    else this.renderSyntheticResult(result, this.source, sourceCount);
   }
 
   private ensureEngine(settings: FinancialTransformationSettings): FinancialTransformationEngine {
@@ -380,22 +478,26 @@ export class ExperimentalChartPresentation {
     return this.engine;
   }
 
-  private renderEquivolume(): void {
+  private renderEquivolume(source: readonly Candle[] = this.source, sourceCount = this.replaySourceCount ?? source.length): void {
     if (this.synthetic === null) return;
-    const result = createTimeAlignedFinancialResult(this.source);
+    const result = createTimeAlignedFinancialResult(source, sourceCount);
     const bounds = this.options.equivolume;
-    const widths = equivolumeWidths(result, this.source, {
+    const widths = equivolumeWidths(result, source, {
       ...(bounds?.minimumWidth === undefined ? {} : { minWidth: bounds.minimumWidth }),
       ...(bounds?.maximumWidth === undefined ? {} : { maxWidth: bounds.maximumWidth }),
+      sourceCount,
     });
-    this.synthetic.setData(result, this.source, widths);
+    if (this.replaySourceCount === null) this.synthetic.setData(result, source, widths);
+    else this.synthetic.setReplayData(result, source, sourceCount, widths);
   }
 
   private renderSyntheticResult(
     result: ReturnType<FinancialTransformationEngine["getResult"]>,
     source: readonly Candle[] = this.source,
+    sourceCount?: number,
   ): void {
-    this.synthetic?.setData(result, source);
+    if (sourceCount === undefined) this.synthetic?.setData(result, source);
+    else this.synthetic?.setReplayData(result, source, sourceCount);
     this.syncIndicators();
   }
 

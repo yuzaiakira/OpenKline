@@ -182,7 +182,7 @@ export class ChartSlot {
     const source = this.chart.getData();
     if (source.length === 0) throw new WidgetLifecycleError("Cannot enter replay without candle data");
     this.replayUnsubscribe?.();
-    this.replayApi = this.chart.createReplay({ source, ...options });
+    this.replayApi = this.presentation?.createReplay(options) ?? this.chart.createReplay({ source, ...options });
     this.replayApi.start();
     this.replayUnsubscribe = this.replayApi.subscribe(() => { if (!this.destroyed) this.onStateChange(); });
     if (!this.destroyed) this.onStateChange();

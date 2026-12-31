@@ -72,8 +72,14 @@ test("Studio preserves chart type, price scale, indicator, and drawing state thr
   const anchors = saved.drawings.drawings[0]?.points;
   expect(anchors).toHaveLength(2);
   expect(anchors).toEqual(anchorsBeforeLinear);
-  const stylePreference = await page.evaluate(() => JSON.parse(window.localStorage.getItem("openkline-studio-chart-style-settings-v1:studio-default") ?? "null") as Record<string, { style: string }>);
-  expect(stylePreference["chart-1"]?.style).toBe("heikin-ashi");
+  const stylePreference = await page.evaluate(() => JSON.parse(window.localStorage.getItem("openkline-studio-chart-style-settings-v1:studio-default") ?? "null") as {
+    version: number;
+    workspaceId: string;
+    charts: Array<{ chartId: string; style: string }>;
+  });
+  expect(stylePreference.version).toBe(1);
+  expect(stylePreference.workspaceId).toMatch(/^studio-[a-f0-9]{8}$/);
+  expect(stylePreference.charts.find((entry) => entry.chartId === "chart-1")?.style).toBe("heikin-ashi");
 
   // Prefer a fresh navigation over page.reload(): under default multi-worker
   // contention the shared Next.js webpack-dev server can detach the page mid-reload.

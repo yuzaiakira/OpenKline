@@ -26,23 +26,27 @@ export interface FinancialDisplayViewport {
 }
 
 /** Creates one genuine time-aligned display element per source candle. */
-export function createTimeAlignedFinancialResult(source: readonly Candle[]): FinancialTransformationResult {
-  const elements: DerivedFinancialElement[] = source.map((candle, index) => ({
-    kind: "bar",
-    transform: "range-bars",
-    sourceStartIndex: index,
-    sourceEndIndex: index,
-    sourceStartTime: candle.time,
-    sourceEndTime: candle.time,
-    displayIndex: index,
-    provisional: false,
-    open: candle.open,
-    high: candle.high,
-    low: candle.low,
-    close: candle.close,
-    direction: candle.close > candle.open ? 1 : candle.close < candle.open ? -1 : 0,
-  }));
-  return { kind: "range-bars", revision: 0, elements, sourceCount: source.length };
+export function createTimeAlignedFinancialResult(source: readonly Candle[], sourceCount = source.length): FinancialTransformationResult {
+  if (!Number.isInteger(sourceCount) || sourceCount < 0 || sourceCount > source.length) throw new RangeError("Time-aligned source count is outside the available history");
+  const elements: DerivedFinancialElement[] = Array.from({ length: sourceCount }, (_value, index) => {
+    const candle = source[index]!;
+    return {
+      kind: "bar",
+      transform: "range-bars",
+      sourceStartIndex: index,
+      sourceEndIndex: index,
+      sourceStartTime: candle.time,
+      sourceEndTime: candle.time,
+      displayIndex: index,
+      provisional: false,
+      open: candle.open,
+      high: candle.high,
+      low: candle.low,
+      close: candle.close,
+      direction: candle.close > candle.open ? 1 : candle.close < candle.open ? -1 : 0,
+    };
+  });
+  return { kind: "range-bars", revision: 0, elements, sourceCount };
 }
 
 export interface FinancialSourceMapping {
@@ -271,13 +275,15 @@ export class FinancialDisplayDomain {
 }
 
 /** Stable full-history width allocation for Equivolume; viewport changes do not reflow bars. */
-export function equivolumeWidths(result: FinancialTransformationResult, source: readonly Candle[], options: { readonly minWidth?: number; readonly maxWidth?: number } = {}): number[] {
+export function equivolumeWidths(result: FinancialTransformationResult, source: readonly Candle[], options: { readonly minWidth?: number; readonly maxWidth?: number; readonly sourceCount?: number } = {}): number[] {
   const minWidth = options.minWidth ?? 0.45;
   const maxWidth = options.maxWidth ?? 1.8;
   if (!Number.isFinite(minWidth) || !Number.isFinite(maxWidth) || minWidth <= 0 || maxWidth < minWidth) throw new RangeError("Equivolume width bounds must be positive and ordered");
-  const volumePrefix = new Float64Array(source.length + 1);
-  const missingPrefix = new Uint32Array(source.length + 1);
-  for (let index = 0; index < source.length; index += 1) {
+  const sourceCount = options.sourceCount ?? source.length;
+  if (!Number.isInteger(sourceCount) || sourceCount < 0 || sourceCount > source.length) throw new RangeError("Equivolume source count is outside the available history");
+  const volumePrefix = new Float64Array(sourceCount + 1);
+  const missingPrefix = new Uint32Array(sourceCount + 1);
+  for (let index = 0; index < sourceCount; index += 1) {
     const volume = source[index]?.volume;
     const total = volumePrefix[index]! + (volume ?? 0);
     volumePrefix[index + 1] = Number.isFinite(total) ? total : Number.MAX_VALUE;
@@ -286,7 +292,7 @@ export function equivolumeWidths(result: FinancialTransformationResult, source: 
   const totals = result.elements.map((element) => {
     const start = element.sourceStartIndex;
     const end = element.sourceEndIndex;
-    if (start < 0 || end < start || end >= source.length || missingPrefix[end + 1] !== missingPrefix[start]) return null;
+    if (start < 0 || end < start || end >= sourceCount || missingPrefix[end + 1] !== missingPrefix[start]) return null;
     return Math.max(0, volumePrefix[end + 1]! - volumePrefix[start]!);
   });
   let maximum = 0;

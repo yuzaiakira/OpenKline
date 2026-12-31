@@ -25,6 +25,7 @@ import type { ReplayApi } from "../replay/types.js";
 import { ChartSlot } from "./chart-slot.js";
 import { mountChartStyleSelector, type ChartStyleSelector } from "../experimental/chart-style-selector.js";
 import { validateChartStyleSettings, type ChartStyleId, type ChartStyleSettingValue } from "../experimental/chart-style-registry.js";
+import { createExperimentalChartWorkspaceState, parseExperimentalChartWorkspaceState, serializeExperimentalChartWorkspaceState } from "../experimental/workspace-state.js";
 import {
   chartCountForLayout,
   parseWidgetComposition,
@@ -78,6 +79,7 @@ const COMPARISON_COLORS = ["#f59e0b", "#60a5fa", "#34d399", "#f472b6", "#a78bfa"
 interface WidgetChartStylePreference {
   readonly style: ChartStyleId;
   readonly settings: Readonly<Record<string, ChartStyleSettingValue>>;
+  readonly replay?: { readonly sourceTimestamp: number; readonly speed: number };
 }
 
 interface WidgetObjectTreeEntry {
@@ -479,7 +481,8 @@ class InternalWidgetController implements InternalWidget {
     const slot = this.activeSlot();
     this.chartType = type;
     slot.setChartStyle(type, validated);
-    this.chartStylePreferences.set(slot.id, { style: type, settings: validated });
+    const previous = this.chartStylePreferences.get(slot.id);
+    this.chartStylePreferences.set(slot.id, { style: type, settings: validated, ...(previous?.replay === undefined ? {} : { replay: previous.replay }) });
     void this.saveChartStyleExtension();
     this.emitState();
   }
@@ -492,22 +495,34 @@ class InternalWidgetController implements InternalWidget {
     try {
       const raw = await this.storage.load(`${this.storageKey}:chart-styles-v1`, request.signal);
       if (request.signal.aborted || this.destroyed || raw === null || raw === undefined) return;
-      const value = typeof raw === "string" ? JSON.parse(raw) as unknown : raw;
-      if (value === null || typeof value !== "object" || Array.isArray(value)) return;
-      const envelope = value as { version?: unknown; charts?: unknown };
-      if (envelope.version !== 1 || envelope.charts === null || typeof envelope.charts !== "object" || Array.isArray(envelope.charts)) return;
-      for (const [id, candidate] of Object.entries(envelope.charts)) {
-        if (candidate === null || typeof candidate !== "object" || Array.isArray(candidate)) continue;
-        const entry = candidate as { style?: unknown; settings?: unknown };
-        if (typeof entry.style !== "string" || entry.settings === null || typeof entry.settings !== "object" || Array.isArray(entry.settings)) continue;
-        try {
-          const style = entry.style as ChartStyleId;
-          const settings = validateChartStyleSettings(style, entry.settings as Record<string, unknown>);
-          this.chartStylePreferences.set(id, { style, settings });
-          this.slots.get(id)?.setChartStyle(style, settings);
+      const state = readWidgetChartStyleExtension(raw, widgetExtensionWorkspaceId(this.storageKey));
+      const previous = new Map<string, WidgetChartStylePreference>();
+      const next = new Map<string, WidgetChartStylePreference>();
+      for (const entry of state.charts) next.set(entry.chartId, { style: entry.style, settings: entry.settings, ...(entry.replay === undefined ? {} : { replay: { sourceTimestamp: entry.replay.sourceTimestamp, speed: entry.replay.speed } }) });
+      const applied: Array<{ readonly slot: ChartSlot; readonly preference: WidgetChartStylePreference }> = [];
+      try {
+        for (const entry of state.charts) {
+          const slot = this.slots.get(entry.chartId);
+          if (slot === undefined) continue;
+          const currentReplayStatus = slot.getReplayStatus();
+          const currentReplayTimestamp = currentReplayStatus?.currentTimestamp;
+          previous.set(slot.id, { style: slot.chartType, settings: slot.getChartStyleSettings(), ...(currentReplayTimestamp === null || currentReplayTimestamp === undefined ? {} : { replay: { sourceTimestamp: currentReplayTimestamp, speed: currentReplayStatus?.speed ?? 1 } }) });
+          slot.setChartStyle(entry.style, entry.settings);
+          applied.push({ slot, preference: previous.get(slot.id)! });
+          if (entry.replay !== undefined && slot.chart.getData().length > 1) {
+            try { slot.enterReplay({ startAt: entry.replay.sourceTimestamp, speed: entry.replay.speed }); }
+            catch { /* Missing or stale source data leaves the saved replay extension available for recovery. */ }
+          }
         }
-        catch { /* Invalid extension entries do not change the chart or Workspace v1. */ }
+      } catch (error) {
+        for (const item of applied.reverse()) {
+          if (item.slot.getReplay() !== null) item.slot.exitReplay();
+          try { item.slot.setChartStyle(item.preference.style, item.preference.settings); } catch { /* original slot state is retained if its renderer is already gone */ }
+        }
+        throw error;
       }
+      this.chartStylePreferences.clear();
+      for (const [id, preference] of next) this.chartStylePreferences.set(id, preference);
       const active = this.activeSlot();
       this.chartType = active.chartType;
       this.chartStyleSelector?.setValue(active.chartType, active.getChartStyleSettings());
@@ -526,9 +541,20 @@ class InternalWidgetController implements InternalWidget {
     this.chartStyleStorageRequest?.abort();
     const request = new AbortController();
     this.chartStyleStorageRequest = request;
-    for (const [id, slot] of this.slots) this.chartStylePreferences.set(id, { style: slot.chartType, settings: slot.getChartStyleSettings() });
-    const charts = Object.fromEntries(this.chartStylePreferences);
-    try { await this.storage.save(`${this.storageKey}:chart-styles-v1`, JSON.stringify({ version: 1, charts }), request.signal); }
+    for (const [id, slot] of this.slots) {
+      const replayStatus = slot.getReplayStatus();
+      const timestamp = replayStatus?.currentTimestamp;
+      this.chartStylePreferences.set(id, {
+        style: slot.chartType,
+        settings: slot.getChartStyleSettings(),
+        ...(timestamp === null || timestamp === undefined ? {} : { replay: { sourceTimestamp: timestamp, speed: replayStatus?.speed ?? 1 } }),
+      });
+    }
+    const state = createExperimentalChartWorkspaceState({
+      workspaceId: widgetExtensionWorkspaceId(this.storageKey),
+      charts: [...this.chartStylePreferences].map(([chartId, preference]) => ({ chartId, style: preference.style, settings: preference.settings, ...(preference.replay === undefined ? {} : { replay: { ...preference.replay, paused: true as const } }) })),
+    });
+    try { await this.storage.save(`${this.storageKey}:chart-styles-v1`, serializeExperimentalChartWorkspaceState(state), request.signal); }
     catch (error) {
       if (!request.signal.aborted && !this.destroyed) this.errorElement.textContent = `Chart style preferences were not saved: ${error instanceof Error ? error.message : String(error)}`;
     } finally {
@@ -581,6 +607,7 @@ class InternalWidgetController implements InternalWidget {
     this.storageRequest = new AbortController();
     const payload = JSON.stringify(this.exportComposition());
     await this.storage.save(key, payload, this.storageRequest.signal);
+    await this.saveChartStyleExtension();
   }
 
   public async loadWorkspace(key = this.storageKey): Promise<WorkspaceRestoreResult> {
@@ -1962,7 +1989,7 @@ class InternalWidgetController implements InternalWidget {
     if (status !== null) {
       status.textContent = replay === null
         ? `Idle on ${this.activeChartId}`
-        : `${replay.state} · bar ${replay.currentIndex ?? "—"} / ${replay.totalBars} · speed ${replay.speed}${replay.error === undefined ? "" : ` · ${replay.error}`}`;
+        : `${replay.state} · bar ${replay.currentIndex === null ? "—" : replay.currentIndex + 1} / ${replay.totalBars} · speed ${replay.speed}${replay.currentTimestamp === null ? "" : ` · source ${new Date(replay.currentTimestamp).toISOString()}`}${replay.error === undefined ? "" : ` · ${replay.error}`}`;
     }
   }
 
@@ -1986,6 +2013,7 @@ class InternalWidgetController implements InternalWidget {
         if (seek !== null && seek.value.length > 0) replay.seekToBar(Number(seek.value));
       }
       this.refreshOpenPanels();
+      void this.saveChartStyleExtension();
     } catch (error) {
       this.fail(error);
     }
@@ -2101,4 +2129,37 @@ class InternalWidgetController implements InternalWidget {
 
 function isCompositionLike(value: unknown): boolean {
   return typeof value === "object" && value !== null && "version" in value && "layout" in value && "charts" in value && "activeChartId" in value;
+}
+
+function readWidgetChartStyleExtension(raw: string | unknown, workspaceId: string) {
+  let value: unknown = raw;
+  if (typeof raw === "string") {
+    try { value = JSON.parse(raw) as unknown; }
+    catch { throw new TypeError("Saved chart style extension is not valid JSON"); }
+  }
+  if (typeof value !== "object" || value === null || Array.isArray(value)) throw new TypeError("Saved chart style extension must be an object");
+  if (Object.hasOwn(value, "workspaceId")) return parseExperimentalChartWorkspaceState(value, workspaceId);
+
+  // Migrate the Widget's earlier v1 map only after validating every entry.
+  const legacy = value as Record<string, unknown>;
+  if (Object.keys(legacy).some((key) => key === "__proto__" || key === "constructor" || key === "prototype")) throw new TypeError("Saved chart style extension contains an unsafe key");
+  if (legacy.version !== 1 || typeof legacy.charts !== "object" || legacy.charts === null || Array.isArray(legacy.charts)) throw new TypeError("Saved chart style extension has an unsupported format");
+  const entries = legacy.charts as Record<string, unknown>;
+  if (Object.keys(entries).length > 32 || Object.keys(entries).some((key) => key === "__proto__" || key === "constructor" || key === "prototype")) throw new RangeError("Saved chart style extension has invalid chart entries");
+  const charts = Object.entries(entries).map(([chartId, candidate]) => {
+    if (typeof candidate !== "object" || candidate === null || Array.isArray(candidate)) throw new TypeError(`Saved chart style entry ${chartId} is invalid`);
+    const entry = candidate as Record<string, unknown>;
+    if (Object.keys(entry).some((key) => !["style", "settings"].includes(key)) || typeof entry.style !== "string" || typeof entry.settings !== "object" || entry.settings === null || Array.isArray(entry.settings)) throw new TypeError(`Saved chart style entry ${chartId} is invalid`);
+    return { chartId, style: entry.style as ChartStyleId, settings: entry.settings as Record<string, unknown> };
+  });
+  return createExperimentalChartWorkspaceState({ workspaceId, charts });
+}
+
+function widgetExtensionWorkspaceId(storageKey: string): string {
+  let hash = 0x811c9dc5;
+  for (let index = 0; index < storageKey.length; index += 1) {
+    hash ^= storageKey.charCodeAt(index);
+    hash = Math.imul(hash, 0x01000193);
+  }
+  return `widget-${(hash >>> 0).toString(16).padStart(8, "0")}`;
 }

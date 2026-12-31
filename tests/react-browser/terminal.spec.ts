@@ -306,7 +306,13 @@ test.describe("OpenKline terminal", () => {
     await page.getByRole("tab", { name: "Market Replay" }).click();
     await page.getByRole("button", { name: "Start replay" }).click();
     await expect(page.getByRole("button", { name: "Exit replay" })).toBeVisible();
+    await expect(page.locator("[data-terminal-replay-time]")).toHaveAttribute("datetime", /Z$/);
     await expect(page.getByLabel("Replay progress")).toBeEnabled();
+    const replaySpeed = page.getByLabel("Replay speed");
+    await replaySpeed.selectOption("0.25");
+    await expect(replaySpeed).toHaveValue("0.25");
+    await replaySpeed.selectOption("10");
+    await expect(replaySpeed).toHaveValue("10");
     await page.getByRole("button", { name: "Pause" }).click();
     await expect(page.getByText(/State: paused|State: completed/)).toBeVisible();
     await page.getByRole("button", { name: "Exit replay" }).click();

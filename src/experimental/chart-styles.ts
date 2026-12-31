@@ -12,6 +12,8 @@ export { ChartStyleSelector, mountChartStyleSelector } from "./chart-style-selec
 export type { ChartStyleSelectorOptions } from "./chart-style-selector.js";
 export type { ChartStyleId, ChartStyleSettingValue } from "./chart-style-registry.js";
 export { financialSettingsForChartStyle, seriesStyleFromChartStyleSettings } from "./chart-style-settings.js";
+export { createExperimentalChartWorkspaceState, parseExperimentalChartWorkspaceState, serializeExperimentalChartWorkspaceState } from "./workspace-state.js";
+export type { ExperimentalChartWorkspaceEntry, ExperimentalChartWorkspaceState, ExperimentalChartWorkspaceStateInput, ExperimentalReplayPosition } from "./workspace-state.js";
 export { ExperimentalChartPresentation } from "./chart-presentation.js";
 export type { ExperimentalChartPresentationOptions } from "./chart-presentation.js";
 

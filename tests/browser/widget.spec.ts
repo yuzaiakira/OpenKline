@@ -69,7 +69,7 @@ test("internal widget supports offline controls, keyboard access, RTL and cleanu
     return {
       beforeDestroy,
       syntheticVisible,
-      styleExtension: JSON.parse(storageValues.get("openkline-widget-workspace:chart-styles-v1") ?? "null") as { version: number; charts: Record<string, { style: string }> } | null,
+      styleExtension: JSON.parse(storageValues.get("openkline-widget-workspace:chart-styles-v1") ?? "null") as { version: number; workspaceId: string; charts: Array<{ chartId: string; style: string }> } | null,
       afterDestroy: widget.getDiagnostics(),
       hostChildren: host.children.length,
       canvases: document.querySelectorAll("canvas").length,
@@ -79,7 +79,7 @@ test("internal widget supports offline controls, keyboard access, RTL and cleanu
   }, candles);
 
   expect(result.syntheticVisible).toBe(true);
-  expect(result.styleExtension).toMatchObject({ version: 1, charts: { "chart-1": { style: "renko" } } });
+  expect(result.styleExtension).toMatchObject({ version: 1, charts: [{ chartId: "chart-1", style: "renko" }] });
   expect(result.beforeDestroy.state).toMatchObject({ status: "ready", symbol: "ETH-USD", timeframe: "15m", chartType: "renko", theme: "light", direction: "rtl", hasData: true });
   expect(result.beforeDestroy.diagnostics.canvasCount).toBe(2);
   expect(result.beforeDestroy.diagnostics.domListeners).toBeGreaterThan(0);
@@ -91,6 +91,50 @@ test("internal widget supports offline controls, keyboard access, RTL and cleanu
   expect(result.afterDestroy).toMatchObject({ destroyed: true, domListeners: 0, chartSubscriptions: 0, pendingDataRequest: false, canvasCount: 0 });
   expect(result.styleCountAfter).toBe(result.styleCountBefore);
   expect(result.hostChildren).toBe(0);
+});
+
+test("Widget restores a saved synthetic replay position paused on the source timestamp", async ({ page }) => {
+  await page.goto("/examples/vanilla/index.html");
+  const result = await page.evaluate(async (inputCandles) => {
+    const moduleUrl = new URL("/dist/src/widget/index.js", location.href).href;
+    const { createOpenKlineWidget } = await import(moduleUrl);
+    const values = new Map<string, string>();
+    const storage = {
+      async load(key: string) { return values.get(key) ?? null; },
+      async save(key: string, value: string) { values.set(key, value); },
+    };
+    const host = document.createElement("div");
+    host.style.cssText = "width: 640px; height: 360px";
+    document.body.append(host);
+    const options = { container: host, data: inputCandles, dataIdentity: { symbol: "FIXTURE", timeframe: "1m" }, storage };
+    const first = createOpenKlineWidget(options);
+    first.setChartType("renko");
+    const replay = first.enterReplay({ startAt: inputCandles[8]?.time, speed: 5 });
+    replay.stepForward();
+    const expectedTimestamp = replay.getStatus().currentTimestamp;
+    host.querySelector<HTMLButtonElement>('[data-openkline-panel-trigger="replay"]')?.click();
+    const replayStatusText = host.querySelector<HTMLElement>("[data-openkline-replay-status]")?.textContent ?? "";
+    await first.saveWorkspace();
+    const saved = JSON.parse(values.get("openkline-widget-workspace:chart-styles-v1") ?? "null") as { charts: Array<{ replay?: { sourceTimestamp: number; paused: boolean } }> };
+    first.destroy();
+    const restored = createOpenKlineWidget(options);
+    let frames = 0;
+    while (restored.getReplay() === null && frames < 120) {
+      frames += 1;
+      await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+    }
+    const restoredStatus = restored.getReplay()?.getStatus() ?? null;
+    const output = { expectedTimestamp, replayStatusText, savedReplay: saved.charts[0]?.replay ?? null, restoredStatus, chartType: restored.getState().chartType };
+    restored.destroy();
+    host.remove();
+    return output;
+  }, candles);
+  expect(result.savedReplay).toEqual({ sourceTimestamp: result.expectedTimestamp, paused: true, speed: 5 });
+  expect(result.replayStatusText).toContain(new Date(result.expectedTimestamp ?? 0).toISOString());
+  expect(result.restoredStatus?.currentTimestamp).toBe(result.expectedTimestamp);
+  expect(result.restoredStatus?.speed).toBe(5);
+  expect(result.restoredStatus?.state).toBe("ready");
+  expect(result.chartType).toBe("renko");
 });
 
 test("widget does not relabel direct candles when identity changes", async ({ page }) => {
@@ -157,10 +201,10 @@ test("widget isolates instances and cancels stale datafeed loads", async ({ page
       },
       subscribeBars() { return () => undefined; },
     };
+    const values = new Map<string, string>();
     const storage = {
-      value: null as string | null,
-      async load() { return this.value; },
-      async save(_key: string, value: string) { this.value = value; },
+      async load(key: string) { return values.get(key) ?? null; },
+      async save(key: string, value: string) { values.set(key, value); },
     };
     const first = createOpenKlineWidget({ container: firstHost, data: inputCandles, storage });
     const second = createOpenKlineWidget({ container: secondHost, data: inputCandles, dataIdentity: { symbol: "SECOND", timeframe: "1m" } });
