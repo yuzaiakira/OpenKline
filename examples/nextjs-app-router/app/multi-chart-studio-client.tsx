@@ -1786,6 +1786,7 @@ export default function MultiChartStudioClient() {
       __OPENKLINE_ENABLE_STUDIO_DIAGNOSTICS__?: boolean;
       __openklineStudioDiagnostics?: (() => {
         readonly panelIds: readonly string[];
+        readonly panelRefIds: readonly string[];
         readonly syncChartIds: readonly string[];
         readonly snapshotKeys: readonly string[];
         readonly archivedPanelCount: number;
@@ -1798,6 +1799,7 @@ export default function MultiChartStudioClient() {
     if (host.__OPENKLINE_ENABLE_STUDIO_DIAGNOSTICS__ !== true) return undefined;
     const diagnostics = (() => ({
       panelIds: panels.map((panel) => panel.panelId),
+      panelRefIds: [...panelRefs.current.keys()],
       syncChartIds: syncControllerRef.current?.getChartIds() ?? [],
       snapshotKeys: Object.keys(snapshotsRef.current),
       archivedPanelCount: archivedPanelsRef.current.size,

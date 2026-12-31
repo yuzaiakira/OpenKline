@@ -347,6 +347,9 @@ async function runInContext(browser, options, run) {
 }
 
 async function prepareStudio(page) {
+  await page.addInitScript(() => {
+    window.__OPENKLINE_ENABLE_STUDIO_DIAGNOSTICS__ = true;
+  });
   await page.goto(`${baseURL}/`);
   await page.evaluate(() => window.localStorage.clear());
   await page.reload({ waitUntil: "load" });
@@ -379,6 +382,7 @@ async function measureCheckpoint(page, cdp, label) {
     if (typeof read !== "function") {
       return {
         panelIds: [...document.querySelectorAll("[data-panel-id]")].map((node) => node.getAttribute("data-panel-id") ?? ""),
+        panelRefIds: [],
         syncChartIds: [],
         snapshotKeys: [],
         archivedPanelCount: -1,
@@ -391,6 +395,13 @@ async function measureCheckpoint(page, cdp, label) {
     }
     return { ...read(), diagnosticsAvailable: true };
   });
+  if (diagnostics.diagnosticsAvailable) {
+    const panelIds = [...diagnostics.panelIds].sort();
+    const panelRefIds = [...diagnostics.panelRefIds].sort();
+    if (JSON.stringify(panelIds) !== JSON.stringify(panelRefIds)) {
+      throw new Error(`Studio panel refs do not match mounted panel IDs at ${label}: panels=${panelIds.join(",")} refs=${panelRefIds.join(",")}`);
+    }
+  }
   const timerDiagnostics = await page.evaluate(() => window.__openklineHeapTimerDiagnostics?.() ?? null);
   let domCounters = null;
   try {
