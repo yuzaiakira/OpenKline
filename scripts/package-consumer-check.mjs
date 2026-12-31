@@ -64,6 +64,15 @@ try {
     const cwd = await installProject(name, packages);
     const imports = [
       'import * as core from "openkline";',
+      ...(name === "core-only" ? [
+        'import * as widgetExperimental from "openkline/experimental/widget";',
+        'import * as chartStylesExperimental from "openkline/experimental/chart-styles";',
+        'import * as transformationsExperimental from "openkline/experimental/financial-transformations";',
+        'import * as displayDomainExperimental from "openkline/experimental/financial-display-domain";',
+        'import * as syntheticChartExperimental from "openkline/experimental/synthetic-financial-chart";',
+        'import * as preparedDataExperimental from "openkline/experimental/prepared-chart-data";',
+        'if (typeof widgetExperimental.createOpenKlineWidget !== "function" || typeof chartStylesExperimental.mountChartStyleSelector !== "function" || chartStylesExperimental.CHART_STYLE_REGISTRY.length !== 20 || typeof transformationsExperimental.FinancialTransformationEngine !== "function" || typeof transformationsExperimental.transformFinancialData !== "function" || typeof displayDomainExperimental.FinancialDisplayDomain !== "function" || typeof syntheticChartExperimental.SyntheticFinancialChart !== "function" || typeof preparedDataExperimental.installPreparedCandleData !== "function") throw new Error("An exported experimental chart surface failed installed Node evaluation");',
+      ] : []),
       ...(name.includes("react") ? ['import * as reactAdapter from "@openkline/react";', 'import React from "react";', 'import { renderToString } from "react-dom/server";'] : []),
       ...(name.includes("widget") ? ['import * as widget from "@openkline/widget";'] : []),
       ...(name === "core-only" ? ['let privateWidgetPathHidden = false; try { import.meta.resolve("openkline/experimental/widget/controller"); } catch (error) { privateWidgetPathHidden = error instanceof Error && "code" in error && error.code === "ERR_PACKAGE_PATH_NOT_EXPORTED"; } if (!privateWidgetPathHidden) throw new Error("Widget internals must not be package-exported");'] : []),
@@ -76,6 +85,15 @@ try {
 
     const source = [
       'import { createChart, KlineScriptWorkerRuntime, type Candle } from "openkline";',
+      ...(name === "core-only" ? [
+        'import { CHART_STYLE_REGISTRY, mountChartStyleSelector, type ChartStyleId, type ChartStyleSelectorOptions, type ExperimentalChartStyleDefinition } from "openkline/experimental/chart-styles";',
+        'import { FinancialTransformationEngine, type FinancialTransformationSettings, type FinancialTransformationResult } from "openkline/experimental/financial-transformations";',
+        'import { FinancialDisplayDomain, type FinancialDisplayDomainMode, type FinancialSourceMapping } from "openkline/experimental/financial-display-domain";',
+        'import { SyntheticFinancialChart, type SyntheticFinancialChartOptions, type SyntheticFinancialDrawing } from "openkline/experimental/synthetic-financial-chart";',
+        'import { installPreparedCandleData } from "openkline/experimental/prepared-chart-data";',
+        'import { createOpenKlineWidget, type WidgetOptions as ExperimentalWidgetOptions } from "openkline/experimental/widget";',
+        'const experimentalStyle: ChartStyleId = "renko"; declare const styleDefinition: ExperimentalChartStyleDefinition; declare const selectorOptions: ChartStyleSelectorOptions; declare const settings: FinancialTransformationSettings; declare const result: FinancialTransformationResult; declare const displayMode: FinancialDisplayDomainMode; declare const sourceMapping: FinancialSourceMapping; declare const chartOptions: SyntheticFinancialChartOptions; declare const drawing: SyntheticFinancialDrawing; declare const widgetOptions: ExperimentalWidgetOptions; void CHART_STYLE_REGISTRY; void mountChartStyleSelector; void FinancialTransformationEngine; void FinancialDisplayDomain; void SyntheticFinancialChart; void installPreparedCandleData; void createOpenKlineWidget; void experimentalStyle; void styleDefinition; void selectorOptions; void settings; void result; void displayMode; void sourceMapping; void chartOptions; void drawing; void widgetOptions;',
+      ] : []),
       ...(name.includes("widget") ? ['import { createOpenKlineWidget, type WidgetOptions } from "@openkline/widget";'] : []),
       '// @ts-expect-error private Widget modules are intentionally not package exports',
       'import type { WidgetOptions as PrivateWidgetOptions } from "openkline/experimental/widget/controller";',
@@ -96,8 +114,14 @@ try {
   }
 
   const fullConsumer = join(temporaryRoot, "core-react-widget");
-  await writeFile(join(fullConsumer, "index.html"), `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/node_modules/@openkline/widget/dist/style.css"><button id="host" class="ok-button">Host button</button><div id="chart"></div><div id="widget-a"></div><div id="widget-b"></div><script type="importmap">{"imports":{"openkline":"/node_modules/openkline/dist/src/index.js","openkline/experimental/widget":"/node_modules/openkline/dist/src/widget/package-bridge.js","@openkline/widget":"/node_modules/@openkline/widget/dist/index.js"}}</script><script type="module">
+  await writeFile(join(fullConsumer, "index.html"), `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/node_modules/@openkline/widget/dist/style.css"><button id="host" class="ok-button">Host button</button><div id="chart"></div><div id="widget-a"></div><div id="widget-b"></div><div id="synthetic-chart"></div><script type="importmap">{"imports":{"openkline":"/node_modules/openkline/dist/src/index.js","openkline/experimental/widget":"/node_modules/openkline/dist/src/widget/package-bridge.js","openkline/experimental/chart-styles":"/node_modules/openkline/dist/src/experimental/chart-styles.js","openkline/experimental/financial-transformations":"/node_modules/openkline/dist/src/experimental/financial-transformations.js","openkline/experimental/financial-display-domain":"/node_modules/openkline/dist/src/experimental/financial-display-domain.js","openkline/experimental/synthetic-financial-chart":"/node_modules/openkline/dist/src/experimental/synthetic-financial-chart.js","openkline/experimental/prepared-chart-data":"/node_modules/openkline/dist/src/experimental/prepared-chart-data.js","@openkline/widget":"/node_modules/@openkline/widget/dist/index.js"}}</script><script type="module">
 import { createChart, KlineScriptWorkerRuntime, KlineScriptWorkerError, createBacktest, createBacktestWorker, BacktestWorkerError, serializeBacktestResult, createPortfolioBacktest, createPortfolioBacktestWorker, PortfolioBacktestWorkerError, serializePortfolioBacktestResult, createScreenerWorker, ScreenerWorkerError, DeterministicScreenerMarketDataProvider } from "openkline";
+import { CHART_STYLE_REGISTRY, mountChartStyleSelector } from "openkline/experimental/chart-styles";
+import { FinancialTransformationEngine, transformFinancialData } from "openkline/experimental/financial-transformations";
+import { FinancialDisplayDomain } from "openkline/experimental/financial-display-domain";
+import { SyntheticFinancialChart } from "openkline/experimental/synthetic-financial-chart";
+import { installPreparedCandleData } from "openkline/experimental/prepared-chart-data";
+import { createOpenKlineWidget as createExperimentalWidget } from "openkline/experimental/widget";
 import { createOpenKlineWidget } from "@openkline/widget";
 const candles = Array.from({length: 12}, (_, i) => ({time: Date.UTC(2026,0,1) + i*60000, open: 20+i, high: 22+i, low: 19+i, close: 21+i, volume: 100+i}));
 const nativeWorker = globalThis.Worker;
@@ -190,6 +214,7 @@ try {
   const widgetIndicator = widgetA.addIndicator("SMA", {id:"consumer-widget-sma", parameters:{period:5}});
   globalThis.__packageWidgetA = widgetA; globalThis.__packageWidgetB = widgetB; globalThis.__packageChart = chart;
   const packagedWorkers = await workerChecks();
+  invariant(CHART_STYLE_REGISTRY.length === 20 && typeof mountChartStyleSelector === "function" && typeof FinancialTransformationEngine === "function" && typeof transformFinancialData === "function" && typeof FinancialDisplayDomain === "function" && typeof SyntheticFinancialChart === "function" && typeof installPreparedCandleData === "function" && typeof createExperimentalWidget === "function", "An installed experimental chart subpath is unavailable in browser imports");
   const widgetButton = document.querySelector("#widget-a button");
   globalThis.__packageResult = {canvasCount:document.querySelectorAll("canvas").length, charts:widgetA.getCharts().size+widgetB.getCharts().size, chartIndicator:chartIndicator.id, widgetIndicator, workerPoints:candles.length, packagedWorkers, hostMinHeight:getComputedStyle(document.querySelector("#host")).minHeight, widgetMinHeight:widgetButton ? getComputedStyle(widgetButton).minHeight : "missing"};
 } catch (error) { globalThis.__packageError=error instanceof Error ? error.stack : String(error); }

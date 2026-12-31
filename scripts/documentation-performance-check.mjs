@@ -11,7 +11,7 @@ const port = Number(process.env.OPENKLINE_DOCS_PERF_PORT ?? 4211);
 const origin = `http://127.0.0.1:${port}`;
 const evidence = process.env.OPENKLINE_DOCS_PERF_EVIDENCE_DIR ?? join(tmpdir(), "openkline-task14-performance");
 await mkdir(evidence, { recursive: true });
-const server = spawn("npm", ["--prefix", "examples/documentation", "run", "dev", "--", "--port", String(port), "--strictPort", "--bypass-lock"], { cwd: root, detached: true, stdio: ["ignore", "pipe", "pipe"] });
+const server = spawn("npm", ["--prefix", "examples/documentation", "run", "dev", "--", "--port", String(port), "--strictPort", "--bypass-lock", "--force"], { cwd: root, detached: true, stdio: ["ignore", "pipe", "pipe"] });
 let serverOutput = "";
 const collect = (chunk) => { serverOutput = `${serverOutput}${chunk.toString()}`.slice(-20_000); };
 server.stdout.on("data", collect);

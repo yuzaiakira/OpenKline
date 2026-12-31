@@ -583,3 +583,113 @@ Current implementation and full per-style acceptance matrix are recorded in
 - **Task 16 — NOT STARTED.** The Task 15.1 broad adoption gaps remain. Owner
   review is required for public API promotion, cross-app persistence and
   interaction contracts, commercial redistribution, and any stable adoption.
+
+## Task 15.2 status update
+
+Task 15.2 replaces the Task 15.1 application-integration status below, but it
+does not close the broad synthetic-renderer or application-feature matrix.
+Implementation and current evidence are recorded in
+[`20-task-15-implementation-and-verification.md`](20-task-15-implementation-and-verification.md).
+
+- **Shared chart catalog and selector — PARTIAL.** One exported registry now
+  describes the nine existing styles and eleven Task 15 additions. Workbench,
+  Widget, Studio, Terminal, and Playground mount the same framework-neutral
+  selector and derive available styles from the registry. Settings are
+  validated by one schema. Keyboard, RTL, theme, search, favorites, recents,
+  and selection behavior share one implementation. App-specific persistence
+  and accessibility coverage remain uneven.
+- **Presentation architecture — PARTIAL.** `ExperimentalChartPresentation`
+  composes the existing Chart style controller, financial engine, display
+  domain and synthetic Canvas2D surface. A private WeakMap bridge exposes
+  Chart-owned overlay-indicator results to that adapter without widening the
+  public Chart API. App components do not calculate synthetic financial
+  algorithms. Core remains framework-independent and the root API snapshot is
+  unchanged. Standard renderer selection, synthetic GPU geometry, full replay
+  coordination and some lifecycle contracts remain separate/incomplete.
+- **Application integration — PARTIAL.** All five applications derive style
+  identity and selector behavior from the common catalog. Widget, Studio, and
+  Terminal use the shared presentation adapter; Workbench and Playground
+  directly compose the same calculation, display-domain, and Canvas2D
+  rendering classes to preserve their application-owned drawing and replay
+  flows. Studio and Terminal route source drawing anchors; Studio binds replay
+  prefixes. Widget drawing/edit/replay parity and Terminal/Widget replay-prefix
+  coordination remain open. Multi-chart synchronization is source-time based
+  where wired; synthetic viewport synchronization and four-domain lifecycle
+  stress were not requalified here.
+- **Financial calculations — COMPLETE for the existing experimental rules.**
+  No transformation algorithm changed in this slice. Task 15.1 differential
+  fixtures and mutation benchmarks remain the calculation evidence. Range
+  Bars remain an OHLC-path approximation, not tick-exact.
+- **Renderer and visual quality — PARTIAL.** All five synthetic types still
+  report Canvas2D ownership. Native WebGL2 geometry, GPU context recovery for
+  synthetic surfaces, matched Canvas2D/WebGL2 captures, and the complete
+  viewport/DPR/theme matrix remain open. One interactive Studio capture was
+  inspected at `/home/akira/.local/share/openkline/task15-2/evidence/`.
+- **Performance and memory — NOT REQUALIFIED.** The Task 15.1 matched million
+  candle figures remain the accepted baseline (1,108.4 ms action-to-screenshot,
+  129 ms largest main-thread task). The new selector and app adapters were not
+  run through the matched benchmark or Studio retained-memory slope suite.
+- **Task 16 — NOT STARTED.**
+
+## Task 15.2 closure update — 2026-12-30
+
+- **Unified chart surface — PARTIAL.** One 20-entry experimental registry and
+  one framework-neutral selector now back all five application selectors.
+  Widget, Studio, and Terminal compose `ExperimentalChartPresentation`;
+  Workbench and Playground share the underlying engine/domain/surface but
+  retain their own orchestration. Finish this migration after replay and
+  drawing ownership have common contracts.
+- **Synthetic replay — PARTIAL.** Studio and Terminal use the Chart replay
+  controller and reconstruct causal source prefixes. Studio now supports
+  changing standard or synthetic style during replay and restores the selected
+  presentation after the canonical replay workspace returns; the Renko-to-Kagi
+  transition passed in all five browser projects. Terminal multi-chart replay
+  restores the synthetic presentation on exit. Workbench and the docs
+  Playground do not yet provide the same all-style replay controls.
+- **Rendering — PARTIAL.** Synthetic financial types use the actual Canvas2D
+  renderer. Native WebGL2 geometry and synthetic context restoration remain
+  unimplemented. Standard time-aligned styles continue through the existing
+  Canvas2D/WebGL2 renderer selection; per-style parity qualification is
+  incomplete.
+- **App coverage — PARTIAL.** Style selection is available in all five hosts.
+  Renko is the best-covered vertical slice. Kagi has mixed-domain Terminal
+  coverage. Other synthetic styles still need per-style browser contracts for
+  values, hit testing, settings, replay, drawings, indicators, persistence,
+  and cleanup. The all-96-drawing and all-29-indicator synthetic compatibility
+  matrices are still open.
+- **Experimental package boundary — IMPROVED.** The six existing subpaths are
+  inventoried and remain opt-in. The installed tarball consumer now imports
+  all six in Node and a browser and type-checks them under NodeNext and
+  Bundler. The root compatibility snapshot and Workspace v1 remain unchanged.
+- **Large-data responsiveness — IMPROVED AGAINST MATCHED BASELINE.** The
+  latest Documentation Playground million-candle action-to-screenshot is
+  1,076.1 ms against 1,108.4 ms in Task 15.1; the largest task is 96 ms
+  against 129 ms. The 100k case measured 232 ms with a 153 ms largest task.
+  These are Playground loading figures, not synthetic correction
+  measurements. Million-candle correction/insertion and Studio retained-heap
+  slope still need a matched run.
+- **Browser compatibility — React full project shards PASS; remaining Task 15
+  matrices PARTIAL.** React Chromium passed 102/102. The pinned Playwright
+  1.64.1 container completed Firefox 100/100, WebKit 99 passed/1 existing
+  capability skip, Mobile Chrome 100/100, and Mobile Safari emulation 100/100.
+  The combined React compatibility result is 399 passed, one skipped, zero
+  failed. Core Chromium/Firefox/WebKit/Mobile project results and Task 15
+  chart-specific interaction evidence remain separately recorded in the
+  implementation report; they are not expanded into an exhaustive
+  chart-style-by-feature matrix by these React host results.
+- **Owner review — PENDING.** Keep experimental subpaths opt-in. Formal
+  Workspace extension, stable API adoption, synthetic GPU scope, and any
+  commercial redistribution conclusion remain owner decisions. Task 16 has
+  not started.
+
+## Task 15.2 final verification refresh — 2026-12-31
+
+- **Core verification — PASS.** Final `npm run typecheck` and `npm test`
+  passed; unit tests reported 580/580. The final full Core Chromium run
+  reported 126 passed, six existing skips, and zero failures. This updates
+  the earlier in-progress Core count in the Task 15.2 addendum.
+- **Closure recommendation — PARTIAL.** The application and selector
+  integrations are in place, but native synthetic WebGL2, comprehensive
+  persistence and mixed-domain synchronization, exhaustive feature matrices,
+  and the million-candle mutation matrix remain unimplemented or unqualified.
+  Task 16 remains not started.

@@ -252,3 +252,222 @@ npm run docs:dev
 ```
 
 Open the Workbench at `http://127.0.0.1:4173/examples/chart-workbench/`, the documentation home at `http://127.0.0.1:4210/`, and the Playground at `http://127.0.0.1:4210/playground`. Visual comparison pairs and raw browser/performance artifacts are indexed in `/home/akira/.codex/evidence/openkline-task15/MANIFEST.md`.
+
+## Task 15.2 closure addendum — 2026-12-31
+
+This addendum supersedes Task 15.1's application, replay, and renderer status
+statements above. Work started on staging at
+`c122cf41120d07a358d80946a19bdf93e947839e`. It records the additional
+integration completed for Task 15.2 and keeps incomplete areas visible. Task
+16 has not started.
+
+### Unified engine and application boundary
+
+- The authoritative registry is
+  `src/experimental/chart-style-registry.ts`. It defines 20 styles, including
+  the nine existing entries, six display additions, and five synthetic
+  financial styles. Each entry describes its primary or auxiliary role,
+  category, original SVG path, data needs, domain, settings and validation,
+  drawing/indicator/replay compatibility, persistence boundary, backend
+  claims, and experimental status.
+- `ChartStyleSelector` in `src/experimental/chart-style-selector.ts` provides
+  one framework-neutral selector with search, category filtering, current
+  selection, favorites, recent styles, settings, reset, keyboard focus, and
+  RTL/theme presentation. Workbench, Widget, Studio, Terminal, and Playground
+  host this selector through framework-appropriate adapters. Selector tests
+  cover the catalog and keyboard behavior; browser tests cover Workbench,
+  Studio, and Terminal selection paths.
+- `ExperimentalChartPresentation` composes the existing Core `Chart`, the
+  existing style-series controller, the Task 15 financial engine, display
+  domain, and the synthetic Canvas2D surface. Widget, Studio, and Terminal use
+  this adapter. Workbench and Playground retain direct application adapters
+  around the same calculation, mapping, and surface classes because their
+  current replay and drawing ownership differs. There is still an orchestration
+  boundary to unify in those two hosts.
+- `Chart` gained two private, package-internal bridges, not public chart API.
+  The indicator-output reader lets the presentation display Chart-owned
+  raw-source overlays without adding a public method. The synchronous
+  presentation-mutation boundary lets the adapter create or update only its
+  derived display series during replay; ordinary source-data and chart
+  structure mutations remain blocked. Both bridges unregister on disposal.
+  `npm run studio:check`, architecture boundary tests, and `npm run api:check`
+  pass. The protected root API snapshot remains unchanged, and Core retains
+  zero runtime dependencies.
+- `SyntheticFinancialChart` now uses Core's `RenderScheduler`, reports its
+  actual `canvas2d` backend, synchronizes crosshairs and source-time viewports
+  with its owning Chart, and exposes mapped source counts for integration
+  verification. Terminal multi-chart replay now follows the active chart,
+  advances the synthetic prefix from Chart replay data, and restores the full
+  synthetic result on replay exit.
+- Studio can switch time-aligned and synthetic styles while replay is active.
+  Replay exit rebinds the selected display presentation after Chart restores
+  its canonical workspace, so a presentation series created during replay is
+  restored without changing the source workspace. The replay style-switch
+  contract passed in Chromium, Firefox, WebKit, Mobile Chrome, and Mobile
+  Safari emulation.
+- Selector selection now closes and restores focus before calling its host.
+  The repeated-switch test exposed and fixed an Equivolume-to-Renko domain
+  carry-over: `setData` now resets to the configured default display domain
+  when no widths are supplied, validates the replacement domain before
+  committing state, and clears stale variable widths. Equivolume tooltip
+  labels now identify the variable-width style instead of the generic source
+  bar construction.
+
+### Experimental package surfaces
+
+No package subpaths were added. `npm run experimental:surface:inventory`
+reports these six existing surfaces; every one remains explicitly
+experimental. `npm run package:consumer` now imports all six from the packed
+Core tarball in Node and a browser, and compiles their declarations in both
+NodeNext and Bundler modes. The installed consumer also exercises SSR-safe
+React/Next imports and the existing packaged Worker paths.
+
+| Package subpath | Classification and intended consumer | Entry JavaScript bytes | Qualification |
+| --- | --- | ---: | --- |
+| `openkline/experimental/widget` | Experimental Widget bridge for Widget hosts | 419 | Tarball runtime and declaration checks; React/Widget consumer integration |
+| `openkline/experimental/chart-styles` | Experimental registry, selector, and presentation adapter for application hosts | 12,482 | Tarball Node, browser, NodeNext, and Bundler checks |
+| `openkline/experimental/financial-transformations` | Calculation-only financial engine for application adapters | 62,697 | Tarball checks plus independent calculation and mutation tests |
+| `openkline/experimental/financial-display-domain` | Time-aligned, synthetic-index, and variable-width mappings | 14,927 | Tarball checks plus display mapping tests |
+| `openkline/experimental/synthetic-financial-chart` | Canvas2D surface over transformed output | 41,914 | Tarball checks plus browser interaction tests; no GPU implementation claim |
+| `openkline/experimental/prepared-chart-data` | Worker-prepared data adoption for the Playground | 622 | Tarball checks plus million-candle preparation verification |
+
+The recorded byte size is the entry module, not a transitive bundle analysis.
+Exports and their declaration shapes are not stabilized. No additional
+internal subpaths were exposed. The final Core tarball measured 950,559 bytes
+(5,624,264 unpacked). `npm run package:consumer` passed seven installed
+consumer shapes, NodeNext and Bundler declarations, browser import, React
+hydration, SSR evaluation, and Worker lifecycle checks with zero browser
+errors. The production documentation build emitted the shared engine chunk at
+746.47 kB minified (182.79 kB gzip) and Vite reported its 500 kB chunk warning;
+this is a current bundle measurement, not a measured before/after regression.
+
+### Task 15 additions — engineering status matrix
+
+The repeated columns below are intentional: a calculation result or shared
+Canvas2D surface does not by itself establish complete application adoption.
+
+| Chart style | Construction and incremental/correction calculations | Source/display mapping | Canvas2D | Native WebGL2 | Crosshair, tooltip, hit test, pan, zoom | Drawings, indicators, replay | Persistence and five-host adoption | Evidence |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Renko | **COMPLETE** fixed/ATR sizing, reversals, developing brick, append/replacement/correction/insertion and reconstruction checks | **COMPLETE** source ranges/times to synthetic indices and inverse lookup | **COMPLETE** | **NOT IMPLEMENTED** | **COMPLETE** in the shared surface; all eleven styles pass selector/surface/crosshair contract in five browser projects | **PARTIAL** source-based overlays, supported anchors, replay UI in Studio/Terminal; complete drawing catalog and every-host replay are not qualified | **PARTIAL** validated app extensions and selector in five hosts; workspace/restore matrix is incomplete | Independent calculation fixtures, mutation suite, all-eleven-style Workbench browser contract across Chromium, Firefox, WebKit, Mobile Chrome, and Mobile Safari; dedicated Renko Workbench/Studio/Terminal checks; five-project synthetic style change during replay |
+| Kagi | **COMPLETE** absolute/percentage reversal, shoulder/waist transitions, provisional segment and incremental reconstruction | **COMPLETE** source ranges/times to synthetic indices and inverse lookup | **COMPLETE** | **NOT IMPLEMENTED** | **PARTIAL** shared surface is interactive; the five-project Workbench contract verifies the correct source tooltip and crosshair | **PARTIAL** adapter paths exist; Kagi style selection during Studio replay is verified, exhaustive drawing/indicator/replay cases are not qualified | **PARTIAL** | Independent calculation and mutation tests; all-eleven-style five-project browser contract; Terminal mixed Renko/Kagi source-time crosshair sync; five-project Studio replay transition |
+| Line Break | **COMPLETE** configurable line count, continuation, reversal, equality, developing output, and correction reconstruction | **COMPLETE** source ranges/times to synthetic indices and inverse lookup | **COMPLETE** | **NOT IMPLEMENTED** | **PARTIAL** shared surface is interactive; the five-project Workbench contract verifies its correct source tooltip and crosshair | **PARTIAL** | **PARTIAL** | Hand-calculated developing-output fixture, deterministic mutation suite, and all-eleven-style five-project browser contract |
+| Point and Figure | **COMPLETE** X/O columns, aligned boxes, reversals, multiple boxes and deterministic rounding | **COMPLETE** source ranges/times to synthetic indices and inverse lookup | **COMPLETE** | **NOT IMPLEMENTED** | **PARTIAL** shared surface is interactive; the five-project Workbench contract verifies its correct source tooltip and crosshair | **PARTIAL** | **PARTIAL** | Independent calculation and mutation suite; all-eleven-style five-project browser contract |
+| Range Bars | **COMPLETE** documented OHLC-path approximation, gap policy, developing output, and incremental reconstruction; not tick-exact | **COMPLETE** source ranges/times to synthetic indices and inverse lookup | **COMPLETE** | **NOT IMPLEMENTED** | **PARTIAL** shared surface is interactive; the five-project Workbench contract verifies its correct source tooltip and crosshair | **PARTIAL** | **PARTIAL** | Independent calculation and mutation suite; all-eleven-style five-project browser contract; docs label the OHLC approximation |
+| Step Line | **NOT APPLICABLE** synthetic financial calculation; source-close projection and data updates are implemented | **COMPLETE** time-aligned source mapping | **COMPLETE** | **PARTIAL** existing shared GPU geometry is advertised by the registry; per-style backend parity is not fully qualified | **COMPLETE** through the Core chart interaction model | **PARTIAL** app-level persistence and replay coverage; raw-source indicators remain | **PARTIAL** application extension state, selector in five hosts, incomplete all-host restoration qualification | Five-project browser contract verifies selection, source preservation, and crosshair; renderer and docs example checks |
+| Line with Markers | **NOT APPLICABLE** synthetic financial calculation; source-close projection and data updates are implemented | **COMPLETE** time-aligned source mapping | **COMPLETE** | **PARTIAL** existing shared GPU geometry; per-style backend parity is not fully qualified | **PARTIAL** general hit testing works; marker-specific selection behavior lacks its own browser contract | **PARTIAL** | **PARTIAL** | Five-project browser contract verifies selection and source preservation; registry and renderer tests; marker-specific E2E is still needed |
+| High-Low | **NOT APPLICABLE** synthetic financial calculation; source high/low projection and updates are implemented | **COMPLETE** time-aligned source mapping | **COMPLETE** | **PARTIAL** existing shared GPU geometry; per-style backend parity is not fully qualified | **COMPLETE** through Core chart interactions | **PARTIAL** | **PARTIAL** | Five-project visible-geometry interaction, renderer tests, docs example checks |
+| High-Low-Close | **NOT APPLICABLE** synthetic financial calculation; source high/low/close projection and updates are implemented | **COMPLETE** time-aligned source mapping | **COMPLETE** | **PARTIAL** existing shared GPU geometry; per-style backend parity is not fully qualified | **COMPLETE** through Core chart interactions | **PARTIAL** | **PARTIAL** | Five-project browser contract verifies selection, source preservation, and crosshair; registry/renderer tests and docs example checks |
+| Price Columns | **NOT APPLICABLE** synthetic financial calculation; source OHLC projection and updates are implemented | **COMPLETE** time-aligned source mapping | **COMPLETE** | **PARTIAL** existing shared GPU geometry; per-style backend parity is not fully qualified | **COMPLETE** through Core chart interactions | **PARTIAL** | **PARTIAL** | Five-project browser contract verifies selection, source preservation, and crosshair; registry/renderer tests and docs example checks |
+| Equivolume | **COMPLETE** source-volume width allocation and deterministic minimum-width handling for zero/missing volume; update reflow p95 is not separately measured | **COMPLETE** cumulative variable-width position and inverse hit mapping | **COMPLETE** | **NOT IMPLEMENTED** | **COMPLETE** in the shared surface; five-project browser contract checks style tooltip and crosshair | **PARTIAL** raw-source indicator mapping; replay is currently unsupported and drawing behavior remains limited | **PARTIAL** | Variable-width mapping tests and all-eleven-style five-project browser contract; inspected screenshot confirms `equivolume` tooltip label |
+
+For all eleven additions, the shared style selector and definitions are
+available in Workbench, Widget, Studio, Terminal, and Playground. This matrix
+does not claim that every feature, backend, persistence operation, or
+interaction is complete in every host. No style switches data ownership to
+synthetic prices for trading, fills, alerts, screening, or backtesting.
+
+### Matched million-candle responsiveness
+
+The latest matched documentation Playground run improved on the Task 15.1
+baseline: action-to-screenshot moved from 1,108.4 ms to 1,076.1 ms (about
+2.9% lower), while the largest main-thread task fell from 129 ms to 96 ms
+(about 25.6% lower). Preparation chunks remain below 50 ms: p50 0.8 ms, p95
+2.4 ms, maximum 3.0 ms across 40 mapping chunks. Worker preparation measured
+218.8 ms. Time to first useful chart measured 976.8 ms and fully interactive
+chart measured 979.5 ms. At 100k, action-to-screenshot measured 232 ms and the
+largest task measured 153 ms.
+
+The million-candle run reports CDP heap used size of 274.5 MB, backing storage
+of 52.6 MB, and sampled process RSS of 875.5 MB. `performance.memory` reported
+31.2 MB in the same run; it is a separate browser metric and should not be
+substituted for CDP heap. Repeated Playground lifecycle evidence shows 30
+open/close cycles, zero canvases after disposal, and zero browser errors. The
+raw JSON and screenshot are stored in
+`/home/akira/.local/share/openkline/task15-2/evidence/docs-performance-task15-2-final/`.
+The transform benchmark remains the Task 15.1 calculation baseline; a fresh
+Task 15.2 million-candle correction/insertion matrix and Studio retained-heap
+slope have not yet been measured.
+
+### Browser and interaction results — 2026-12-31
+
+- The final Core Chromium suite completed with 126 passed and six existing
+  skips. The final `npm run typecheck` and `npm test` reruns passed; the unit
+  suite reported 580 passed, zero failed.
+- The full Core WebKit and Mobile Safari emulation shard completed with 234
+  passed and 28 existing skips. Host WebKit could not launch because this host
+  lacks `libicu74` and `libflite1`; the pinned Playwright 1.64.1 Noble
+  container used for Core passed the WebKit shard.
+- The host Core Firefox/Mobile Chrome compatibility run had 233 passed, 27
+  existing skips, and two Mobile Chrome localhost failures. The two exact
+  failures passed isolated reruns on fresh ports. The all-eleven-style
+  interactive contract also passed in Chromium, Firefox, WebKit, Mobile Chrome,
+  and Mobile Safari emulation after the final selector/domain fixes.
+- The full React/Studio Chromium suite completed with 102 passed.
+- The full React compatibility shards ran in the pinned Playwright 1.64.1
+  Noble container: Firefox 100 passed, WebKit 99 passed and one existing
+  capability-gated skip, Mobile Chrome 100 passed, and Mobile Safari emulation
+  100 passed. Total: 399 passed, one skipped, zero failed. The complete output
+  is stored at
+  `/home/akira/.local/share/openkline/task15-2/evidence/react-compat-resume-final.log`;
+  Playwright artifacts are under `evidence/react-compat-resume-final/`.
+- The all-style interaction contract checks selected style and settings,
+  closed selector state, unchanged raw source candles, the active Canvas2D
+  synthetic surface, source tooltip label, and crosshair mapping. It does not
+  exhaustively test drawings, indicator calculations, replay, persistence, or
+  WebGL2 for every style. In addition, the Studio replay test now switches from
+  Renko to Kagi while replay is active and verifies that the Kagi presentation
+  remains after replay exit in all five browser projects.
+
+### Remaining engineering gaps and owner decisions
+
+- Synthetic native WebGL2 geometry and context-loss recovery are not
+  implemented. Canvas2D is the actual synthetic backend and remains the
+  fallback-free default.
+- Exhaustive browser interaction coverage for Kagi, Line Break, Point and
+  Figure, Range Bars, Equivolume, and all six display styles is incomplete.
+  The current browser suite provides representative end-to-end tests, not the
+  full requested Cartesian matrix.
+- The 96-drawing and 29-indicator compatibility catalogs have not each been
+  independently audited against all synthetic domains. Existing raw-source
+  indicator calculation remains intact; unsupported drawing mappings must
+  stay preserved and visible as limitations.
+- Workbench and Playground still own adapter orchestration separately from
+  `ExperimentalChartPresentation`. Widget feature parity, all-host replay,
+  multi-chart mixed-domain synchronization, and every workspace extension
+  lifecycle case remain partial.
+- A formal Workspace API extension and any stable public API adoption require
+  owner review. The current extensions are application-owned and opt-in;
+  Workspace v1 and the protected Core root API remain unchanged.
+- Commercial redistribution remains a separate legal and ownership decision.
+  No licensing conclusion, publication, release, or tag was made here.
+
+### Recommendations
+
+- **A. Task 15 engineering closure — PARTIAL.** The unified registry, selector,
+  financial engine integration, synthetic Canvas2D surface, and Worker-backed
+  Playground preparation are implemented and verified. Synthetic WebGL2,
+  broad lifecycle and persistence matrices, and full application feature
+  parity remain open.
+- **B. Synthetic chart readiness — PARTIAL.** The five calculations and shared
+  Canvas2D interaction path are in place. Renko is the strongest vertical
+  slice; all five pass the common selection, source-preservation, tooltip, and
+  crosshair contract, but exhaustive per-style application behaviors remain.
+- **C. Renderer architecture readiness — PARTIAL.** Core scheduling and
+  standard renderer selection are reused. Synthetic geometry still owns a
+  Canvas2D surface; native GPU geometry and context restoration are not
+  implemented.
+- **D. Application integration readiness — PARTIAL.** All five hosts use the
+  common registry and selector. Widget/Workbench/Playground ownership,
+  multi-chart mappings, replay, and workspace restoration are not yet at full
+  parity.
+- **E. Task 16 development — DO NOT START.** No Task 16 work began.
+- **F. Stable public API adoption — OWNER REVIEW REQUIRED.** Experimental
+  subpaths remain opt-in and the protected Core root API is unchanged.
+- **G. Package publication — NOT AUTHORIZED OR PERFORMED.** The packed consumer
+  tests pass; no package was published.
+- **H. Commercial redistribution — NOT DETERMINED.** No licensing or
+  redistribution clearance is asserted.
+
+Visual screenshots, browser reports, and raw performance output for this
+addendum are stored outside the repository under
+`/home/akira/.local/share/openkline/task15-2/evidence/`.
