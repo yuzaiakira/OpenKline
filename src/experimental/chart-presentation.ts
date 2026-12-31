@@ -1,0 +1,453 @@
+import type { Chart } from "../chart.js";
+import type { Candle, SeriesStyle } from "../types.js";
+import { readChartIndicatorOutputs } from "../internal/chart-indicator-output-access.js";
+import { runChartPresentationMutation } from "../internal/chart-presentation-mutation.js";
+import {
+  FinancialTransformationEngine,
+  type FinancialTransformationSettings,
+} from "./financial-transformations.js";
+import {
+  createTimeAlignedFinancialResult,
+  equivolumeWidths,
+} from "./financial-display-domain.js";
+import {
+  SyntheticFinancialChart,
+  type SyntheticFinancialChartOptions,
+  type SyntheticFinancialDrawing,
+  type SyntheticFinancialIndicatorLine,
+} from "./synthetic-financial-chart.js";
+import { ExperimentalChartStyleController, isSyntheticFinancialStyle } from "./chart-styles.js";
+import { CHART_STYLE_REGISTRY, type ChartStyleId } from "./chart-style-registry.js";
+
+export interface ExperimentalChartPresentationOptions {
+  readonly idPrefix?: string;
+  readonly style?: ChartStyleId;
+  readonly seriesStyle?: SeriesStyle;
+  readonly financialSettings?: FinancialTransformationSettings;
+  readonly synthetic?: SyntheticFinancialChartOptions;
+  readonly equivolume?: { readonly minimumWidth?: number; readonly maximumWidth?: number };
+}
+
+/**
+ * Coordinates the shared Chart series controller with the synthetic display
+ * adapter. Source candles remain owned by Chart and financial transforms stay
+ * in FinancialTransformationEngine.
+ */
+export class ExperimentalChartPresentation {
+  private styles: ExperimentalChartStyleController;
+  private readonly options: ExperimentalChartPresentationOptions;
+  private readonly styleSeriesPrefix: string;
+  private source: Candle[];
+  private selectedStyle: ChartStyleId;
+  private financialSettings: FinancialTransformationSettings | null;
+  private currentSeriesStyle: SeriesStyle;
+  private engine: FinancialTransformationEngine | null = null;
+  private engineSettingsKey = "";
+  private synthetic: SyntheticFinancialChart | null = null;
+  private syntheticMode: "synthetic-index" | "variable-width" | null = null;
+  private replaySourceCount: number | null = null;
+  private readonly indicatorUnsubscribe: () => void;
+  private readonly crosshairUnsubscribe: () => void;
+  private readonly viewportUnsubscribe: () => void;
+  private disposed = false;
+
+  public constructor(
+    private readonly chart: Chart,
+    private readonly host: HTMLElement,
+    candles: readonly Candle[],
+    options: ExperimentalChartPresentationOptions = {},
+  ) {
+    this.options = options;
+    this.styleSeriesPrefix = options.idPrefix ?? "experimental-chart-style";
+    this.selectedStyle = options.style ?? "candlestick";
+    this.financialSettings = options.financialSettings ?? defaultFinancialSettings(this.selectedStyle);
+    this.currentSeriesStyle = { ...(options.seriesStyle ?? {}) };
+    this.removeRestoredStyleSeries();
+    this.styles = new ExperimentalChartStyleController(chart, candles, {
+      idPrefix: this.styleSeriesPrefix,
+      style: this.currentSeriesStyle,
+    });
+    this.source = chart.getData();
+    this.indicatorUnsubscribe = chart.subscribe("indicatorChange", () => this.syncIndicators());
+    this.crosshairUnsubscribe = chart.subscribe("crosshairMove", (event) => this.synthetic?.setCrosshairSourceTime(event.time, event.price));
+    this.viewportUnsubscribe = chart.subscribe("viewportChange", () => {
+      const range = chart.getVisibleTimeRange();
+      if (range.from !== null && range.to !== null) this.synthetic?.setSourceVisibleTimeRange({ from: range.from, to: range.to });
+    });
+    this.setStyle(this.selectedStyle, options.financialSettings);
+  }
+
+  public getStyle(): ChartStyleId { this.assertAlive(); return this.selectedStyle; }
+
+  public getRendererBackend(): "chart-renderer" | "canvas2d" {
+    this.assertAlive();
+    return this.synthetic === null ? "chart-renderer" : this.synthetic.backend;
+  }
+
+  public setStyle(style: ChartStyleId, financialSettings?: FinancialTransformationSettings, seriesStyle?: SeriesStyle): void {
+    this.assertAlive();
+    if (seriesStyle !== undefined) this.currentSeriesStyle = { ...this.currentSeriesStyle, ...seriesStyle };
+    if (style === "equivolume" || isSyntheticFinancialStyle(style)) {
+      const settings = style === "equivolume" ? null : financialSettings ?? defaultFinancialSettings(style);
+      if (settings !== null && settings.kind !== style) throw new RangeError("Financial settings do not match selected style");
+      this.selectedStyle = style;
+      this.financialSettings = settings;
+      runChartPresentationMutation(this.chart, () => this.styles.setStyle("candlestick", this.currentSeriesStyle));
+      this.configureSynthetic(settings);
+      return;
+    }
+    this.destroySynthetic();
+    this.selectedStyle = style;
+    this.financialSettings = null;
+    runChartPresentationMutation(this.chart, () => this.styles.setStyle(style, this.currentSeriesStyle));
+  }
+
+  /** Rebinds renderer state after the owning Chart restores a workspace. */
+  public rebind(candles: readonly Candle[] = this.chart.getData()): void {
+    this.assertAlive();
+    const style = this.selectedStyle;
+    const settings = this.financialSettings;
+    this.destroySynthetic();
+    this.styles.dispose();
+    this.removeRestoredStyleSeries();
+    const snapshot = candles.map((candle) => ({ ...candle }));
+    this.source = snapshot;
+    this.styles = new ExperimentalChartStyleController(this.chart, snapshot, {
+      idPrefix: this.styleSeriesPrefix,
+      style: this.currentSeriesStyle,
+    });
+    this.selectedStyle = "candlestick";
+    this.setStyle(style, settings ?? undefined, this.currentSeriesStyle);
+  }
+
+  public setData(candles: readonly Candle[]): void {
+    this.assertAlive();
+    const snapshot = candles.map((candle) => ({ ...candle }));
+    this.styles.setData(snapshot);
+    this.source = snapshot;
+    if (this.selectedStyle === "equivolume") this.renderEquivolume();
+    else if (isSyntheticFinancialStyle(this.selectedStyle)) {
+      const settings = this.financialSettings;
+      if (settings === null) throw new Error("Synthetic financial settings were not initialized");
+      this.ensureEngine(settings).setData(snapshot);
+      this.renderSyntheticResult(this.engine!.getResult());
+    }
+  }
+
+  /** Adopts data already installed by the owning Chart without resetting its workspace state. */
+  public adoptData(candles: readonly Candle[]): void {
+    this.assertAlive();
+    const snapshot = candles.map((candle) => ({ ...candle }));
+    this.styles.adoptPreparedData(snapshot);
+    this.source = snapshot;
+    if (this.selectedStyle === "equivolume") this.renderEquivolume();
+    else if (isSyntheticFinancialStyle(this.selectedStyle)) {
+      const settings = this.financialSettings;
+      if (settings === null) throw new Error("Synthetic financial settings were not initialized");
+      this.ensureEngine(settings).setData(snapshot);
+      this.renderSyntheticResult(this.engine!.getResult());
+    }
+  }
+
+  /** Applies a latest candle update or a historical correction by timestamp. */
+  public update(candle: Candle): void {
+    this.assertAlive();
+    const last = this.source.at(-1);
+    if (last === undefined || candle.time > last.time) {
+      if (isSyntheticFinancialStyle(this.selectedStyle)) {
+        const delta = this.requireEngine().appendIncremental(candle);
+        this.styles.update(candle);
+        this.source.push({ ...candle });
+        this.synthetic?.applyDelta(delta, { kind: "append", candle });
+      } else {
+        this.styles.update(candle);
+        this.source.push({ ...candle });
+        if (this.selectedStyle === "equivolume") this.renderEquivolume();
+      }
+      return;
+    }
+    if (candle.time === last.time) {
+      if (isSyntheticFinancialStyle(this.selectedStyle)) {
+        const delta = this.requireEngine().replaceLatestIncremental(candle);
+        this.styles.update(candle);
+        this.source[this.source.length - 1] = { ...candle };
+        this.synthetic?.applyDelta(delta, { kind: "replace-latest", candle });
+      } else {
+        this.styles.update(candle);
+        this.source[this.source.length - 1] = { ...candle };
+        if (this.selectedStyle === "equivolume") this.renderEquivolume();
+      }
+      return;
+    }
+    const index = this.findSourceIndex(candle.time);
+    if (index < 0) throw new RangeError("Historical correction timestamp was not found");
+    if (isSyntheticFinancialStyle(this.selectedStyle)) {
+      const delta = this.requireEngine().correctIncremental(index, candle);
+      this.styles.update(candle);
+      this.source[index] = { ...candle };
+      this.synthetic?.applyDelta(delta, { kind: "correct", index, candle });
+    } else {
+      this.styles.update(candle);
+      this.source[index] = { ...candle };
+      if (this.selectedStyle === "equivolume") this.renderEquivolume();
+    }
+  }
+
+  /** Applies a source update already installed by the owning Chart. */
+  public adoptUpdate(candle: Candle): void {
+    this.assertAlive();
+    const last = this.source.at(-1);
+    if (last === undefined || candle.time > last.time) {
+      const delta = isSyntheticFinancialStyle(this.selectedStyle) ? this.requireEngine().appendIncremental(candle) : null;
+      this.styles.adoptUpdate(candle);
+      this.source.push({ ...candle });
+      if (delta !== null) this.synthetic?.applyDelta(delta, { kind: "append", candle });
+      else if (this.selectedStyle === "equivolume") this.renderEquivolume();
+      return;
+    }
+    if (candle.time === last.time) {
+      const delta = isSyntheticFinancialStyle(this.selectedStyle) ? this.requireEngine().replaceLatestIncremental(candle) : null;
+      this.styles.adoptUpdate(candle);
+      this.source[this.source.length - 1] = { ...candle };
+      if (delta !== null) this.synthetic?.applyDelta(delta, { kind: "replace-latest", candle });
+      else if (this.selectedStyle === "equivolume") this.renderEquivolume();
+      return;
+    }
+    const index = this.findSourceIndex(candle.time);
+    if (index < 0) throw new RangeError("Historical correction timestamp was not found");
+    const delta = isSyntheticFinancialStyle(this.selectedStyle) ? this.requireEngine().correctIncremental(index, candle) : null;
+    this.styles.adoptUpdate(candle);
+    this.source[index] = { ...candle };
+    if (delta !== null) this.synthetic?.applyDelta(delta, { kind: "correct", index, candle });
+    else if (this.selectedStyle === "equivolume") this.renderEquivolume();
+  }
+
+  public insert(index: number, candle: Candle): void {
+    this.assertAlive();
+    if (!Number.isInteger(index) || index < 0 || index > this.source.length) throw new RangeError("Insertion index is outside the source history");
+    const before = this.source[index - 1];
+    const after = this.source[index];
+    if ((before !== undefined && before.time >= candle.time) || (after !== undefined && after.time <= candle.time)) throw new RangeError("Inserted candle must preserve strict source-time ordering");
+    const candidate = [...this.source.slice(0, index), { ...candle }, ...this.source.slice(index)];
+    if (isSyntheticFinancialStyle(this.selectedStyle)) {
+      const delta = this.requireEngine().insertIncremental(index, candle);
+      this.styles.setData(candidate);
+      this.source = candidate;
+      this.synthetic?.applyDelta(delta, { kind: "insert", index, candle });
+    } else {
+      this.styles.setData(candidate);
+      this.source = candidate;
+      if (this.selectedStyle === "equivolume") this.renderEquivolume();
+    }
+  }
+
+  public setTheme(theme: Partial<NonNullable<SyntheticFinancialChartOptions["theme"]>>): void {
+    this.assertAlive();
+    this.synthetic?.setTheme(theme);
+  }
+
+  public setIndicators(indicators: readonly SyntheticFinancialIndicatorLine[]): void {
+    this.assertAlive();
+    this.synthetic?.setIndicators(indicators);
+  }
+
+  public setDrawings(drawings: readonly SyntheticFinancialDrawing[]): void {
+    this.assertAlive();
+    this.synthetic?.setDrawings(drawings);
+  }
+
+  public fitContent(): void { this.assertAlive(); this.synthetic?.fitContent(); }
+
+  public setReplayPosition(sourceCount: number): void {
+    this.assertAlive();
+    if (!isSyntheticFinancialStyle(this.selectedStyle)) return;
+    this.replaySourceCount = sourceCount;
+    const result = this.requireEngine().setReplayPosition(sourceCount);
+    this.renderSyntheticResult(result, this.source.slice(0, sourceCount));
+  }
+
+  public advanceReplay(sourceCount = 1): void {
+    this.assertAlive();
+    if (!isSyntheticFinancialStyle(this.selectedStyle)) return;
+    const result = this.requireEngine().advanceReplay(sourceCount);
+    this.replaySourceCount = result.sourceCount;
+    this.renderSyntheticResult(result, this.source.slice(0, result.sourceCount));
+  }
+
+  public rewindReplay(sourceCount = 1): void {
+    this.assertAlive();
+    if (!isSyntheticFinancialStyle(this.selectedStyle)) return;
+    const result = this.requireEngine().rewindReplay(sourceCount);
+    this.replaySourceCount = result.sourceCount;
+    this.renderSyntheticResult(result, this.source.slice(0, result.sourceCount));
+  }
+
+  public resetReplay(): void {
+    this.assertAlive();
+    if (this.replaySourceCount === null || !isSyntheticFinancialStyle(this.selectedStyle)) return;
+    const settings = this.financialSettings;
+    if (settings === null) return;
+    this.replaySourceCount = null;
+    const result = this.ensureEngine(settings).setData(this.source);
+    this.renderSyntheticResult(result);
+  }
+
+  public getSourceSnapshot(): Candle[] {
+    this.assertAlive();
+    return this.source.map((candle) => ({ ...candle }));
+  }
+
+  public getSourceCount(): number {
+    this.assertAlive();
+    return this.source.length;
+  }
+
+  /** Returns one defensive source candle without materializing the full history. */
+  public getSourceCandle(index: number): Candle | null {
+    this.assertAlive();
+    if (!Number.isInteger(index) || index < 0 || index >= this.source.length) return null;
+    return { ...this.source[index]! };
+  }
+
+  public dispose(): void {
+    if (this.disposed) return;
+    this.disposed = true;
+    this.destroySynthetic();
+    this.styles.dispose();
+    this.indicatorUnsubscribe();
+    this.crosshairUnsubscribe();
+    this.viewportUnsubscribe();
+    this.source = [];
+  }
+
+  private configureSynthetic(settings: FinancialTransformationSettings | null): void {
+    const mode = settings === null ? "variable-width" : "synthetic-index";
+    if (this.syntheticMode !== mode) {
+      this.destroySynthetic();
+      this.syntheticMode = mode;
+      const onCrosshair = this.options.synthetic?.onCrosshair;
+      const onVisibleSourceRangeChange = this.options.synthetic?.onVisibleSourceRangeChange;
+      this.synthetic = new SyntheticFinancialChart(this.host, {
+        ...this.options.synthetic,
+        mode,
+        onCrosshair: (mapping) => {
+          this.chart.setCrosshairAtTime(mapping?.sourceTime ?? null);
+          onCrosshair?.(mapping);
+        },
+        onVisibleSourceRangeChange: (range) => {
+          if (range !== null) this.chart.setVisibleTimeRange(range);
+          onVisibleSourceRangeChange?.(range);
+        },
+      });
+    }
+    if (settings === null) {
+      this.engine?.dispose();
+      this.engine = null;
+      this.renderEquivolume();
+      return;
+    }
+    this.ensureEngine(settings);
+    this.financialSettings = settings;
+    this.renderSyntheticResult(this.engine!.getResult());
+  }
+
+  private ensureEngine(settings: FinancialTransformationSettings): FinancialTransformationEngine {
+    if (this.engine === null || this.engineSettingsKey === "" || this.financialSettings?.kind !== settings.kind) {
+      this.engine?.dispose();
+      this.engine = new FinancialTransformationEngine(settings);
+      this.engine.setData(this.source);
+      this.engineSettingsKey = JSON.stringify(settings);
+    } else if (this.engineSettingsKey !== JSON.stringify(settings)) {
+      this.engine.setSettings(settings);
+      this.engineSettingsKey = JSON.stringify(settings);
+    }
+    return this.engine;
+  }
+
+  private renderEquivolume(): void {
+    if (this.synthetic === null) return;
+    const result = createTimeAlignedFinancialResult(this.source);
+    const bounds = this.options.equivolume;
+    const widths = equivolumeWidths(result, this.source, {
+      ...(bounds?.minimumWidth === undefined ? {} : { minWidth: bounds.minimumWidth }),
+      ...(bounds?.maximumWidth === undefined ? {} : { maxWidth: bounds.maximumWidth }),
+    });
+    this.synthetic.setData(result, this.source, widths);
+  }
+
+  private renderSyntheticResult(
+    result: ReturnType<FinancialTransformationEngine["getResult"]>,
+    source: readonly Candle[] = this.source,
+  ): void {
+    this.synthetic?.setData(result, source);
+    this.syncIndicators();
+  }
+
+  private syncIndicators(): void {
+    if (this.disposed || this.synthetic === null || this.syntheticMode !== "synthetic-index") return;
+    const visibleSourceCount = this.replaySourceCount;
+    const cutoff = visibleSourceCount === null ? Number.POSITIVE_INFINITY : this.source[visibleSourceCount - 1]?.time ?? Number.NEGATIVE_INFINITY;
+    const primaryPane = this.chart.getPaneIds()[0] ?? "main";
+    this.synthetic.setIndicators(readChartIndicatorOutputs(this.chart)
+      .filter((output) => output.overlay && output.paneId === primaryPane)
+      .map((output) => ({
+        id: `${output.id}:${output.outputId}`,
+        title: output.title,
+        color: output.color ?? "#4d9cfa",
+        points: output.points.filter((point) => point.time <= cutoff),
+      })));
+  }
+
+  private destroySynthetic(): void {
+    this.synthetic?.destroy();
+    this.synthetic = null;
+    this.syntheticMode = null;
+    this.engine?.dispose();
+    this.engine = null;
+    this.engineSettingsKey = "";
+  }
+
+  /** Workspace v1 may contain the last rendered style series even though the
+   * owning experimental selector state lives in an application extension.
+   * Drop only this adapter's generated ids before it reattaches to that chart.
+   */
+  private removeRestoredStyleSeries(): void {
+    let ids: readonly string[];
+    try { ids = this.chart.getSeriesIds(); } catch { return; }
+    for (const style of CHART_STYLE_REGISTRY) {
+      const prefix = `${this.styleSeriesPrefix}-${style.id}`;
+      for (const id of ids) {
+        if (id === prefix || id.startsWith(`${prefix}-`)) {
+          try { this.chart.removeSeries(id); } catch { /* a concurrent chart teardown already released it */ }
+        }
+      }
+    }
+  }
+
+  private requireEngine(): FinancialTransformationEngine {
+    if (this.engine === null) throw new Error("The selected style does not use a financial transformation");
+    return this.engine;
+  }
+
+  private findSourceIndex(time: number): number {
+    let low = 0;
+    let high = this.source.length;
+    while (low < high) {
+      const middle = (low + high) >>> 1;
+      if (this.source[middle]!.time < time) low = middle + 1;
+      else high = middle;
+    }
+    return this.source[low]?.time === time ? low : -1;
+  }
+
+  private assertAlive(): void { if (this.disposed) throw new Error("ExperimentalChartPresentation is disposed"); }
+}
+
+function defaultFinancialSettings(style: ChartStyleId): FinancialTransformationSettings | null {
+  if (style === "renko") return { kind: "renko", brickSize: "atr", atrPeriod: 14, reversalBricks: 2, showDeveloping: true };
+  if (style === "kagi") return { kind: "kagi", reversal: 1.5, reversalMode: "absolute" };
+  if (style === "line-break") return { kind: "line-break", lineCount: 3 };
+  if (style === "point-and-figure") return { kind: "point-and-figure", boxSize: 0.5, reversalBoxes: 3 };
+  if (style === "range-bars") return { kind: "range-bars", range: 1.25, showDeveloping: true };
+  return null;
+}

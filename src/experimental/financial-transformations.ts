@@ -6,7 +6,7 @@ export type TransformationSource = "close" | "high-low";
 export type FinancialTransformationSettings =
   | { readonly kind: "renko"; readonly brickSize: number | "atr"; readonly atrPeriod?: number; readonly reversalBricks?: 1 | 2; readonly source?: TransformationSource; readonly showDeveloping?: boolean; readonly maxElements?: number }
   | { readonly kind: "kagi"; readonly reversal: number; readonly reversalMode?: "absolute" | "percent"; readonly source?: TransformationSource; readonly maxElements?: number }
-  | { readonly kind: "line-break"; readonly lineCount?: number; readonly maxElements?: number }
+  | { readonly kind: "line-break"; readonly lineCount?: number; readonly showDeveloping?: boolean; readonly maxElements?: number }
   | { readonly kind: "point-and-figure"; readonly boxSize: number; readonly reversalBoxes?: number; readonly source?: TransformationSource; readonly maxElements?: number }
   | { readonly kind: "range-bars"; readonly range: number; readonly showDeveloping?: boolean; readonly maxElements?: number };
 
@@ -738,6 +738,15 @@ function developingElement(machine: MachineState, source: readonly Candle[], sou
     if (outputCount >= limit) throw new GeneratedOutputLimitError(limit, "range-bars");
     return makeBar("range-bars", outputCount, source, machine.unassignedStart, sourceCount - 1, machine.open, machine.close, true, machine.high, machine.low, extra);
   }
+  if (machine.kind === "line-break" && settings.kind === "line-break" && settings.showDeveloping === true && sourceCount > 0) {
+    const last = source[sourceCount - 1] ?? extra;
+    const previousClose = source[machine.unassignedStart - 1]?.close;
+    if (last !== undefined && previousClose !== undefined && last.close !== previousClose) {
+      const limit = settings.maxElements ?? 1_000_000;
+      if (outputCount >= limit) throw new GeneratedOutputLimitError(limit, "line-break");
+      return makeBar("line-break", outputCount, source, machine.unassignedStart, sourceCount - 1, previousClose, last.close, true, undefined, undefined, extra);
+    }
+  }
   return null;
 }
 
@@ -775,7 +784,17 @@ function transform(candles: readonly Candle[], settings: FinancialTransformation
   switch (settings.kind) {
     case "renko": return buildRenko(candles, settings);
     case "kagi": return buildKagi(candles, settings);
-    case "line-break": return buildLineBreak(candles, settings);
+    case "line-break": {
+      const elements = buildLineBreak(candles, settings);
+      const last = candles.at(-1);
+      const prior = elements.at(-1);
+      if (settings.showDeveloping === true && last !== undefined && prior !== undefined && last.close !== prior.close) {
+        const limit = settings.maxElements ?? 1_000_000;
+        if (elements.length >= limit) throw new GeneratedOutputLimitError(limit, "line-break");
+        elements.push(makeBar("line-break", elements.length, candles, prior.sourceEndIndex + 1, candles.length - 1, prior.close, last.close, true));
+      }
+      return elements;
+    }
     case "point-and-figure": return buildPointAndFigure(candles, settings);
     case "range-bars": return buildRangeBars(candles, settings);
   }

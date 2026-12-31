@@ -1,53 +1,32 @@
 import type { Chart } from "../chart.js";
 import type { Candle, LinePoint, SeriesApi, SeriesPoint, SeriesStyle, VolumePoint } from "../types.js";
 import { withExperimentalRenderMode, type ExperimentalRenderMode } from "../internal/experimental-series-style.js";
+import { CHART_STYLE_REGISTRY, type ChartStyleDefinition, type ChartStyleId, getChartStyleDefinition, validateChartStyleSettings } from "./chart-style-registry.js";
 
 /** Experimental display styles do not widen the protected root SeriesType union. */
-export type ExperimentalChartStyleId =
-  | "candlestick" | "ohlc" | "hollow-candlestick" | "heikin-ashi"
-  | "line" | "step-line" | "line-markers" | "area" | "baseline" | "volume" | "histogram"
-  | "high-low" | "high-low-close" | "price-columns" | "equivolume"
-  | "renko" | "kagi" | "line-break" | "point-and-figure" | "range-bars";
+export type ExperimentalChartStyleId = ChartStyleId;
+export type ExperimentalChartStyleDefinition = ChartStyleDefinition;
 
-export interface ExperimentalChartStyleDefinition {
-  readonly id: ExperimentalChartStyleId;
-  readonly name: string;
-  readonly category: "candles" | "lines" | "range" | "volume";
-  readonly description: string;
-  readonly experimental: boolean;
-}
+export { CHART_STYLE_REGISTRY, getChartStyleDefinition, validateChartStyleSettings };
+export { ChartStyleSelector, mountChartStyleSelector } from "./chart-style-selector.js";
+export type { ChartStyleSelectorOptions } from "./chart-style-selector.js";
+export type { ChartStyleId, ChartStyleSettingValue } from "./chart-style-registry.js";
+export { financialSettingsForChartStyle, seriesStyleFromChartStyleSettings } from "./chart-style-settings.js";
+export { ExperimentalChartPresentation } from "./chart-presentation.js";
+export type { ExperimentalChartPresentationOptions } from "./chart-presentation.js";
 
 export interface ExperimentalChartStyleControllerOptions {
   readonly idPrefix?: string;
   readonly style?: SeriesStyle;
 }
 
-const STYLE_DEFINITIONS: readonly ExperimentalChartStyleDefinition[] = Object.freeze([
-  { id: "candlestick", name: "Candlestick", category: "candles", description: "OHLC bodies with high and low wicks.", experimental: false },
-  { id: "ohlc", name: "OHLC Bars", category: "candles", description: "High and low stem with open-left and close-right ticks.", experimental: false },
-  { id: "hollow-candlestick", name: "Hollow Candlestick", category: "candles", description: "Outlined rising bodies and filled falling bodies.", experimental: false },
-  { id: "heikin-ashi", name: "Heikin-Ashi", category: "candles", description: "A recursive display projection; source OHLC remains unchanged.", experimental: false },
-  { id: "high-low", name: "High-Low", category: "range", description: "One high-to-low stem per source candle.", experimental: true },
-  { id: "high-low-close", name: "High-Low-Close", category: "range", description: "High-to-low stem with a right-side close tick.", experimental: true },
-  { id: "price-columns", name: "Price Columns", category: "range", description: "Filled high-to-low columns colored by close versus open.", experimental: true },
-  { id: "equivolume", name: "Equivolume", category: "range", description: "High-to-low filled columns with width scaled to visible relative volume.", experimental: true },
-  { id: "renko", name: "Renko", category: "range", description: "Synthetic fixed-brick price display with source-aligned readouts.", experimental: true },
-  { id: "kagi", name: "Kagi", category: "range", description: "Synthetic directional segments with shoulder and waist transitions.", experimental: true },
-  { id: "line-break", name: "Line Break", category: "range", description: "Close-based blocks confirmed by the configured number of prior lines.", experimental: true },
-  { id: "point-and-figure", name: "Point and Figure", category: "range", description: "Box-aligned X and O columns with explicit reversal rules.", experimental: true },
-  { id: "range-bars", name: "Range Bars", category: "range", description: "OHLC-path range construction with developing-bar state.", experimental: true },
-  { id: "line", name: "Line", category: "lines", description: "Close-price line with direct timestamp alignment.", experimental: false },
-  { id: "step-line", name: "Step Line", category: "lines", description: "Holds the previous close horizontally and changes at each source timestamp.", experimental: true },
-  { id: "line-markers", name: "Line with Markers", category: "lines", description: "Close-price line with visible point markers.", experimental: true },
-  { id: "area", name: "Area", category: "lines", description: "Close-price line with a pane fill.", experimental: false },
-  { id: "baseline", name: "Baseline", category: "lines", description: "Close-price line split around its configured reference.", experimental: false },
-  { id: "volume", name: "Volume", category: "volume", description: "Source volume in its dedicated pane.", experimental: false },
-  { id: "histogram", name: "Histogram", category: "volume", description: "Time-aligned volume values as columns.", experimental: false },
-]);
-
 /** Metadata for the unpublished `openkline/experimental/chart-styles` entry. */
 export function getExperimentalChartStyleCatalog(): readonly ExperimentalChartStyleDefinition[] {
-  return STYLE_DEFINITIONS.map((item) => ({ ...item }));
+  return CHART_STYLE_REGISTRY.map((item) => ({
+    ...item,
+    dataRequirements: [...item.dataRequirements],
+    settings: item.settings.map((setting) => setting.type === "select" ? { ...setting, options: setting.options.map((option) => ({ ...option })) } : { ...setting }),
+  }));
 }
 
 /**
@@ -72,7 +51,7 @@ export class ExperimentalChartStyleController {
     this.style = { ...(options.style ?? {}) };
     const before = chart.getSeriesInfo();
     this.createdBaseSeries = !before.some((item) => item.type === "candlestick");
-    chart.setData(candles);
+    if (!sameCandles(chart.getData(), candles)) chart.setData(candles);
     this.source = chart.getData();
     const base = chart.getSeriesInfo().find((item) => item.type === "candlestick");
     if (base === undefined) throw new Error("An experimental chart style requires a primary candlestick series");
@@ -88,8 +67,10 @@ export class ExperimentalChartStyleController {
 
   public setStyle(style: ExperimentalChartStyleId, overrides: SeriesStyle = {}): void {
     this.assertAlive();
-    if (!STYLE_DEFINITIONS.some((item) => item.id === style)) throw new RangeError(`Unsupported experimental chart style: ${String(style)}`);
+    if (getChartStyleDefinition(style) === null) throw new RangeError(`Unsupported experimental chart style: ${String(style)}`);
     if (isSyntheticFinancialStyle(style)) throw new Error(`${style} uses a synthetic financial coordinate domain; use SyntheticFinancialChart`);
+    const previousStyle = this.selectedStyle;
+    const existingSeries = this.series.get(style);
     this.style = { ...this.style, ...overrides };
     this.selectedStyle = style;
     for (const [id, series] of this.series) {
@@ -111,7 +92,7 @@ export class ExperimentalChartStyleController {
     const renderMode = renderModeFor(style);
     const nextStyle = { ...this.style, visible: true };
     series.setStyle(withExperimentalRenderMode(nextStyle, renderMode ?? "standard"));
-    series.setData(dataForStyle(style, this.source) as never);
+    if (previousStyle !== style || existingSeries === undefined) series.setData(dataForStyle(style, this.source) as never);
   }
 
   public setData(candles: readonly Candle[]): void {
@@ -136,21 +117,53 @@ export class ExperimentalChartStyleController {
     this.assertAlive();
     const last = this.source.at(-1);
     if (last !== undefined && candle.time < last.time) {
-      const index = this.source.findIndex((item) => item.time === candle.time);
+      let low = 0;
+      let high = this.source.length;
+      while (low < high) {
+        const middle = (low + high) >>> 1;
+        if (this.source[middle]!.time < candle.time) low = middle + 1;
+        else high = middle;
+      }
+      const index = this.source[low]?.time === candle.time ? low : -1;
       if (index < 0) throw new Error("Historical style update must match an existing source timestamp");
       const next = [...this.source.slice(0, index), { ...candle }, ...this.source.slice(index + 1)];
       this.setData(next);
       return;
     }
     this.chart.update(candle);
-    this.source = this.chart.getData();
+    if (last === undefined || candle.time > last.time) this.source.push({ ...candle });
+    else this.source[this.source.length - 1] = { ...candle };
     for (const [style, series] of this.series) {
       if ((style === "volume" || style === "histogram") && candle.volume === undefined) {
-        series.setData(dataForStyle(style, this.source) as never);
         continue;
       }
       const point = pointForStyle(style, candle);
       series.update(point as never);
+    }
+  }
+
+  /** @internal Apply a source update already installed by the owning Chart. */
+  public adoptUpdate(candle: Candle): void {
+    this.assertAlive();
+    const last = this.source.at(-1);
+    if (last !== undefined && candle.time < last.time) {
+      let low = 0;
+      let high = this.source.length;
+      while (low < high) {
+        const middle = (low + high) >>> 1;
+        if (this.source[middle]!.time < candle.time) low = middle + 1;
+        else high = middle;
+      }
+      if (this.source[low]?.time !== candle.time) throw new RangeError("Historical style update must match an existing source timestamp");
+      this.source[low] = { ...candle };
+      for (const [style, series] of this.series) series.setData(dataForStyle(style, this.source) as never);
+      return;
+    }
+    if (last === undefined || candle.time > last.time) this.source.push({ ...candle });
+    else this.source[this.source.length - 1] = { ...candle };
+    for (const [style, series] of this.series) {
+      if ((style === "volume" || style === "histogram") && candle.volume === undefined) continue;
+      series.update(pointForStyle(style, candle) as never);
     }
   }
 
@@ -199,7 +212,7 @@ export class ExperimentalChartStyleController {
   }
 
   private styleName(style: ExperimentalChartStyleId): string {
-    return STYLE_DEFINITIONS.find((item) => item.id === style)?.name ?? style;
+    return getChartStyleDefinition(style)?.name ?? style;
   }
 
   private assertAlive(): void {
@@ -239,4 +252,14 @@ function pointForStyle(style: ExperimentalChartStyleId, candle: Candle): SeriesP
   if (style === "line" || style === "step-line" || style === "line-markers" || style === "area" || style === "baseline") return { time: candle.time, value: candle.close } satisfies LinePoint;
   if (style === "volume" || style === "histogram") return { time: candle.time, value: candle.volume ?? 0 } satisfies VolumePoint;
   return { ...candle };
+}
+
+function sameCandles(left: readonly Candle[], right: readonly Candle[]): boolean {
+  if (left.length !== right.length) return false;
+  for (let index = 0; index < left.length; index += 1) {
+    const a = left[index]!;
+    const b = right[index]!;
+    if (a.time !== b.time || a.open !== b.open || a.high !== b.high || a.low !== b.low || a.close !== b.close || a.volume !== b.volume) return false;
+  }
+  return true;
 }

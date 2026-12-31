@@ -29,6 +29,8 @@ import { ReplayController, type ReplayControllerHost } from "./replay/controller
 import type { ReplayApi, ReplayCursor, ReplayOptions, ReplayStatus } from "./replay/types.js";
 import { MarketReplayController, type MarketReplayControllerOptions, type MarketReplaySnapshot, type MarketReplayState } from "./replay/market-replay-controller.js";
 import { registerInteractiveDrawingCancellation } from "./internal/drawing-cancellation.js";
+import { registerChartIndicatorOutputReader, unregisterChartIndicatorOutputReader } from "./internal/chart-indicator-output-access.js";
+import { registerChartPresentationMutationRunner, unregisterChartPresentationMutationRunner } from "./internal/chart-presentation-mutation.js";
 import type { ExtensionHandle, OpenKlineExtension } from "./extensions/types.js";
 import type {
   InstalledPluginMetadata,
@@ -461,15 +463,38 @@ export class Chart {
   private marketReplayBaseOrderBook: OrderBookSnapshot | null = null;
   private marketReplayInstrumentId: string | null = null;
   private marketReplayApplying = false;
+  private chartPresentationMutationDepth = 0;
   private destroyed = false;
   private destroying = false;
 
   public constructor(private readonly container: HTMLElement, options: ChartOptions = {}) {
+    registerChartPresentationMutationRunner(this, (operation) => {
+      this.chartPresentationMutationDepth += 1;
+      try { return operation(); }
+      finally { this.chartPresentationMutationDepth -= 1; }
+    });
     this.theme = resolveTheme(options.theme);
     this.locale = options.locale ?? "en-US";
     this.timeZone = options.timeZone ?? "UTC";
     this.pricePrecision = normalizePricePrecision(options.pricePrecision ?? 2);
     this.direction = options.direction ?? "ltr";
+    registerChartIndicatorOutputReader(this, () => [...this.indicators.values()].flatMap((indicator) => {
+      const workerResult = indicator.worker !== undefined && indicator.worker.resultGeneration === indicator.worker.generation
+        ? indicator.worker.result
+        : undefined;
+      const result = workerResult ?? indicator.instance.getResultReference?.() ?? indicator.instance.getResult();
+      return result.outputs.map((output) => ({
+        id: indicator.id,
+        indicatorId: indicator.indicatorId,
+        paneId: indicator.paneId,
+        outputId: output.id,
+        title: output.title,
+        kind: output.kind,
+        overlay: indicator.instance.metadata.overlay === true,
+        color: indicator.outputStyles[output.id]?.color,
+        points: output.points,
+      }));
+    }));
     this.priceScale = normalizePriceScaleOptions(options.priceScale);
     this.interaction = resolveInteraction(options.interaction);
     this.width = options.width ?? container.clientWidth;
@@ -3380,6 +3405,8 @@ export class Chart {
       return;
     }
     this.destroying = true;
+    unregisterChartIndicatorOutputReader(this);
+    unregisterChartPresentationMutationRunner(this);
     const cleanupErrors: unknown[] = [];
     try { this.emit("chartDestroy", { timestamp: Date.now() }); } catch (error) { cleanupErrors.push(error); }
     this.marketReplayController?.dispose();
@@ -6119,13 +6146,13 @@ export class Chart {
   }
 
   private assertReplayDataMutationAllowed(): void {
-    if (this.isAnyReplayActive() && !this.replayRestoring && !this.marketReplayApplying) {
+    if (this.chartPresentationMutationDepth === 0 && this.isAnyReplayActive() && !this.replayRestoring && !this.marketReplayApplying) {
       throw new Error("Chart data is read-only during replay; exit replay before changing the source");
     }
   }
 
   private assertReplayStructureMutationAllowed(): void {
-    if (this.isAnyReplayActive() && !this.replayRestoring && !this.marketReplayApplying) {
+    if (this.chartPresentationMutationDepth === 0 && this.isAnyReplayActive() && !this.replayRestoring && !this.marketReplayApplying) {
       throw new Error("Chart structure is read-only during replay; exit replay before changing series, indicators, panes, or drawings");
     }
   }

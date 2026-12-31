@@ -4,8 +4,9 @@ This document describes the experimental financial engine at
 `openkline/experimental/financial-transformations` and its internal display
 adapter. It transforms chronological raw OHLCV candles into financial
 elements with explicit source mappings. The calculations remain separate from
-market timestamps and trading inputs. Workbench and the documentation
-Playground can render these elements through a dedicated Canvas2D surface.
+market timestamps and trading inputs. The shared presentation adapter renders
+these elements through a dedicated Canvas2D surface in Workbench, Widget,
+Studio, Terminal, and the documentation Playground.
 
 ## Shared contracts
 
@@ -125,11 +126,12 @@ anchors, indicator overlays, and disposal. Native WebGL2 geometry for these
 synthetic types is not implemented.
 
 The experimental surface does not change the existing Chart time scale or
-Workspace v1 schema. It does not automatically transfer drawings or replay
-state between time and synthetic domains. Applications retain original
-anchors and report unrepresented drawings while a style cannot map them.
-Indicators in the current adapter use their original source points. Synthetic
-display values remain presentation data and are not inputs to fills, alerts,
-screening, backtests, or execution. Widget, Studio, and Terminal do not yet
-adopt this synthetic surface, and persistence remains an opt-in application
-extension rather than a Core workspace field.
+Workspace v1 schema. Studio and Terminal route source drawing anchors into the
+synthetic domain and retain objects that cannot currently be represented;
+Widget drawing synchronization and edit/undo parity remain incomplete.
+Overlay indicators read the existing Chart-owned calculations and map raw
+source-time points through the display domain. Non-overlay panes and replay
+binding remain host-dependent. Synthetic display values remain presentation
+data and are not inputs to fills, alerts, screening, backtests, or execution.
+Settings persistence remains an opt-in application extension rather than a
+Core workspace field.

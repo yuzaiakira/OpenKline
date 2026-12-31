@@ -69,6 +69,20 @@ test("Line Break applies a three-line close reversal and excludes unconfirmed po
   assert.deepEqual(derivedIndicesForSource(result, 4), [3]);
 });
 
+test("Line Break can expose a deterministic provisional close-based line without changing confirmed history", () => {
+  const candles = [candle(0, 10), candle(1, 11), candle(2, 10.5)];
+  const confirmed = transformFinancialData(candles, { kind: "line-break", lineCount: 3 });
+  const developing = transformFinancialData(candles, { kind: "line-break", lineCount: 3, showDeveloping: true });
+  assert.equal(confirmed.elements.length, 2);
+  assert.equal(developing.elements.length, 3);
+  assert.equal(developing.elements[0]?.provisional, false);
+  assert.equal(developing.elements[1]?.provisional, false);
+  assert.equal(developing.elements[2]?.provisional, true);
+  assert.equal(developing.elements[2]?.sourceStartIndex, 2);
+  assert.equal(developing.elements[2]?.sourceEndIndex, 2);
+  assert.equal(developing.elements[2]?.kind === "bar" ? developing.elements[2].close : null, 10.5);
+});
+
 test("Point and Figure aligns boxes and starts a reversed O column at the configured count", () => {
   const candles = [candle(0, 10), candle(1, 13), candle(2, 10)];
   const result = transformFinancialData(candles, { kind: "point-and-figure", boxSize: 1, reversalBoxes: 3 });
@@ -193,7 +207,7 @@ test("deterministic update sequences match fresh reconstruction for every transf
     { kind: "renko", brickSize: "atr", atrPeriod: 7, source: "high-low" },
     { kind: "kagi", reversal: 1.5, reversalMode: "absolute", source: "high-low" },
     { kind: "kagi", reversal: 2.5, reversalMode: "percent" },
-    { kind: "line-break", lineCount: 7 },
+    { kind: "line-break", lineCount: 7, showDeveloping: true },
     { kind: "point-and-figure", boxSize: 0.5, reversalBoxes: 4, source: "high-low" },
     { kind: "range-bars", range: 0.75, showDeveloping: true },
   ];

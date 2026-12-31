@@ -55,7 +55,8 @@ changing viewport or price-scale ownership.
 Time-aligned experimental presentation modes now use the shared Canvas2D and
 WebGL2 renderers through the unpublished `openkline/experimental/chart-styles`
 entry. The root `SeriesType` union and Workspace version remain unchanged. The
-Workbench and Playground expose all six display styles. Canvas2D provides
+Workbench, Widget, Studio, Terminal, and Playground derive their style choices
+from the shared experimental registry and selector. Canvas2D provides
 their visible geometry and hit testing. Shared WebGL2 geometry covers Step
 Line, Line with Markers, High-Low, High-Low-Close, and Price Columns;
 Equivolume uses the explicit Canvas2D path.
@@ -98,11 +99,13 @@ remain defensive copies. See
 variable-width coordinates with source-range and screen hit mapping.
 `SyntheticFinancialChart` supplies first-party Canvas2D geometry and generic
 crosshair, source tooltip, hit test, pan, zoom, fit, resize, theme, drawing, and
-indicator interactions. The Workbench and Playground use this surface. It is
-not native WebGL2 and does not change `SeriesType` or Workspace v1. Replay
-state, ambiguous drawing anchors, and complete style restoration across the
-other application shells remain partial. Derived display prices must not
-become implicit indicator or execution inputs.
+overlay-indicator interactions. Workbench, Widget, Studio, Terminal, and
+Playground now use the shared presentation adapter. Studio and Terminal keep
+source anchors and use source-time synchronization; ambiguous mappings remain
+temporarily unrepresented. Replay-to-synthetic coordination and complete
+settings restoration still vary by host. Synthetic rendering remains Canvas2D,
+does not change `SeriesType` or Workspace v1, and never feeds derived prices
+into indicator calculation or execution.
 
 ## Remaining synthetic-price adoption gaps
 
@@ -110,23 +113,17 @@ The experimental layer now implements source ranges, incremental mutations,
 checkpoint reconstruction, synthetic and variable-width coordinates, and
 Canvas2D interactions. The following product contracts remain open:
 
-1. Widget, Studio, and Terminal do not use the synthetic renderer or shared
-   style-selection experience. Workbench and the documentation Playground are
-   the implemented application boundaries.
-2. Drawing source anchors can be retained while temporarily unrepresentable,
-   but complete remapping through corrections and style switches still needs
-   an application-level identity contract.
-3. Indicators in these examples calculate from original candles and overlay
-   by source time. Duplicate timestamps and many-to-one output policies need
-   an explicit adopted contract before broader application integration.
-4. The engine can reconstruct replay prefixes causally, but the synthetic
-   chart examples do not yet bind a replay controller to prefix updates.
-5. Experimental chart settings use opt-in application state. Workspace v1 and
+1. Synthetic replay is not coordinated end to end across every host; Widget
+   and Terminal still need replay-prefix binding and restoration checks.
+2. Drawing and overlay-indicator mapping has a shared adapter, but drawing
+   edit, undo/redo, and non-overlay indicator pane behavior remain
+   application-dependent.
+3. Experimental chart settings use opt-in application state. Workspace v1 and
    the protected root TypeScript unions remain unchanged; persistent support
    needs an owner-reviewed versioned extension and migration policy.
-6. Synthetic financial geometry uses Canvas2D. Native WebGL2 geometry and
+4. Synthetic financial geometry uses Canvas2D. Native WebGL2 geometry and
    hardware-backed visual parity are not implemented for those styles.
-7. Trading and research APIs continue to receive raw source candles. The
+5. Trading and research APIs continue to receive raw source candles. The
    synthetic renderer does not provide execution, alert, screening, or
    backtesting values.
 

@@ -1,6 +1,7 @@
 import type { Candle } from "../types.js";
 import type { DerivedFinancialElement, FinancialTransformationDelta, FinancialTransformationResult } from "./financial-transformations.js";
 import { FinancialDisplayDomain, type FinancialDisplayDomainMode } from "./financial-display-domain.js";
+import { createBrowserFrameClock, RenderScheduler } from "../renderer/render-scheduler.js";
 
 export interface SyntheticFinancialChartTheme {
   readonly background: string;
@@ -34,6 +35,7 @@ export interface SyntheticFinancialChartOptions {
   readonly widths?: readonly number[];
   readonly theme?: Partial<SyntheticFinancialChartTheme>;
   readonly onCrosshair?: (mapping: { readonly displayIndex: number; readonly sourceIndex: number; readonly sourceTime: number; readonly value: DerivedFinancialElement } | null) => void;
+  readonly onVisibleSourceRangeChange?: (range: { readonly from: number; readonly to: number } | null) => void;
   readonly onDrawingSelect?: (id: string) => void;
   readonly onDrawingAnchor?: (anchor: { readonly sourceIndex: number; readonly time: number; readonly price: number }) => void;
   readonly onDrawingFinish?: () => void;
@@ -69,13 +71,14 @@ export class SyntheticFinancialChart {
   private readonly originalPosition: string;
   private readonly locale: string;
   private readonly timeZone: string;
-  private mode: FinancialDisplayDomainMode;
-  private readonly callbacks: Pick<SyntheticFinancialChartOptions, "onCrosshair" | "onDrawingSelect" | "onDrawingAnchor" | "onDrawingFinish" | "onDrawingCancel">;
+  private readonly defaultMode: FinancialDisplayDomainMode;
+  private readonly defaultWidths: readonly number[] | undefined;
+  private readonly callbacks: Pick<SyntheticFinancialChartOptions, "onCrosshair" | "onVisibleSourceRangeChange" | "onDrawingSelect" | "onDrawingAnchor" | "onDrawingFinish" | "onDrawingCancel">;
+  private readonly renderScheduler: RenderScheduler;
   private theme: SyntheticFinancialChartTheme;
   private source: Candle[] = [];
   private result: FinancialTransformationResult | null = null;
   private domain: FinancialDisplayDomain | null = null;
-  private widths: readonly number[] | undefined;
   private indicators: readonly SyntheticFinancialIndicatorLine[] = [];
   private drawings: readonly SyntheticFinancialDrawing[] = [];
   private mappedDrawings: Array<{ readonly snapshot: SyntheticFinancialDrawing; readonly points: readonly { readonly displayIndex: number; readonly price: number }[] }> = [];
@@ -92,6 +95,8 @@ export class SyntheticFinancialChart {
   private drag: { readonly pointerId: number; readonly startX: number; readonly left: number } | null = null;
   private disposed = false;
   private fitted = false;
+  private viewportChangePending = false;
+  private crosshairFromChart = false;
   private readonly onPointerDownBound = (event: PointerEvent): void => this.onPointerDown(event);
   private readonly onPointerMoveBound = (event: PointerEvent): void => this.onPointerMove(event);
   private readonly onPointerUpBound = (event: PointerEvent): void => this.onPointerUp(event);
@@ -103,15 +108,17 @@ export class SyntheticFinancialChart {
     if (getComputedStyle(host).position === "static") host.style.position = "relative";
     this.locale = options.locale ?? "en-US";
     this.timeZone = options.timeZone ?? "UTC";
-    this.mode = options.mode ?? "synthetic-index";
-    this.widths = options.widths;
+    this.defaultMode = options.mode ?? "synthetic-index";
+    this.defaultWidths = options.widths?.slice();
     this.callbacks = {
       ...(options.onCrosshair === undefined ? {} : { onCrosshair: options.onCrosshair }),
+      ...(options.onVisibleSourceRangeChange === undefined ? {} : { onVisibleSourceRangeChange: options.onVisibleSourceRangeChange }),
       ...(options.onDrawingSelect === undefined ? {} : { onDrawingSelect: options.onDrawingSelect }),
       ...(options.onDrawingAnchor === undefined ? {} : { onDrawingAnchor: options.onDrawingAnchor }),
       ...(options.onDrawingFinish === undefined ? {} : { onDrawingFinish: options.onDrawingFinish }),
       ...(options.onDrawingCancel === undefined ? {} : { onDrawingCancel: options.onDrawingCancel }),
     };
+    this.renderScheduler = new RenderScheduler(createBrowserFrameClock(), () => this.renderFrame());
     this.theme = { ...DEFAULT_THEME, ...options.theme };
     for (const element of Array.from(host.querySelectorAll<HTMLCanvasElement>("canvas"))) {
       this.hiddenCanvases.push({ element, visibility: element.style.visibility, pointerEvents: element.style.pointerEvents });
@@ -145,11 +152,22 @@ export class SyntheticFinancialChart {
     this.resize();
   }
 
-  public setData(result: FinancialTransformationResult, source: readonly Candle[]): void {
+  public setData(result: FinancialTransformationResult, source: readonly Candle[], widths?: readonly number[]): void {
     this.assertAlive();
-    this.result = { ...result, elements: result.elements.map((element) => ({ ...element }) as DerivedFinancialElement) };
-    this.source = source.map((candle) => ({ ...candle }));
-    this.domain = new FinancialDisplayDomain(this.result, { mode: this.mode, ...(this.widths === undefined ? {} : { widths: this.widths }) });
+    let nextMode: FinancialDisplayDomainMode = this.defaultMode;
+    let nextWidths: number[] | undefined = this.defaultWidths?.slice();
+    if (widths !== undefined) {
+      if (widths.length !== result.elements.length) throw new RangeError("Display width count must match the financial element count");
+      nextMode = "variable-width";
+      nextWidths = widths.slice();
+    }
+    const nextResult = { ...result, elements: result.elements.map((element) => ({ ...element }) as DerivedFinancialElement) };
+    const nextSource = source.map((candle) => ({ ...candle }));
+    const nextDomain = new FinancialDisplayDomain(nextResult, { mode: nextMode, ...(nextWidths === undefined ? {} : { widths: nextWidths }) });
+    this.result = nextResult;
+    this.source = nextSource;
+    this.domain = nextDomain;
+    this.updateDataAttributes();
     if (!this.fitted) this.fitContent();
     else this.clampView();
     this.mapDrawings();
@@ -185,6 +203,7 @@ export class SyntheticFinancialChart {
     elements.length = delta.firstChangedDisplayIndex;
     for (const element of delta.changed) elements.push({ ...element } as DerivedFinancialElement);
     this.result = { kind: delta.kind, revision: delta.revision, sourceCount: delta.sourceCount, elements };
+    this.updateDataAttributes();
     if (!this.fitted) this.fitContent();
     else this.clampView();
     this.mapDrawings();
@@ -199,9 +218,9 @@ export class SyntheticFinancialChart {
 
   public setWidths(widths: readonly number[]): void {
     this.assertAlive();
-    this.mode = "variable-width";
-    this.widths = widths.slice();
-    if (this.result !== null) this.domain = new FinancialDisplayDomain(this.result, { mode: "variable-width", widths: this.widths });
+    const nextWidths = widths.slice();
+    const nextDomain = this.result === null ? null : new FinancialDisplayDomain(this.result, { mode: "variable-width", widths: nextWidths });
+    this.domain = nextDomain;
     this.clampView();
     this.render();
   }
@@ -232,6 +251,7 @@ export class SyntheticFinancialChart {
     this.viewLeft = bounds.left;
     this.fitted = true;
     this.clampView();
+    this.viewportChangePending = true;
     this.render();
   }
 
@@ -241,10 +261,76 @@ export class SyntheticFinancialChart {
     return { left: this.viewLeft, pixelsPerUnit: this.pixelsPerUnit, visibleRange: visible };
   }
 
+  public getVisibleSourceTimeRange(): { readonly from: number; readonly to: number } | null {
+    const domain = this.domain;
+    if (domain === null) return null;
+    const visible = domain.visibleDisplayRange(this.viewLeft, this.viewLeft + this.plotBounds().width / this.pixelsPerUnit);
+    if (visible === null) return null;
+    const first = domain.elements[visible.from];
+    const last = domain.elements[visible.to];
+    return first === undefined || last === undefined ? null : { from: first.sourceStartTime, to: last.sourceEndTime };
+  }
+
+  public setSourceVisibleTimeRange(range: { readonly from: number; readonly to: number }): void {
+    this.assertAlive();
+    if (!Number.isFinite(range.from) || !Number.isFinite(range.to) || range.from > range.to) throw new RangeError("Synthetic visible source range must be finite and ordered");
+    const domain = this.domain;
+    if (domain === null || this.source.length === 0) return;
+    const sourceFrom = nearestSourceIndex(this.source, range.from);
+    const sourceTo = nearestSourceIndex(this.source, range.to);
+    const mapped = domain.sourceRangeToDisplayRange(Math.min(sourceFrom, sourceTo), Math.max(sourceFrom, sourceTo));
+    if (mapped === null) return;
+    const first = domain.elements[mapped.from]!;
+    const last = domain.elements[mapped.to]!;
+    this.viewLeft = first.displayPosition;
+    const span = Math.max(Number.EPSILON, last.displayPosition + last.displayWidth - first.displayPosition);
+    this.pixelsPerUnit = Math.max(2, Math.min(80, this.plotBounds().width / span));
+    this.fitted = false;
+    this.clampView();
+    this.viewportChangePending = false;
+    this.render();
+  }
+
+  public setCrosshairSourceTime(time: number | null, price: number | null = null): void {
+    this.assertAlive();
+    this.canvas.dataset.chartCrosshairTime = time === null ? "" : String(time);
+    const domain = this.domain;
+    if (time === null || domain === null || this.source.length === 0) {
+      this.pointer = null;
+      this.tooltip.hidden = true;
+      delete this.canvas.dataset.crosshairTime;
+      this.crosshairFromChart = true;
+      this.render();
+      return;
+    }
+    const sourceIndex = nearestSourceIndex(this.source, time);
+    const mapped = domain.sourceToDisplayRange(sourceIndex);
+    if (mapped === null) return;
+    const displayIndex = mapped.to;
+    const plot = this.plotBounds();
+    const x = domain.displayToScreen(displayIndex, { left: this.viewLeft, pixelsPerUnit: this.pixelsPerUnit, screenLeft: plot.left });
+    if (x === null || x < plot.left || x > plot.right) {
+      this.pointer = null;
+      this.tooltip.hidden = true;
+      delete this.canvas.dataset.crosshairTime;
+      this.crosshairFromChart = true;
+      this.render();
+      return;
+    }
+    const safePrice = price !== null && Number.isFinite(price) ? price : (this.priceMin + this.priceMax) / 2;
+    const ratio = (this.priceMax - safePrice) / Math.max(Number.EPSILON, this.priceMax - this.priceMin);
+    const y = plot.top + Math.max(0, Math.min(1, ratio)) * plot.height;
+    this.pointer = { x, y, displayIndex };
+    this.canvas.dataset.crosshairTime = String(domain.elements[displayIndex]!.sourceEndTime);
+    this.crosshairFromChart = true;
+    this.render();
+  }
+
   public destroy(): void {
     if (this.disposed) return;
     this.disposed = true;
     this.resizeObserver?.disconnect();
+    this.renderScheduler.dispose();
     this.canvas.removeEventListener("pointerdown", this.onPointerDownBound);
     this.canvas.removeEventListener("pointermove", this.onPointerMoveBound);
     this.canvas.removeEventListener("pointerup", this.onPointerUpBound);
@@ -290,6 +376,15 @@ export class SyntheticFinancialChart {
   }
 
   private render(): void {
+    this.renderScheduler.request("scene", "frame");
+  }
+
+  private updateDataAttributes(): void {
+    this.canvas.dataset.sourceCount = String(this.source.length);
+    this.canvas.dataset.elementCount = String(this.domain?.length ?? 0);
+  }
+
+  private renderFrame(): void {
     if (this.disposed || this.width <= 0 || this.height <= 0) return;
     const context = this.context;
     const plot = this.plotBounds();
@@ -318,6 +413,11 @@ export class SyntheticFinancialChart {
     this.drawDrawings(plot, yForPrice, from, to);
     this.drawAxes(plot, from, to, minimum, maximum);
     this.drawCrosshair(plot, yForPrice);
+    this.crosshairFromChart = false;
+    if (this.viewportChangePending) {
+      this.viewportChangePending = false;
+      this.callbacks.onVisibleSourceRangeChange?.(this.getVisibleSourceTimeRange());
+    }
   }
 
   private visiblePriceRange(from: number, to: number): [number, number] {
@@ -498,7 +598,8 @@ export class SyntheticFinancialChart {
     context.beginPath(); context.moveTo(x, plot.top); context.lineTo(x, plot.bottom); context.moveTo(plot.left, y); context.lineTo(plot.right, y); context.stroke();
     context.setLineDash([]);
     const mapping = { displayIndex: item.displayIndex, sourceIndex: item.sourceEndIndex, sourceTime: item.sourceEndTime, value: item.value };
-    this.callbacks.onCrosshair?.(mapping);
+    this.canvas.dataset.crosshairTime = String(mapping.sourceTime);
+    if (!this.crosshairFromChart) this.callbacks.onCrosshair?.(mapping);
     this.showTooltip(item, x, yForPrice(this.priceAtY(y, plot)));
   }
 
@@ -510,7 +611,8 @@ export class SyntheticFinancialChart {
       : element.kind === "kagi-segment"
         ? `${element.thickness.toUpperCase()}  ${formatValue(element.fromPrice, this.locale)} → ${formatValue(element.toPrice, this.locale)}`
         : `${element.direction}  ${formatValue(element.bottomBox * element.boxSize, this.locale)} – ${formatValue(element.topBox * element.boxSize, this.locale)}  · ${element.boxCount} boxes`;
-    this.tooltip.textContent = `${element.provisional ? "Developing" : "Confirmed"} · ${this.result?.kind}\n${date}\n${value}\nSource ${item.sourceStartIndex + 1}–${item.sourceEndIndex + 1} · ${item.sourceEndTime}\nCrosshair ${formatValue(price, this.locale)}`;
+    const styleLabel = this.domain?.mode === "variable-width" ? "equivolume" : this.result?.kind;
+    this.tooltip.textContent = `${element.provisional ? "Developing" : "Confirmed"} · ${styleLabel}\n${date}\n${value}\nSource ${item.sourceStartIndex + 1}–${item.sourceEndIndex + 1} · ${item.sourceEndTime}\nCrosshair ${formatValue(price, this.locale)}`;
     this.tooltip.hidden = false;
     this.tooltip.style.left = `${Math.max(8, Math.min(this.width - 310, x + 12))}px`;
     this.tooltip.style.top = `${Math.max(8, Math.min(this.height - 100, this.pointer?.y ?? 8))}px`;
@@ -544,17 +646,20 @@ export class SyntheticFinancialChart {
   }
 
   private onPointerMove(event: PointerEvent): void {
+    this.crosshairFromChart = false;
     const rect = this.canvas.getBoundingClientRect();
     const x = event.clientX - rect.left;
     const y = event.clientY - rect.top;
     if (this.drag !== null && this.drag.pointerId === event.pointerId && event.buttons !== 0) {
       this.viewLeft = this.drag.left - (x - (this.drag.startX - rect.left)) / this.pixelsPerUnit;
       this.clampView();
+      this.viewportChangePending = true;
     }
     const plot = this.plotBounds();
     if (x < plot.left || x > plot.right || y < plot.top || y > plot.bottom) {
       this.pointer = null;
       this.tooltip.hidden = true;
+      delete this.canvas.dataset.crosshairTime;
       this.callbacks.onCrosshair?.(null);
     } else {
       const displayIndex = this.domain?.screenToDisplay(x, { left: this.viewLeft, pixelsPerUnit: this.pixelsPerUnit, screenLeft: plot.left }) ?? null;
@@ -588,6 +693,7 @@ export class SyntheticFinancialChart {
     this.pixelsPerUnit = next;
     this.clampView();
     this.fitted = false;
+    this.viewportChangePending = true;
     this.render();
   }
 
@@ -615,6 +721,7 @@ export class SyntheticFinancialChart {
     this.pixelsPerUnit = next;
     this.clampView();
     this.fitted = false;
+    this.viewportChangePending = true;
     this.render();
   }
 
