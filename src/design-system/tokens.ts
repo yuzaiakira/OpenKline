@@ -44,6 +44,37 @@ export interface DesignTokens {
     readonly lg: string;
     readonly pill: string;
   };
+  readonly borderWidth: {
+    readonly hairline: string;
+    readonly standard: string;
+    readonly emphasis: string;
+  };
+  readonly shadow: {
+    readonly panel: string;
+    readonly popover: string;
+    readonly dialog: string;
+    readonly focus: string;
+  };
+  readonly zIndex: {
+    readonly base: number;
+    readonly chartOverlay: number;
+    readonly panel: number;
+    readonly toolbar: number;
+    readonly popover: number;
+    readonly dialog: number;
+    readonly notification: number;
+  };
+  readonly component: {
+    readonly toolbarHeight: string;
+    readonly toolbarHeightCompact: string;
+    readonly bottomBarHeight: string;
+    readonly toolRailWidth: string;
+    readonly panelRailWidth: string;
+    readonly sidebarWidth: string;
+    readonly iconButtonSize: string;
+    readonly controlHeight: string;
+    readonly menuRowHeight: string;
+  };
   readonly space: {
     readonly 1: string;
     readonly 2: string;
@@ -69,41 +100,60 @@ export interface DesignTokens {
 
 const LIGHT_TOKENS: DesignTokens = Object.freeze({
   color: Object.freeze({
-    canvas: "#f3f6f3",
-    surface: "#ffffff",
-    surfaceRaised: "#ffffff",
-    surfaceSunken: "#e9efeb",
-    surfaceHover: "#eaf2ee",
-    surfaceSelected: "#d8ebe3",
-    text: "#15251f",
-    textMuted: "#52655d",
-    textSubtle: "#6e8078",
+    canvas: "#ffffff",
+    surface: "#f0f3fa",
+    surfaceRaised: "#f8f9fd",
+    surfaceSunken: "#f0f3fa",
+    surfaceHover: "#e8ebf3",
+    surfaceSelected: "#dce5ff",
+    text: "#131722",
+    textMuted: "#666a73",
+    textSubtle: "#686c76",
     textOnAccent: "#ffffff",
-    border: "#d4dfd9",
-    borderStrong: "#82968a",
-    accent: "#126b59",
-    accentStrong: "#0b5547",
-    accentSoft: "#d8ebe3",
-    focus: "#087d69",
-    positive: "#12845f",
-    negative: "#cc514b",
-    caution: "#a66406",
-    scrim: "rgb(12 27 21 / 48%)",
+    border: "#e0e3eb",
+    borderStrong: "#b2b5be",
+    accent: "#2962ff",
+    accentStrong: "#1748c7",
+    accentSoft: "#e6edff",
+    focus: "#1748c7",
+    positive: "#089981",
+    negative: "#f23645",
+    caution: "#a15c00",
+    scrim: "rgb(19 23 34 / 48%)",
   }),
   chart: Object.freeze({
-    background: "#fbfcfa",
-    text: "#617269",
-    grid: "#dbe4de",
-    border: "#cbd8d0",
-    up: "#12845f",
-    down: "#cc514b",
-    crosshair: "#71847a",
-    volumeUp: "#12845f",
-    volumeDown: "#cc514b",
-    band: "#3985a0",
-    bandOpacity: 0.13,
+    background: "#ffffff",
+    text: "#686c76",
+    grid: "#e0e3eb",
+    border: "#e0e3eb",
+    up: "#089981",
+    down: "#f23645",
+    crosshair: "#787b86",
+    volumeUp: "#089981",
+    volumeDown: "#f23645",
+    band: "#2962ff",
+    bandOpacity: 0.12,
   }),
-  radius: Object.freeze({ sm: "6px", md: "10px", lg: "16px", pill: "999px" }),
+  radius: Object.freeze({ sm: "4px", md: "8px", lg: "12px", pill: "999px" }),
+  borderWidth: Object.freeze({ hairline: "1px", standard: "1px", emphasis: "2px" }),
+  shadow: Object.freeze({
+    panel: "0 6px 20px rgb(19 23 34 / 10%)",
+    popover: "0 12px 30px rgb(19 23 34 / 18%)",
+    dialog: "0 24px 64px rgb(19 23 34 / 24%)",
+    focus: "0 0 0 3px rgb(41 98 255 / 28%)",
+  }),
+  zIndex: Object.freeze({ base: 0, chartOverlay: 10, panel: 20, toolbar: 30, popover: 40, dialog: 60, notification: 70 }),
+  component: Object.freeze({
+    toolbarHeight: "56px",
+    toolbarHeightCompact: "44px",
+    bottomBarHeight: "40px",
+    toolRailWidth: "52px",
+    panelRailWidth: "44px",
+    sidebarWidth: "320px",
+    iconButtonSize: "34px",
+    controlHeight: "34px",
+    menuRowHeight: "36px",
+  }),
   space: Object.freeze({ 1: "4px", 2: "8px", 3: "12px", 4: "16px", 6: "24px", 8: "32px" }),
   type: Object.freeze({
     sans: "Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, \"Segoe UI\", sans-serif",
@@ -119,41 +169,60 @@ const LIGHT_TOKENS: DesignTokens = Object.freeze({
 
 const DARK_TOKENS: DesignTokens = Object.freeze({
   color: Object.freeze({
-    canvas: "#101915",
-    surface: "#17211c",
-    surfaceRaised: "#1c2922",
-    surfaceSunken: "#0d1410",
-    surfaceHover: "#25352c",
-    surfaceSelected: "#24473a",
-    text: "#e8f1eb",
-    textMuted: "#a7b9ae",
-    textSubtle: "#80948a",
-    textOnAccent: "#09251d",
-    border: "#2d3d33",
-    borderStrong: "#6b8074",
-    accent: "#68c8a9",
-    accentStrong: "#8adbbd",
-    accentSoft: "#203d31",
-    focus: "#83d9bb",
-    positive: "#55c89c",
-    negative: "#ef7a72",
-    caution: "#e2b764",
-    scrim: "rgb(0 0 0 / 62%)",
+    canvas: "#131722",
+    surface: "#1e222d",
+    surfaceRaised: "#2a2e39",
+    surfaceSunken: "#131722",
+    surfaceHover: "#363a45",
+    surfaceSelected: "#202f55",
+    text: "#d1d4dc",
+    textMuted: "#aeb2bc",
+    textSubtle: "#9da2ac",
+    textOnAccent: "#ffffff",
+    border: "#363a45",
+    borderStrong: "#4b5060",
+    accent: "#2962ff",
+    accentStrong: "#5c85ff",
+    accentSoft: "#1c2b50",
+    focus: "#5c85ff",
+    positive: "#089981",
+    negative: "#f23645",
+    caution: "#f0b429",
+    scrim: "rgb(0 0 0 / 64%)",
   }),
   chart: Object.freeze({
-    background: "#111a15",
-    text: "#a6b8ad",
-    grid: "#29382f",
-    border: "#35473b",
-    up: "#55c89c",
-    down: "#ef7a72",
-    crosshair: "#a8b8ad",
-    volumeUp: "#55c89c",
-    volumeDown: "#ef7a72",
-    band: "#70b3ca",
-    bandOpacity: 0.16,
+    background: "#131722",
+    text: "#9da2ac",
+    grid: "#363a45",
+    border: "#363a45",
+    up: "#089981",
+    down: "#f23645",
+    crosshair: "#aeb2bc",
+    volumeUp: "#089981",
+    volumeDown: "#f23645",
+    band: "#2962ff",
+    bandOpacity: 0.14,
   }),
-  radius: Object.freeze({ sm: "6px", md: "10px", lg: "16px", pill: "999px" }),
+  radius: Object.freeze({ sm: "4px", md: "8px", lg: "12px", pill: "999px" }),
+  borderWidth: Object.freeze({ hairline: "1px", standard: "1px", emphasis: "2px" }),
+  shadow: Object.freeze({
+    panel: "0 6px 20px rgb(0 0 0 / 18%)",
+    popover: "0 12px 30px rgb(0 0 0 / 30%)",
+    dialog: "0 24px 64px rgb(0 0 0 / 42%)",
+    focus: "0 0 0 3px rgb(92 133 255 / 36%)",
+  }),
+  zIndex: Object.freeze({ base: 0, chartOverlay: 10, panel: 20, toolbar: 30, popover: 40, dialog: 60, notification: 70 }),
+  component: Object.freeze({
+    toolbarHeight: "56px",
+    toolbarHeightCompact: "44px",
+    bottomBarHeight: "40px",
+    toolRailWidth: "52px",
+    panelRailWidth: "44px",
+    sidebarWidth: "320px",
+    iconButtonSize: "34px",
+    controlHeight: "34px",
+    menuRowHeight: "36px",
+  }),
   space: Object.freeze({ 1: "4px", 2: "8px", 3: "12px", 4: "16px", 6: "24px", 8: "32px" }),
   type: LIGHT_TOKENS.type,
   motion: LIGHT_TOKENS.motion,
@@ -185,7 +254,7 @@ export function designTokensToCss(theme: DesignThemeName): string {
   const values: string[] = [];
   for (const [group, entries] of Object.entries(tokens)) {
     for (const [key, value] of Object.entries(entries)) {
-      values.push(`  --ok-${group}-${kebabCase(key)}: ${String(value)};`);
+      values.push(`  --ok-${kebabCase(group)}-${kebabCase(key)}: ${String(value)};`);
     }
   }
   return values.join("\n");
