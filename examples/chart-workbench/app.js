@@ -73,9 +73,9 @@ const DEFAULT_STATE = {
   indicators: [],
   favoriteTools: ["trend-line", "horizontal-line", "vertical-line"],
   gridOpacity: 100,
-  upColor: "#12845f",
-  downColor: "#cc514b",
-  lineColor: "#4c9ffe",
+  upColor: "#089981",
+  downColor: "#f23645",
+  lineColor: "#2962ff",
   lineWidth: 2,
   precision: 2,
   experimentalFinancialSettings: {
@@ -466,8 +466,8 @@ function colorWithAlpha(value, alpha = "99") {
 }
 
 function chartCandleColors() {
-  const up = state.upColor === "#12845f" ? themeToken("--ok-color-positive", state.upColor) : state.upColor;
-  const down = state.downColor === "#cc514b" ? themeToken("--ok-color-negative", state.downColor) : state.downColor;
+  const up = state.upColor === "#089981" ? themeToken("--ok-color-positive", state.upColor) : state.upColor;
+  const down = state.downColor === "#f23645" ? themeToken("--ok-color-negative", state.downColor) : state.downColor;
   return { up, down };
 }
 
@@ -2518,7 +2518,43 @@ function bindChrome() {
   $("#scale-button").addEventListener("click", () => { const next = state.scaleMode === "linear" ? "logarithmic" : state.scaleMode === "logarithmic" ? "percentage" : state.scaleMode === "percentage" ? "indexed" : "linear"; setScale(next); });
   $("#timezone-select").addEventListener("change", (event) => { state.timezone = event.target.value; runtime.chart?.setOptions({ timeZone: state.timezone }); updateSummary(); scheduleSave(); });
   $$('[data-range]').forEach((button) => button.addEventListener("click", () => setRange(Number(button.dataset.range))));
-  $$(".sidebar-tab[data-panel]").forEach((button) => button.addEventListener("click", () => { state.sidebarPanel = button.dataset.panel; state.sidebarOpen = true; updateSidebarVisibility(); renderSidebar(); }));
+  const sidebarTabs = $$(".sidebar-tab[data-panel]");
+  const sidebarOrder = sidebarTabs.map((button) => button.dataset.panel).filter(Boolean);
+  sidebarTabs.forEach((button, index) => {
+    button.addEventListener("click", () => { state.sidebarPanel = button.dataset.panel; state.sidebarOpen = true; updateSidebarVisibility(); renderSidebar(); });
+    button.addEventListener("keydown", (event) => {
+      const horizontal = window.matchMedia("(max-width: 520px)").matches;
+      const rtl = appShell.dir === "rtl";
+      const keyDelta = horizontal
+        ? event.key === "ArrowRight" ? (rtl ? -1 : 1) : event.key === "ArrowLeft" ? (rtl ? 1 : -1) : 0
+        : event.key === "ArrowDown" ? 1 : event.key === "ArrowUp" ? -1 : 0;
+      const nextIndex = event.key === "Home" ? 0 : event.key === "End" ? sidebarTabs.length - 1 : (index + keyDelta + sidebarTabs.length) % sidebarTabs.length;
+      if (keyDelta === 0 && event.key !== "Home" && event.key !== "End") return;
+      event.preventDefault();
+      sidebarTabs[nextIndex]?.focus();
+      sidebarTabs[nextIndex]?.click();
+    });
+  });
+  const sidebarContent = $("#sidebar-content");
+  let sidebarSwipeStart = null;
+  sidebarContent.addEventListener("pointerdown", (event) => {
+    if (!window.matchMedia("(max-width: 520px)").matches || event.pointerType === "mouse") return;
+    if (event.target instanceof Element && event.target.closest("button, input, select, textarea, a, [contenteditable='true']")) return;
+    sidebarSwipeStart = { x: event.clientX, y: event.clientY };
+  }, { passive: true });
+  sidebarContent.addEventListener("pointerup", (event) => {
+    if (sidebarSwipeStart === null) return;
+    const start = sidebarSwipeStart;
+    sidebarSwipeStart = null;
+    const dx = event.clientX - start.x;
+    const dy = event.clientY - start.y;
+    if (Math.abs(dx) < 56 || Math.abs(dx) < Math.abs(dy) * 1.35) return;
+    const currentIndex = sidebarOrder.indexOf(state.sidebarPanel);
+    const forward = (dx < 0) !== (appShell.dir === "rtl");
+    const nextIndex = (currentIndex + (forward ? 1 : -1) + sidebarOrder.length) % sidebarOrder.length;
+    sidebarTabs[nextIndex]?.click();
+  }, { passive: true });
+  sidebarContent.addEventListener("pointercancel", () => { sidebarSwipeStart = null; }, { passive: true });
   $("[data-tool=cursor]").addEventListener("click", () => setCursorTool("cursor"));
   $("[data-tool=crosshair]").addEventListener("click", () => setCursorTool("crosshair"));
   $("[data-tool=demonstration]").addEventListener("click", () => setCursorTool("demonstration"));
@@ -2648,6 +2684,7 @@ function bindChrome() {
 function updateSidebarVisibility() {
   const sidebar = $("#right-sidebar");
   const mobile = window.matchMedia("(max-width: 820px)").matches;
+  $(".sidebar-tabs").setAttribute("aria-orientation", window.matchMedia("(max-width: 520px)").matches ? "horizontal" : "vertical");
   applySidebarWidth();
   sidebar.classList.toggle("collapsed", !state.sidebarOpen && !mobile);
   sidebar.classList.toggle("mobile-open", state.sidebarOpen && mobile);

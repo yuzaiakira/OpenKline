@@ -145,7 +145,7 @@
 
         <aside class="right-sidebar" id="right-sidebar" aria-label="Workspace panels">
           <div class="sidebar-resizer" id="sidebar-resizer" role="separator" aria-orientation="vertical" aria-valuemin="286" aria-valuemax="480" aria-valuenow="348" aria-label="Resize right sidebar" title="Resize right sidebar" tabindex="0"></div>
-          <div class="sidebar-tabs" role="tablist" aria-label="Chart panels">
+          <div class="sidebar-tabs" role="tablist" aria-label="Chart panels" aria-orientation="vertical">
             <button class="sidebar-tab active" data-panel="watchlist" role="tab" aria-selected="true" title="Watchlist" type="button"><span data-icon="watchlist"></span></button>
             <button class="sidebar-tab" data-panel="details" role="tab" aria-selected="false" title="Symbol details" type="button"><span data-icon="info"></span></button>
             <button class="sidebar-tab" data-panel="alerts" role="tab" aria-selected="false" title="Alerts" type="button"><span data-icon="bell"></span></button>
@@ -153,7 +153,7 @@
             <button class="sidebar-tab" data-panel="data" role="tab" aria-selected="false" title="Data window" type="button"><span data-icon="data"></span></button>
             <button class="sidebar-tab sidebar-collapse" id="sidebar-collapse" title="Collapse sidebar" aria-label="Collapse sidebar" type="button"><span data-icon="chevronRight"></span></button>
           </div>
-          <div class="sidebar-content" id="sidebar-content"></div>
+          <div class="sidebar-content" id="sidebar-content" role="tabpanel" tabindex="0"></div>
         </aside>
       </main>
 
@@ -227,8 +227,8 @@
               <div class="settings-grid">
                 <div id="financial-style-settings" class="financial-style-settings-host"></div>
                 <label>Volume<input type="checkbox" id="settings-volume-visible" /></label>
-                <label>Up candle color<input type="color" id="up-color" value="#26a69a" /></label>
-                <label>Down candle color<input type="color" id="down-color" value="#ef5350" /></label>
+                <label>Up candle color<input type="color" id="up-color" value="#089981" /></label>
+                <label>Down candle color<input type="color" id="down-color" value="#f23645" /></label>
               </div>
               <p class="settings-panel-note">Step Line holds each close until the next candle. High-Low shows the source range. Changes affect the active chart and keep its OHLCV data.</p>
             </section>

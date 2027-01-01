@@ -35,8 +35,8 @@ async function screenshot(page, name, selector = null) {
   return { name, status: "captured", selector, file: path.relative(root, file) };
 }
 
-async function captureWorkspace(theme, width, height) {
-  const context = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: 1 });
+async function captureWorkspace(theme, width, height, deviceScaleFactor = 1) {
+  const context = await browser.newContext({ viewport: { width, height }, deviceScaleFactor });
   const page = await context.newPage();
   const consoleErrors = [];
   const pageErrors = [];
@@ -49,7 +49,7 @@ async function captureWorkspace(theme, width, height) {
     await page.locator("#theme-button").click();
   }
   await page.waitForTimeout(150);
-  const prefix = `${theme}-${width}x${height}`;
+  const prefix = `${theme}-${width}x${height}${deviceScaleFactor === 1 ? "" : `-dpr${deviceScaleFactor}`}`;
   const captures = [];
   captures.push(await screenshot(page, `openkline-${prefix}`));
   if (width >= 1000) {
@@ -128,6 +128,22 @@ async function captureWorkspace(theme, width, height) {
     await page.locator('[data-panel="objects"]').click();
     captures.push(await screenshot(page, `object-tree-${prefix}`, ".right-sidebar"));
   }
+  if (width <= 500) {
+    await page.locator("#sidebar-toggle-button").click();
+    await page.waitForSelector("#right-sidebar.mobile-open");
+    captures.push(await screenshot(page, `mobile-watchlist-sheet-${prefix}`, ".right-sidebar"));
+    const watchlistHead = await page.locator(".watchlist-head").boundingBox();
+    if (watchlistHead !== null) {
+      await page.evaluate(({ x, y }) => {
+        const target = document.querySelector(".watchlist-head");
+        if (target === null) return;
+        target.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, pointerType: "touch", clientX: x + 120, clientY: y + 8 }));
+        target.dispatchEvent(new PointerEvent("pointerup", { bubbles: true, pointerType: "touch", clientX: x + 36, clientY: y + 8 }));
+      }, watchlistHead);
+      await page.waitForFunction(() => document.querySelector('.sidebar-tab[data-panel="details"]')?.getAttribute("aria-selected") === "true");
+      captures.push(await screenshot(page, `mobile-details-sheet-${prefix}`, ".right-sidebar"));
+    }
+  }
   const diagnostics = await page.evaluate(() => {
     const box = (selector) => {
       const element = document.querySelector(selector);
@@ -194,6 +210,7 @@ await captureWorkspace("dark", 1440, 900);
 await captureWorkspace("light", 1440, 900);
 await captureWorkspace("light", 768, 1024);
 await captureWorkspace("light", 390, 844);
+await captureWorkspace("dark", 390, 844, 2);
 await captureIconGallery();
 await writeFile(path.join(outputRoot, "manifest.json"), `${JSON.stringify(manifest, null, 2)}\n`);
 await browser.close();
