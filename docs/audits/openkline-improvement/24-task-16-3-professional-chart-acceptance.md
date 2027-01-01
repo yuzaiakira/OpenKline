@@ -94,4 +94,4 @@ Remaining acceptance gaps include a full dense indicator legend redesign, pane r
 
 ## Repository and independence checks
 
-No third-party reference assets, source, dependencies, screenshots, or branding were added. The tracked source and relevant Git history were scanned for prohibited reference identifiers before delivery; the scan must be repeated against the final commit set. This repository review is not a legal or commercial clearance opinion.
+No third-party reference assets, source, dependencies, screenshots, or branding were added. A final working-tree and reachable-history scan found no prohibited reference identifiers. This repository hygiene result is not a legal or commercial clearance opinion.
