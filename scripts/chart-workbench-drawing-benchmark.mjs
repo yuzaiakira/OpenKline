@@ -5,10 +5,12 @@ import { chromiumLaunchOptions } from "./playwright-browser-selection.mjs";
 
 const outputPath = "artifacts/performance-high-scale/chart-workbench-drawing-benchmark.json";
 const server = spawn(process.execPath, ["scripts/serve-example.mjs"], { stdio: "ignore" });
+const testPort = Number(process.env.OPENKLINE_TEST_PORT ?? 4173);
+const baseUrl = `http://127.0.0.1:${testPort}`;
 let browser;
 
 try {
-  await waitForServer("http://127.0.0.1:4173/examples/vanilla/index.html");
+  await waitForServer(`${baseUrl}/examples/vanilla/index.html`);
   const chromiumOptions = chromiumLaunchOptions({ managedPath: chromium.executablePath() });
   browser = await chromium.launch({
     headless: true,
@@ -17,7 +19,7 @@ try {
   });
   const page = await browser.newPage({ viewport: { width: 1_440, height: 900 } });
   page.setDefaultTimeout(120_000);
-  await page.goto("http://127.0.0.1:4173/examples/vanilla/index.html", { waitUntil: "domcontentloaded" });
+  await page.goto(`${baseUrl}/examples/vanilla/index.html`, { waitUntil: "domcontentloaded" });
   const report = await page.evaluate(async () => {
     const baselineCanvasCount = document.querySelectorAll("canvas").length;
     globalThis.__openklineChart?.destroy?.();

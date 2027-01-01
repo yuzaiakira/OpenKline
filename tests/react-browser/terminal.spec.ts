@@ -390,7 +390,17 @@ test.describe("OpenKline terminal", () => {
 
     await page.getByRole("button", { name: "Customize drawing favorites" }).click();
     const favorites = page.getByRole("dialog", { name: "Favorite drawing tools" });
-    await favorites.getByRole("checkbox", { name: "Ray", exact: true }).uncheck();
+    const rayFavorite = favorites.getByRole("checkbox", { name: "Ray", exact: true });
+    const viewport = page.viewportSize();
+    if (viewport !== null && viewport.width <= 768) {
+      const bounds = await rayFavorite.boundingBox();
+      expect(bounds).not.toBeNull();
+      expect(bounds!.x).toBeGreaterThanOrEqual(0);
+      expect(bounds!.y).toBeGreaterThanOrEqual(0);
+      expect(bounds!.x + bounds!.width).toBeLessThanOrEqual(viewport.width);
+      expect(bounds!.y + bounds!.height).toBeLessThanOrEqual(viewport.height);
+    }
+    await rayFavorite.uncheck();
     await favorites.getByRole("checkbox", { name: "Rectangle", exact: true }).check();
     await page.keyboard.press("Escape");
     await page.getByRole("button", { name: "Drawing properties" }).click();

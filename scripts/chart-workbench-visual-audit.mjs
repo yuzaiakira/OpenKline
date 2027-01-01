@@ -5,7 +5,7 @@ import path from "node:path";
 const root = process.cwd();
 const iterationName = process.env.OPENKLINE_VISUAL_ITERATION ?? "iter-01";
 const outputRoot = path.join(root, "artifacts", "visual-audit", "iterations", iterationName);
-const url = "http://127.0.0.1:4173/examples/chart-workbench/index.html";
+const url = `http://127.0.0.1:${process.env.OPENKLINE_TEST_PORT ?? 4173}/examples/chart-workbench/index.html`;
 const executablePath = process.env.OPENKLINE_CHROMIUM ?? "/usr/bin/chromium";
 
 await mkdir(outputRoot, { recursive: true });

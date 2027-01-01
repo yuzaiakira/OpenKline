@@ -3,10 +3,12 @@ import { chromium } from "@playwright/test";
 import { chromiumLaunchOptions } from "./playwright-browser-selection.mjs";
 
 const server = spawn(process.execPath, ["scripts/serve-example.mjs"], { stdio: "ignore" });
+const testPort = Number(process.env.OPENKLINE_TEST_PORT ?? 4173);
+const baseUrl = `http://127.0.0.1:${testPort}`;
 let browser;
 
 try {
-  await waitForServer("http://127.0.0.1:4173/examples/vanilla/index.html");
+  await waitForServer(`${baseUrl}/examples/vanilla/index.html`);
   const chromiumOptions = chromiumLaunchOptions({ managedPath: chromium.executablePath() });
   const executablePath = chromiumOptions.executablePath ?? undefined;
   browser = await chromium.launch({
@@ -15,7 +17,7 @@ try {
     args: ["--no-sandbox", "--disable-dev-shm-usage", "--disable-gpu", "--js-flags=--expose-gc"],
   });
   const page = await browser.newPage({ viewport: { width: 1_200, height: 700 } });
-  await page.goto("http://127.0.0.1:4173/examples/vanilla/index.html");
+  await page.goto(`${baseUrl}/examples/vanilla/index.html`);
   const report = await page.evaluate(async () => {
     const { createOpenKlineWidget } = await import("/dist/src/widget/index.js");
     const sizes = [1_000, 10_000, 100_000];

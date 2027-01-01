@@ -725,22 +725,17 @@ export class CanvasRenderer implements ChartRenderer {
     const ticks = timeScale.getTicks({ locale: options.locale, timeZone: options.timeZone })
       .map((tick) => ({ ...tick, x: timeScale.xForTime(tick.time) }))
       .sort((left, right) => left.x - right.x);
-    const dayFormatter = new Intl.DateTimeFormat(options.locale, { year: "numeric", month: "2-digit", day: "2-digit", timeZone: options.timeZone });
     let rightmostLabel = Number.NEGATIVE_INFINITY;
     let previousLabel: string | undefined;
-    let previousDay: string | undefined;
     for (const tick of ticks) {
       if (tick.label === previousLabel) continue;
       previousLabel = tick.label;
-      const day = dayFormatter.format(new Date(tick.time));
-      const dayBoundary = previousDay !== undefined && day !== previousDay;
-      previousDay = day;
       const width = context.measureText(tick.label).width;
       const placement = fitCanvasLabelToBounds(tick.x, width, pane.left, pane.right);
       if (placement === null || placement.left < rightmostLabel + 8) continue;
       context.fillStyle = theme.text;
-      context.globalAlpha = dayBoundary ? 0.9 : 0.72;
-      context.font = `${dayBoundary ? "600" : "500"} 11px system-ui, sans-serif`;
+      context.globalAlpha = 0.78;
+      context.font = "500 11px system-ui, sans-serif";
       context.textAlign = placement.align;
       context.fillText(tick.label, placement.x, pane.bottom + 8);
       rightmostLabel = placement.right;
@@ -862,6 +857,7 @@ export class CanvasRenderer implements ChartRenderer {
     this.tooltipDateFormatter = { key, formatter };
     return formatter;
   }
+
 }
 
 function splitAtTimes<T extends { readonly time: number }>(points: readonly T[], breakTimes: ReadonlySet<number>): T[][] {

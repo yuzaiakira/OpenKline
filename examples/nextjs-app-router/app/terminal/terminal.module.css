@@ -250,7 +250,8 @@
 .activeIndicatorItem > .indicatorParameterGrid input[type="color"] { height: 27px; padding: 2px; }
 
 .workspace { position: relative; display: grid; grid-template-columns: 44px minmax(0, 1fr) var(--terminal-sidebar-width); width: 100%; min-width: 0; min-height: 0; overflow: hidden; transition: grid-template-columns .16s ease-out; }
-.drawingToolbar { position: relative; z-index: 5; display: flex; flex-direction: column; align-items: center; gap: 5px; padding: 9px 5px; border-right: 1px solid var(--terminal-border); background: var(--terminal-surface); }
+.drawingToolbar { position: relative; z-index: 5; display: flex; min-height: 0; flex-direction: column; align-items: center; padding: 9px 5px; border-right: 1px solid var(--terminal-border); background: var(--terminal-surface); }
+.drawingToolRail { display: flex; width: 100%; min-height: 0; flex: 1; flex-direction: column; align-items: center; gap: 5px; }
 .toolRailLabel { margin-bottom: 5px; color: var(--terminal-faint); font-size: 7px; font-weight: 800; letter-spacing: .14em; writing-mode: vertical-rl; transform: rotate(180deg); }
 .toolButton { display: grid; place-items: center; width: 32px; height: 32px; border: 1px solid transparent; border-radius: 5px; background: transparent; color: var(--terminal-muted); font-size: 16px; }
 .toolButton:hover { border-color: var(--terminal-border); background: var(--terminal-hover); color: var(--terminal-text); }
@@ -258,7 +259,7 @@
 .toolDivider { width: 22px; height: 1px; margin: 5px 0; background: var(--terminal-border); }
 .toolStatus { margin-top: auto; color: var(--terminal-accent); font-size: 11px; }
 .drawingFavoritesPopover,
-.drawingPropertiesPopover { position: absolute; left: 48px; z-index: 40; display: grid; gap: 7px; width: 220px; padding: 10px; border: 1px solid var(--terminal-border); border-radius: 7px; background: var(--terminal-surface); box-shadow: 0 16px 34px rgba(0, 0, 0, .35); }
+.drawingPropertiesPopover { position: absolute; left: 48px; z-index: 40; display: grid; gap: 7px; width: 220px; max-height: calc(100dvh - 24px); overflow-y: auto; overscroll-behavior: contain; padding: 10px; border: 1px solid var(--terminal-border); border-radius: 7px; background: var(--terminal-surface); box-shadow: 0 16px 34px rgba(0, 0, 0, .35); }
 .drawingPickerPopover { position: absolute; top: 8px; left: calc(100% + 7px); z-index: 45; display: grid; grid-template-rows: auto auto minmax(0, 1fr) auto; gap: 8px; width: min(340px, calc(100vw - 60px)); max-height: min(72vh, 650px); padding: 11px; border: 1px solid var(--terminal-border); border-radius: 8px; background: var(--terminal-surface); box-shadow: 0 18px 42px rgba(0, 0, 0, .38); }
 .drawingPickerPopover > label { display: grid; gap: 4px; color: var(--terminal-muted); font-size: 9px; }
 .drawingPickerPopover input,
@@ -285,7 +286,8 @@
 .drawingPropertiesPopover strong { font-size: 11px; }
 .drawingFavoritesPopover small,
 .drawingPropertiesPopover small { color: var(--terminal-muted); font-size: 9px; }
-.drawingFavoritesPopover label { display: flex; align-items: center; gap: 7px; padding: 4px; color: var(--terminal-text); font-size: 10px; }
+.drawingFavoritesPopover label { display: flex; min-height: 40px; align-items: center; gap: 7px; padding: 4px; color: var(--terminal-text); font-size: 10px; }
+.drawingFavoritesPopover input[type="checkbox"] { width: 24px; height: 24px; flex: 0 0 24px; accent-color: var(--terminal-accent); }
 .drawingFavoritesPopover label:hover { background: var(--terminal-hover); }
 .drawingPropertiesPopover .checkRow { padding: 3px 0; font-size: 10px; }
 .drawingPropertiesPopover input[type="color"] { width: 100%; height: 25px; padding: 0; border: 1px solid var(--terminal-border); background: transparent; }
@@ -627,12 +629,15 @@
   .terminal[dir="rtl"] .rightSidebar { inset-inline: 52px 0; border-inline: 1px solid var(--terminal-border); }
   .terminal[dir="rtl"] .sidebarBackdrop { inset-inline: 52px 0; }
   .terminal .workspace { grid-template-columns: 52px minmax(0, 1fr); }
-  .terminal .drawingToolbar { overflow-y: auto; overscroll-behavior: contain; padding-inline: 4px; scrollbar-width: thin; }
+  .terminal .drawingToolbar { overflow: visible; padding-inline: 4px; }
+  .terminal .drawingToolRail { overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
   .terminal .toolButton { width: 44px; height: 44px; flex: 0 0 44px; }
   .terminal .toolDivider { flex: 0 0 1px; }
   .terminal .drawingFavoritesPopover,
   .terminal .drawingPropertiesPopover,
-  .terminal .drawingPickerPopover { inset-inline-start: 58px; inset-inline-end: auto; left: auto; right: auto; }
+  .terminal .drawingPickerPopover { inset-inline-start: 58px; inset-inline-end: auto; }
+  .terminal .drawingFavoritesPopover { top: 42px; }
+  .terminal .drawingPropertiesPopover { top: clamp(8px, 18vh, 160px); }
   .terminal .symbolButton { min-height: 42px; }
   .terminal .toolbarButton,
   .terminal .iconButton { min-height: 40px; }
@@ -640,7 +645,7 @@
   .terminal .compactSelect { min-height: 40px; }
   .terminal[dir="rtl"] .drawingFavoritesPopover,
   .terminal[dir="rtl"] .drawingPropertiesPopover,
-  .terminal[dir="rtl"] .drawingPickerPopover { inset-inline-start: 58px; inset-inline-end: auto; right: auto; left: auto; }
+  .terminal[dir="rtl"] .drawingPickerPopover { inset-inline-start: 58px; inset-inline-end: auto; }
   .terminal .priceChange { margin-inline-start: 0; margin-inline-end: auto; }
   .terminal .chartFooter { direction: ltr; }
 }

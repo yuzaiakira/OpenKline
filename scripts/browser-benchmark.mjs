@@ -3,10 +3,12 @@ import { chromium } from "@playwright/test";
 import { chromiumLaunchOptions } from "./playwright-browser-selection.mjs";
 
 const server = spawn(process.execPath, ["scripts/serve-example.mjs"], { stdio: "ignore" });
+const testPort = Number(process.env.OPENKLINE_TEST_PORT ?? 4173);
+const baseUrl = `http://127.0.0.1:${testPort}`;
 let browser;
 
 try {
-  await waitForServer("http://127.0.0.1:4173/examples/vanilla/index.html");
+  await waitForServer(`${baseUrl}/examples/vanilla/index.html`);
   // Prefer an explicit override, then a present host Chromium, and otherwise
   // let the Playwright-managed executable selected by chromium.executablePath()
   // run. Avoid trusting PLAYWRIGHT_BROWSERS_PATH alone when its cache is empty.
@@ -21,7 +23,7 @@ try {
   page.on("console", (message) => {
     if (message.type() === "info") console.log(message.text());
   });
-  await page.goto("http://127.0.0.1:4173/examples/vanilla/index.html");
+  await page.goto(`${baseUrl}/examples/vanilla/index.html`);
   const report = await page.evaluate(async () => {
     const chart = globalThis.__openklineChart;
     const median = (values) => percentile(values, 0.5);
