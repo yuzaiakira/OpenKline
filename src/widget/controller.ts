@@ -11,6 +11,8 @@ import type {
 } from "../types.js";
 import { ChartSynchronizationController } from "../synchronization.js";
 import { createIconElement, iconForTool } from "../design-system/icon-registry.js";
+import { buildDrawingToolCatalog, drawingToolGroupLabel, filterDrawingToolCatalog, listDrawingToolGroups } from "../design-system/drawing-catalog.js";
+import { builtInDrawingTools } from "../drawings/geometry.js";
 import { VirtualList } from "../design-system/virtual-list.js";
 import { ComparisonEngine, type ComparisonNormalizationMode } from "../comparison.js";
 import {
@@ -923,13 +925,26 @@ class InternalWidgetController implements InternalWidget {
     toolbar.setAttribute("role", "toolbar");
     toolbar.setAttribute("aria-label", this.labels.widgetLabel);
     if (!this.features.header) toolbar.hidden = true;
+    const groups = new Map<string, HTMLElement>();
+    const group = (key: string): HTMLElement => {
+      let target = groups.get(key);
+      if (target === undefined) {
+        target = document.createElement("div");
+        target.dataset.openklineToolbarGroup = key;
+        target.setAttribute("role", "group");
+        target.setAttribute("aria-label", key === "market" ? "Market" : key === "visual" ? "Chart view" : key === "analysis" ? "Analysis" : key === "preferences" ? "Display" : key === "workspace" ? "Workspace" : "Panels");
+        groups.set(key, target);
+        toolbar.append(target);
+      }
+      return target;
+    };
 
     if (this.features.symbol) {
       this.symbolInput = document.createElement("input");
       this.symbolInput.placeholder = "BTC-USD";
       this.symbolInput.setAttribute("aria-label", this.labels.symbol);
       const load = button(document, this.labels.load, this.labels.load);
-      toolbar.append(field(document, this.labels.symbol, this.symbolInput), load);
+      group("market").append(field(document, this.labels.symbol, this.symbolInput), load);
       this.onDom(load, "click", () => { void this.setSymbol(this.symbolInput!.value).catch(() => undefined); });
       this.onDom(this.symbolInput, "keydown", (event) => {
         if ((event as KeyboardEvent).key === "Enter") void this.setSymbol(this.symbolInput!.value).catch(() => undefined);
@@ -937,7 +952,7 @@ class InternalWidgetController implements InternalWidget {
     }
     if (this.features.timeframe) {
       this.timeframeSelect = select(document, this.labels.timeframe, [...DEFAULT_TIMEFRAMES]);
-      toolbar.append(field(document, this.labels.timeframe, this.timeframeSelect));
+      group("market").append(field(document, this.labels.timeframe, this.timeframeSelect));
       this.onDom(this.timeframeSelect, "change", () => { void this.setTimeframe(this.timeframeSelect!.value).catch(() => undefined); });
     }
     if (this.features.chartType) {
@@ -954,18 +969,18 @@ class InternalWidgetController implements InternalWidget {
         onSelect: (style, nextSettings) => this.setChartStyle(style, nextSettings),
         onSettingsChange: (style, nextSettings) => this.setChartStyle(style, nextSettings),
       });
-      toolbar.append(field(document, this.labels.chartType, host));
+      group("visual").append(field(document, this.labels.chartType, host));
     }
     if (this.features.layout) {
       this.layoutSelect = select(document, this.labels.layout, ["single", "two-horizontal", "two-vertical", "four-grid"]);
       this.layoutSelect.value = this.layout;
-      toolbar.append(field(document, this.labels.layout, this.layoutSelect));
+      group("visual").append(field(document, this.labels.layout, this.layoutSelect));
       this.onDom(this.layoutSelect, "change", () => this.setLayout(this.layoutSelect!.value as WidgetLayout));
     }
     if (this.features.indicators) {
       const indicatorSelect = select(document, this.labels.indicators, options.indicatorChoices ?? ["SMA", "EMA", "RSI", "MACD", "BOLLINGER_BANDS"]);
       const addIndicatorButton = button(document, this.labels.add, this.labels.add);
-      toolbar.append(field(document, this.labels.indicators, indicatorSelect), addIndicatorButton);
+      group("analysis").append(field(document, this.labels.indicators, indicatorSelect), addIndicatorButton);
       this.onDom(addIndicatorButton, "click", () => {
         const indicatorId = indicatorSelect.value;
         const pane = ["RSI", "MACD"].includes(indicatorId) ? "new" : "main";
@@ -977,7 +992,7 @@ class InternalWidgetController implements InternalWidget {
       const startDrawingButton = button(document, this.labels.start, this.labels.start);
       const startDrawingIcon = createIconElement(document, iconForTool(drawingSelect.value), "", "", { size: 16 });
       startDrawingButton.prepend(startDrawingIcon);
-      toolbar.append(field(document, this.labels.drawings, drawingSelect), startDrawingButton);
+      group("analysis").append(field(document, this.labels.drawings, drawingSelect), startDrawingButton);
       this.onDom(drawingSelect, "change", () => {
         startDrawingIcon.replaceWith(createIconElement(document, iconForTool(drawingSelect.value), "", "", { size: 16 }));
       });
@@ -985,23 +1000,23 @@ class InternalWidgetController implements InternalWidget {
     }
     if (this.features.theme) {
       this.themeButton = button(document, this.labels.theme, this.labels.theme);
-      toolbar.append(this.themeButton);
+      group("preferences").append(this.themeButton);
       this.onDom(this.themeButton, "click", () => this.setTheme(this.theme === "dark" ? "light" : "dark"));
     }
     if (this.features.direction) {
       this.directionButton = button(document, this.labels.direction, this.labels.direction);
-      toolbar.append(this.directionButton);
+      group("preferences").append(this.directionButton);
       this.onDom(this.directionButton, "click", () => this.setDirection(this.direction === "rtl" ? "ltr" : "rtl"));
     }
     if (this.features.workspace && this.storage !== null) {
       const saveButton = button(document, this.labels.saveWorkspace, this.labels.saveWorkspace);
       const loadButton = button(document, this.labels.loadWorkspace, this.labels.loadWorkspace);
-      toolbar.append(saveButton, loadButton);
+      group("workspace").append(saveButton, loadButton);
       this.onDom(saveButton, "click", () => { void this.saveWorkspace().catch(() => undefined); });
       this.onDom(loadButton, "click", () => { void this.loadWorkspace().catch(() => undefined); });
     }
 
-    this.createPanelTriggers(document, toolbar);
+    this.createPanelTriggers(document, group("panels"));
     return toolbar;
   }
 
@@ -1163,6 +1178,25 @@ class InternalWidgetController implements InternalWidget {
 
   private buildDrawingPanel(body: HTMLElement): void {
     const document = body.ownerDocument;
+    const search = document.createElement("input");
+    search.type = "search";
+    search.dataset.openklineDrawingSearch = "";
+    search.placeholder = "Search drawing tools";
+    search.setAttribute("aria-label", "Search drawing tools");
+    const group = document.createElement("select");
+    group.dataset.openklineDrawingGroup = "";
+    group.setAttribute("aria-label", "Drawing tool group");
+    const all = document.createElement("option");
+    all.value = "all";
+    all.textContent = "All groups";
+    group.append(all);
+    const catalog = buildDrawingToolCatalog(builtInDrawingTools, this.availableDrawings.map((drawing) => drawing.type));
+    for (const item of listDrawingToolGroups(catalog)) {
+      const option = document.createElement("option");
+      option.value = item;
+      option.textContent = drawingToolGroupLabel(item);
+      group.append(option);
+    }
     const tools = document.createElement("div");
     tools.dataset.openklineToolGrid = "";
     const actions = document.createElement("div");
@@ -1174,7 +1208,9 @@ class InternalWidgetController implements InternalWidget {
       item.dataset.openklineDrawingAction = action;
       actions.append(item);
     }
-    body.append(tools, actions);
+    body.append(search, group, tools, actions);
+    this.onDom(search, "input", () => this.renderDrawingToolbar(body.parentElement as HTMLElement));
+    this.onDom(group, "change", () => this.renderDrawingToolbar(body.parentElement as HTMLElement));
   }
 
   private buildSettingsPanel(body: HTMLElement): void {
@@ -1515,14 +1551,64 @@ class InternalWidgetController implements InternalWidget {
     if (tools === null) return;
     tools.replaceChildren();
     const active = this.activeSlot().activeDrawingType;
-    for (const drawing of this.availableDrawings) {
-      const item = button(panel.ownerDocument, drawing.label, drawing.label);
-      const activeTool = drawing.type === active;
-      item.prepend(createIconElement(panel.ownerDocument, iconForTool(drawing.type), "", "", { size: 16, state: activeTool ? "active" : "default" }));
-      item.dataset.openklineDrawingTool = drawing.type;
-      item.dataset.active = String(activeTool);
-      item.setAttribute("aria-pressed", String(activeTool));
-      tools.append(item);
+    const query = panel.querySelector<HTMLInputElement>("[data-openkline-drawing-search]")?.value ?? "";
+    const group = panel.querySelector<HTMLSelectElement>("[data-openkline-drawing-group]")?.value ?? "all";
+    const catalog = buildDrawingToolCatalog(builtInDrawingTools, this.availableDrawings.map((drawing) => drawing.type));
+    const choiceByType = new Map(this.availableDrawings.map((drawing) => [drawing.type, drawing]));
+    const filtered = filterDrawingToolCatalog(catalog, { group: group as "all" | (typeof catalog)[number]["group"], query });
+    const grouped = new Map<string, typeof filtered>();
+    for (const drawing of filtered) {
+      const section = grouped.get(drawing.group) ?? [];
+      grouped.set(drawing.group, [...section, drawing]);
+    }
+    for (const [groupName, drawings] of grouped) {
+      const section = panel.ownerDocument.createElement("section");
+      section.dataset.openklineToolSection = groupName;
+      const title = panel.ownerDocument.createElement("h3");
+      title.dataset.openklinePanelSubtitle = "";
+      title.textContent = drawingToolGroupLabel(groupName as (typeof catalog)[number]["group"]);
+      const grid = panel.ownerDocument.createElement("div");
+      grid.dataset.openklineToolGroupGrid = "";
+      for (const drawing of drawings) {
+        const choice = choiceByType.get(drawing.type);
+        if (choice === undefined) continue;
+        const item = button(panel.ownerDocument, drawing.description, choice.label);
+        const activeTool = drawing.type === active;
+        item.prepend(createIconElement(panel.ownerDocument, iconForTool(drawing.type), "", "", { size: 16, state: activeTool ? "active" : "default" }));
+        item.dataset.openklineDrawingTool = drawing.type;
+        item.dataset.active = String(activeTool);
+        item.setAttribute("aria-pressed", String(activeTool));
+        item.title = `${choice.label} · ${drawing.description}`;
+        grid.append(item);
+      }
+      section.append(title, grid);
+      tools.append(section);
+    }
+    if (group === "all") {
+      const known = new Set(catalog.map((drawing) => drawing.type));
+      const queryText = query.trim().toLowerCase();
+      const custom = this.availableDrawings.filter((drawing) => !known.has(drawing.type)
+        && `${drawing.type} ${drawing.label}`.toLowerCase().includes(queryText));
+      if (custom.length > 0) {
+        const section = panel.ownerDocument.createElement("section");
+        section.dataset.openklineToolSection = "custom";
+        const title = panel.ownerDocument.createElement("h3");
+        title.dataset.openklinePanelSubtitle = "";
+        title.textContent = "Additional tools";
+        const grid = panel.ownerDocument.createElement("div");
+        grid.dataset.openklineToolGroupGrid = "";
+        for (const drawing of custom) {
+          const item = button(panel.ownerDocument, drawing.label, drawing.label);
+          const activeTool = drawing.type === active;
+          item.prepend(createIconElement(panel.ownerDocument, iconForTool(drawing.type), "", "", { size: 16, state: activeTool ? "active" : "default" }));
+          item.dataset.openklineDrawingTool = drawing.type;
+          item.dataset.active = String(activeTool);
+          item.setAttribute("aria-pressed", String(activeTool));
+          grid.append(item);
+        }
+        section.append(title, grid);
+        tools.append(section);
+      }
     }
   }
 

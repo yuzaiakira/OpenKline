@@ -24,7 +24,7 @@ import {
   timeframeInfo,
   volumePoints,
 } from "./data.js";
-import { CATEGORY_ICON_IDS, DRAWING_ICON_CATALOG, ICON_NAMES, icon, iconForInstrument, iconForTool, iconRegistryCss } from "./icons.js";
+import { CATEGORY_ICON_IDS, DRAWING_ICON_CATALOG, ICON_NAMES, buildDrawingToolCatalog, drawingToolGroupLabel, filterDrawingToolCatalog, listDrawingToolGroups, icon, iconForInstrument, iconForTool, iconRegistryCss } from "./icons.js";
 
 const STORAGE_KEY = "openkline-chart-workbench-v1";
 const SIDEBAR_MIN_WIDTH = 286;
@@ -121,6 +121,7 @@ const runtime = {
   contextMenuMode: "chart",
   drawingCatalog: [],
   drawingUiCatalog: [],
+  drawingPresentationCatalog: [],
   drawingMenu: null,
   drawingMenuCategory: null,
   lastDrawingTool: null,
@@ -1300,6 +1301,7 @@ function renderDrawingGroups() {
   if (runtime.chart === null || typeof runtime.chart.getDrawingTools !== "function") {
     runtime.drawingCatalog = [];
     runtime.drawingUiCatalog = [];
+    runtime.drawingPresentationCatalog = [];
     target.innerHTML = `<div class="rail-error" role="alert">Compatibility error: Core drawing catalog API is unavailable. Reload after rebuilding OpenKline.</div>`;
     renderDevDiagnostics();
     return;
@@ -1310,6 +1312,7 @@ function renderDrawingGroups() {
   } catch (error) {
     runtime.drawingCatalog = [];
     runtime.drawingUiCatalog = [];
+    runtime.drawingPresentationCatalog = [];
     target.innerHTML = `<div class="rail-error" role="alert">Compatibility error: ${escapeHtml(error instanceof Error ? error.message : String(error))}</div>`;
     renderDevDiagnostics();
     return;
@@ -1317,6 +1320,7 @@ function renderDrawingGroups() {
   if (!Array.isArray(catalog)) {
     runtime.drawingCatalog = [];
     runtime.drawingUiCatalog = [];
+    runtime.drawingPresentationCatalog = [];
     target.innerHTML = `<div class="rail-error" role="alert">Compatibility error: Core returned an invalid drawing catalog.</div>`;
     renderDevDiagnostics();
     return;
@@ -1329,21 +1333,14 @@ function renderDrawingGroups() {
     if (previous === undefined || (previous.aliasOf !== undefined && tool.aliasOf === undefined)) canonicalTools.set(canonicalType, tool);
   }
   runtime.drawingUiCatalog = [...canonicalTools.values()];
+  runtime.drawingPresentationCatalog = buildDrawingToolCatalog(catalog);
   const favoriteTools = runtime.drawingUiCatalog.filter((tool) => state.favoriteTools.includes(tool.type));
   const favoriteMarkup = `<div class="rail-favorites" aria-label="Favorite drawing tools" ${favoriteTools.length === 0 ? "hidden" : ""}></div><div class="rail-divider rail-favorites-divider" aria-hidden="true" ${favoriteTools.length === 0 ? "hidden" : ""}></div>`;
-  const labels = { cursor: ["Cursor", CATEGORY_ICON_IDS.cursor], trend: ["Trend", CATEGORY_ICON_IDS.trend], channel: ["Channels", CATEGORY_ICON_IDS.channel], pitchfork: ["Pitchforks", CATEGORY_ICON_IDS.pitchfork], fibonacci: ["Fibonacci", CATEGORY_ICON_IDS.fibonacci], gann: ["Gann", CATEGORY_ICON_IDS.gann], pattern: ["Patterns", CATEGORY_ICON_IDS.pattern], cyclic: ["Cyclic", CATEGORY_ICON_IDS.cyclic], forecast: ["Forecast", CATEGORY_ICON_IDS.forecast], volume: ["Volume", CATEGORY_ICON_IDS.volume], measurement: ["Measure", CATEGORY_ICON_IDS.measurement], shape: ["Shapes", CATEGORY_ICON_IDS.shape], annotation: ["Annotations", CATEGORY_ICON_IDS.annotation] };
-  const groups = new Map();
-  for (const tool of runtime.drawingUiCatalog) {
-    const searchable = `${tool.type} ${tool.name ?? ""} ${tool.category ?? ""}`.toLowerCase();
-    if (query && !searchable.includes(query)) continue;
-    const category = tool.category ?? "trend";
-    if (!groups.has(category)) groups.set(category, []);
-    groups.get(category).push(tool);
-  }
-  const ordered = ["cursor", "trend", "channel", "pitchfork", "fibonacci", "gann", "pattern", "cyclic", "forecast", "volume", "measurement", "shape", "annotation"];
-  const categories = [...ordered, ...[...groups.keys()].filter((id) => !ordered.includes(id)).sort()];
-  target.innerHTML = `${favoriteMarkup}${categories.filter((id) => groups.has(id)).map((id) => {
-    const [label, iconId] = labels[id] ?? [id, "tool"];
+  const railIcons = { cursor: CATEGORY_ICON_IDS.cursor, trend: CATEGORY_ICON_IDS.trend, channels: CATEGORY_ICON_IDS.channel, pitchfork: CATEGORY_ICON_IDS.pitchfork, fibonacci: CATEGORY_ICON_IDS.fibonacci, gann: CATEGORY_ICON_IDS.gann, patterns: CATEGORY_ICON_IDS.pattern, forecast: CATEGORY_ICON_IDS.forecast, volume: CATEGORY_ICON_IDS.volume, measurement: CATEGORY_ICON_IDS.measurement, position: "drawing-long-position", shapes: CATEGORY_ICON_IDS.shape, annotations: CATEGORY_ICON_IDS.annotation };
+  const filtered = filterDrawingToolCatalog(runtime.drawingPresentationCatalog, { query });
+  target.innerHTML = `${favoriteMarkup}${listDrawingToolGroups(filtered).map((id) => {
+    const label = drawingToolGroupLabel(id);
+    const iconId = railIcons[id] ?? "dot";
     return `<div class="rail-group"><button class="rail-button" data-group="${escapeHtml(id)}" title="${escapeHtml(label)}" aria-label="${escapeHtml(label)}" aria-haspopup="menu" aria-expanded="false" type="button"><span>${icon(iconId)}</span></button></div>`;
   }).join("")}`;
   renderFavoriteRail();
@@ -1385,18 +1382,20 @@ function openDrawingMenu(category, anchor) {
     return;
   }
   closeDrawingMenu();
-  const tools = runtime.drawingUiCatalog.filter((tool) => (tool.category ?? "trend") === category);
+  const presentation = filterDrawingToolCatalog(runtime.drawingPresentationCatalog, { group: category });
+  const byType = new Map(runtime.drawingUiCatalog.map((tool) => [tool.canonicalType ?? tool.type, tool]));
+  const tools = presentation.map((entry) => ({ ...entry, definition: byType.get(entry.type) })).filter((entry) => entry.definition !== undefined);
   if (tools.length === 0) return;
-  const labels = { cursor: "Cursor", trend: "Trend", channel: "Channels", pitchfork: "Pitchforks", fibonacci: "Fibonacci", gann: "Gann", pattern: "Patterns", cyclic: "Cyclic", forecast: "Forecast", volume: "Volume", measurement: "Measure", shape: "Shapes", annotation: "Annotations" };
   const menu = document.createElement("div");
   menu.className = "tool-popover drawing-menu";
   menu.dataset.drawingMenu = category;
   menu.setAttribute("role", "menu");
-  menu.setAttribute("aria-label", `${labels[category] ?? category} drawing tools`);
+  menu.setAttribute("aria-label", `${drawingToolGroupLabel(category)} drawing tools`);
   menu.innerHTML = tools.map((tool) => {
     const favorite = state.favoriteTools.includes(tool.type);
     const selected = runtime.chart?.getActiveDrawingTool?.() === tool.type;
-    return `<div class="drawing-menu-row" role="none"><button class="drawing-menu-tool ${selected ? "selected" : ""}" type="button" role="menuitem" data-start-tool="${escapeHtml(tool.type)}" aria-current="${selected ? "true" : "false"}"><span class="tool-glyph">${icon(iconForTool(tool.type, tool.category ?? category))}</span><span class="tool-name">${escapeHtml(tool.name ?? tool.type.replaceAll("-", " "))}</span><span class="tool-note">${tool.aliasOf ? `alias · ${escapeHtml(tool.aliasOf)}` : escapeHtml(tool.keyboardShortcut ?? "")}</span></button><button class="tool-favorite ${favorite ? "active" : ""}" type="button" data-favorite-tool="${escapeHtml(tool.type)}" aria-label="${favorite ? "Remove" : "Add"} ${escapeHtml(tool.name ?? tool.type)} favorite" aria-pressed="${String(favorite)}" title="${favorite ? "Remove from" : "Add to"} favorites">${icon("star")}</button></div>`;
+    const definition = tool.definition;
+    return `<div class="drawing-menu-row" role="none"><button class="drawing-menu-tool ${selected ? "selected" : ""}" type="button" role="menuitem" data-start-tool="${escapeHtml(tool.type)}" aria-current="${selected ? "true" : "false"}"><span class="tool-glyph">${icon(tool.iconId)}</span><span class="tool-name">${escapeHtml(tool.label)}</span><span class="tool-note">${escapeHtml(definition.keyboardShortcut ?? "")}</span></button><button class="tool-favorite ${favorite ? "active" : ""}" type="button" data-favorite-tool="${escapeHtml(tool.type)}" aria-label="${favorite ? "Remove" : "Add"} ${escapeHtml(tool.label)} favorite" aria-pressed="${String(favorite)}" title="${favorite ? "Remove from" : "Add to"} favorites">${icon("star")}</button></div>`;
   }).join("");
   root.append(menu);
   const rect = anchor.getBoundingClientRect();

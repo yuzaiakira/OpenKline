@@ -101,8 +101,8 @@ async function captureWorkspace(theme, width, height, deviceScaleFactor = 1) {
 
     for (const drawingSettings of [
       { name: "fibonacci", group: "fibonacci", tool: "fibonacci-retracement", tab: "style", points: [[430, 250], [760, 390]] },
-      { name: "position", group: "trend", tool: "long-position", tab: "inputs", points: [[480, 380], [480, 480], [760, 260]] },
-      { name: "text", group: "annotation", tool: "text", tab: "text", points: [[520, 320]] },
+      { name: "position", group: "position", tool: "long-position", tab: "inputs", points: [[480, 380], [480, 480], [760, 260]] },
+      { name: "text", group: "annotations", tool: "text", tab: "text", points: [[520, 320]] },
     ]) {
       await page.evaluate(() => localStorage.clear());
       await page.reload({ waitUntil: "domcontentloaded" });

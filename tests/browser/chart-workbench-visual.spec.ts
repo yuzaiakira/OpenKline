@@ -65,7 +65,8 @@ async function assertWorkspace(page: import("@playwright/test").Page, theme: "da
   expect(diagnostics.icons).toBeGreaterThan(80);
   expect(diagnostics.unhydrated).toBe(0);
   expect(diagnostics.primaryText).not.toMatch(primaryGlyphPattern);
-  expect(diagnostics.watchlistActions).toMatchObject({ display: "flex", height: "28px", borderStyle: "solid", background: "rgba(0, 0, 0, 0)" });
+  const expectedWatchlistActionSize = await page.evaluate(() => innerWidth <= 820 ? "44px" : "34px");
+  expect(diagnostics.watchlistActions).toMatchObject({ display: "flex", height: expectedWatchlistActionSize, borderStyle: "solid", background: "rgba(0, 0, 0, 0)" });
   expect(diagnostics.selectedWatchlistRow?.background).not.toBe("rgba(0, 0, 0, 0)");
   expect(diagnostics.selectedWatchlistRow?.boxShadow).toContain("inset");
   expect(diagnostics.instrumentMarks).toBeGreaterThanOrEqual(9);
@@ -198,7 +199,14 @@ test.describe("Chart Workbench design system and layout", () => {
     await expect(page.locator("#replay-button")).toHaveAttribute("aria-pressed", "false");
     await page.locator("[data-group=trend]").click();
     await expect(page.locator(".drawing-menu")).toBeVisible();
-    await expect(page.locator(".drawing-menu [data-start-tool]")).toHaveCount(12);
+    await expect(page.locator(".drawing-menu [data-start-tool]")).toHaveCount(9);
+    await page.keyboard.press("Escape");
+    await page.locator("[data-group=position]").click();
+    await expect(page.locator(".drawing-menu [data-start-tool]")).toHaveCount(3);
+    await expect(page.locator('.drawing-menu [data-start-tool="long-position"]')).toBeVisible();
+    await page.keyboard.press("Escape");
+    await page.locator("[data-group=trend]").click();
+    await expect(page.locator(".drawing-menu")).toBeVisible();
     const favorite = page.locator('.drawing-menu [data-favorite-tool="horizontal-line"]');
     const favoriteState = await favorite.getAttribute("aria-pressed");
     await favorite.click();
@@ -287,11 +295,11 @@ test.describe("Chart Workbench design system and layout", () => {
       facts: getComputedStyle(document.documentElement).getPropertyValue("--ok-color-surface-sunken").trim(),
       chart: getComputedStyle(document.querySelector(".chart-stage")!).backgroundColor,
     }));
-    expect(colors.app).toBe("#f3f6f3");
-    expect(colors.surface).toBe("#ffffff");
-    expect(colors.grid).toBe("#dbe4de");
-    expect(colors.facts).toBe("#e9efeb");
-    expect(colors.chart).toBe("rgb(251, 252, 250)");
+    expect(colors.app).toBe("#ffffff");
+    expect(colors.surface).toBe("#f0f3fa");
+    expect(colors.grid).toBe("#e0e3eb");
+    expect(colors.facts).toBe("#f0f3fa");
+    expect(colors.chart).toBe("rgb(255, 255, 255)");
     await testInfo.attach("desktop-light", { body: await page.screenshot(), contentType: "image/png" });
   });
 
@@ -314,7 +322,7 @@ test.describe("Chart Workbench design system and layout", () => {
     await page.evaluate(() => localStorage.clear());
     await page.reload({ waitUntil: "networkidle" });
     await expect(page.locator("html")).toHaveAttribute("data-workbench-ready", "true");
-    await page.locator("[data-group=trend]").click();
+    await page.locator("[data-group=position]").click();
     await page.locator('.drawing-menu [data-start-tool="long-position"]').click();
     await clickPrimaryChartPane(page, 0.36, 0.5);
     await clickPrimaryChartPane(page, 0.36, 0.72);
@@ -331,7 +339,7 @@ test.describe("Chart Workbench design system and layout", () => {
     await page.evaluate(() => localStorage.clear());
     await page.reload({ waitUntil: "networkidle" });
     await expect(page.locator("html")).toHaveAttribute("data-workbench-ready", "true");
-    await page.locator("[data-group=annotation]").click();
+    await page.locator("[data-group=annotations]").click();
     await page.locator('.drawing-menu [data-start-tool="text"]').click();
     await clickPrimaryChartPane(page, 0.48, 0.5);
     await page.locator("[data-toolbar-settings]").click();

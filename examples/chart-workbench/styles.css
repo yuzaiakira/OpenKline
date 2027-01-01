@@ -686,7 +686,7 @@ body { background: var(--color-app-bg); }
 .heading-chevron { display: inline-flex; margin-left: 2px; color: var(--color-text-muted); vertical-align: -2px; }
 .heading-chevron .ui-icon { width: 11px; height: 11px; }
 .panel-actions { display: flex; gap: 1px; }
-.panel-actions .icon-button { width: 28px; min-width: 28px; height: 28px; color: var(--color-text-secondary); }
+.panel-actions .icon-button { width: 34px; min-width: 34px; height: 34px; color: var(--color-text-secondary); }
 .panel-toolbar { padding: 8px 10px; border-bottom-color: var(--color-border); }
 .panel-search { gap: 5px; padding: 0 7px; border-color: var(--color-border); background: var(--color-app-bg); }
 .panel-search .ui-icon { width: 13px; height: 13px; }
@@ -841,6 +841,7 @@ body { background: var(--color-app-bg); }
 }
 
 @media (max-width: 820px) {
+  .panel-actions .icon-button { width: 44px; min-width: 44px; height: 44px; }
   .left-rail { overflow: hidden; }
   .rail-groups { flex: 1 1 0; min-height: 0; }
   .rail-footer { flex: 0 1 44%; min-height: 80px; max-height: 44%; overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; scrollbar-width: none; }

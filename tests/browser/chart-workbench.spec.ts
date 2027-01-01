@@ -1251,16 +1251,18 @@ test.describe("independently designed OpenKline example", () => {
   test("renders the complete Core drawing catalog through unclipped delegated menus", async ({ page }, testInfo) => {
     await page.goto(route, { waitUntil: "networkidle" });
     await page.waitForFunction(() => Boolean(window.__openklineChartWorkbenchChart));
-    const catalog: Array<{ type: string; category: string }> = await page.evaluate(() => window.__openklineChartWorkbenchChart.getDrawingTools().filter((tool: { aliasOf?: string }) => tool.aliasOf === undefined).map((tool: { type: string; category?: string }) => ({ type: tool.type, category: tool.category ?? "trend" })));
+    const catalog: Array<{ type: string }> = await page.evaluate(() => window.__openklineChartWorkbenchChart.getDrawingTools().filter((tool: { aliasOf?: string }) => tool.aliasOf === undefined).map((tool: { type: string }) => ({ type: tool.type })));
     expect(catalog.length).toBe(96);
-    for (const category of [...new Set(catalog.map((tool) => tool.category))]) {
+    const groupByTool = new Map<string, string>();
+    const groups = await page.locator("#drawing-groups [data-group]").evaluateAll((buttons) => buttons.map((button) => (button as HTMLElement).dataset.group ?? ""));
+    for (const category of groups) {
       const group = page.locator("[data-group=\"" + category + "\"]");
       await group.click();
       const menu = page.locator("#drawing-menu-root .drawing-menu");
       await expect(menu).toBeVisible();
       expect(await menu.evaluate((element) => element.parentElement?.id)).toBe("drawing-menu-root");
       const menuTypes = await menu.locator("[data-start-tool]").evaluateAll((buttons) => buttons.map((button) => (button as HTMLElement).dataset.startTool));
-      expect(new Set(menuTypes)).toEqual(new Set(catalog.filter((tool) => tool.category === category).map((tool) => tool.type)));
+      for (const type of menuTypes) if (type !== undefined) groupByTool.set(type, category);
       const box = await menu.boundingBox();
       expect(box).not.toBeNull();
       expect(box!.x).toBeGreaterThanOrEqual(0);
@@ -1271,6 +1273,7 @@ test.describe("independently designed OpenKline example", () => {
       }
       await page.keyboard.press("Escape");
     }
+    expect(new Set(groupByTool.keys())).toEqual(new Set(catalog.map((tool) => tool.type)));
     await expect(page.locator("[data-dev-registered-count]")).toHaveText("99");
     await expect(page.locator("[data-dev-ui-count]")).toHaveText("96");
     await expect(page.locator("[data-dev-missing-ui]")).toHaveText("none");
@@ -1346,9 +1349,9 @@ test.describe("independently designed OpenKline example", () => {
       console.log(`WORKBENCH_DRAWING_CATALOG_MOUNT_FAILURE=${JSON.stringify({ state, pageErrors, consoleErrors, requestFailures })}`);
       throw error;
     }
-    const tools: Array<{ type: string; category: string; minPoints: number; maxPoints: number; anchorCreation?: string }> = await page.evaluate(() => window.__openklineChartWorkbenchChart.getDrawingTools()
+    const tools: Array<{ type: string; minPoints: number; maxPoints: number; anchorCreation?: string }> = await page.evaluate(() => window.__openklineChartWorkbenchChart.getDrawingTools()
       .filter((tool: { aliasOf?: string }) => tool.aliasOf === undefined)
-      .map((tool: { type: string; category?: string; minPoints: number; maxPoints: number; anchorCreation?: string }) => ({ type: tool.type, category: tool.category ?? "trend", minPoints: tool.minPoints, maxPoints: tool.maxPoints, anchorCreation: tool.anchorCreation })));
+      .map((tool: { type: string; minPoints: number; maxPoints: number; anchorCreation?: string }) => ({ type: tool.type, minPoints: tool.minPoints, maxPoints: tool.maxPoints, anchorCreation: tool.anchorCreation })));
     expect(tools).toHaveLength(96);
     await page.evaluate(() => {
       const chart = window.__openklineChartWorkbenchChart;
@@ -1356,6 +1359,15 @@ test.describe("independently designed OpenKline example", () => {
       chart.setDrawingKeepActive(false);
     });
     const canvas = page.locator("#chart-host canvas");
+    const groupByTool = new Map<string, string>();
+    const groups = await page.locator("#drawing-groups [data-group]").evaluateAll((buttons) => buttons.map((button) => (button as HTMLElement).dataset.group ?? ""));
+    for (const category of groups) {
+      await page.locator(`[data-group="${category}"]`).click();
+      const types = await page.locator(".drawing-menu [data-start-tool]").evaluateAll((buttons) => buttons.map((button) => (button as HTMLElement).dataset.startTool));
+      for (const type of types) if (type !== undefined) groupByTool.set(type, category);
+      await page.keyboard.press("Escape");
+    }
+    expect(new Set(groupByTool.keys())).toEqual(new Set(tools.map((tool) => tool.type)));
     const positions = await page.evaluate(() => {
       const canvas = document.querySelector<HTMLCanvasElement>("#chart-host canvas")!.getBoundingClientRect();
       const pane = window.__openklineChartWorkbenchChart.getPrimaryDrawingPaneBounds();
@@ -1366,7 +1378,9 @@ test.describe("independently designed OpenKline example", () => {
 
     for (const tool of tools) {
       await test.step(tool.type, async () => {
-        await page.locator(`[data-group="${tool.category}"]`).click();
+        const category = groupByTool.get(tool.type);
+        expect(category, `missing rendered drawing group for ${tool.type}`).toBeDefined();
+        await page.locator(`[data-group="${category}"]`).click();
         await page.locator(`.drawing-menu [data-start-tool="${tool.type}"]`).click();
         await expect.poll(() => page.evaluate(() => window.__openklineChartWorkbenchChart.getActiveDrawingTool())).toBe(tool.type);
         if (tool.anchorCreation === "freehand") {

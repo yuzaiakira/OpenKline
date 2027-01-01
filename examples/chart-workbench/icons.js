@@ -8,3 +8,9 @@ export {
   iconForTool,
   iconRegistryCss,
 } from "../../dist/src/design-system/icon-registry.js";
+export {
+  buildDrawingToolCatalog,
+  drawingToolGroupLabel,
+  filterDrawingToolCatalog,
+  listDrawingToolGroups,
+} from "../../dist/src/design-system/drawing-catalog.js";
