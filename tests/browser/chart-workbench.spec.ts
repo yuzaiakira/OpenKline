@@ -55,6 +55,25 @@ test.describe("independently designed OpenKline example", () => {
     }))).toEqual({ chartType: "line", lineVisible: true, candlesVisible: false });
   });
 
+  test("crosshair indicator readouts reuse cached workspace metadata", async ({ page }) => {
+    await page.goto(route, { waitUntil: "networkidle" });
+    await page.waitForFunction(() => Boolean(window.__openklineChartWorkbenchChart));
+    const result = await page.evaluate(() => {
+      const chart = window.__openklineChartWorkbenchChart;
+      const original = chart.serializeWorkspace.bind(chart);
+      let serializationCalls = 0;
+      chart.serializeWorkspace = (...args: unknown[]) => {
+        serializationCalls += 1;
+        return original(...args);
+      };
+      const times = window.__openklineDemo.candles.slice(-8).map((candle) => candle.time);
+      for (const time of times) chart.setCrosshairAtTime(time);
+      return { serializationCalls, readout: document.querySelector("#crosshair-readout")?.textContent ?? "" };
+    });
+    expect(result.serializationCalls).toBe(0);
+    expect(result.readout).not.toBe("");
+  });
+
   test("renders the engine-backed experimental Step Line and High-Low styles without changing raw data", async ({ page }) => {
     await page.goto(route, { waitUntil: "networkidle" });
     const rawBefore = await page.evaluate(() => window.__openklineChartWorkbenchChart.getData());

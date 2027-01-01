@@ -94,6 +94,7 @@ const runtime = {
   candles: [],
   series: {},
   indicatorApis: new Map(),
+  indicatorWorkspace: null,
   activeTool: null,
   crosshair: null,
   query: "",
@@ -789,7 +790,7 @@ function updateSummary() {
   const instrumentMark = $("#chart-instrument-mark");
   if (instrumentMark instanceof HTMLElement) instrumentMark.innerHTML = icon(iconForInstrument(info.category), "chart-instrument-icon");
   const sessionBadge = $("#chart-session-badge");
-  if (sessionBadge instanceof HTMLElement) sessionBadge.textContent = info.category === "Stock" ? "EXTENDED" : "LOCAL SESSION";
+  if (sessionBadge instanceof HTMLElement) sessionBadge.textContent = "SIMULATED";
   $("#chart-feed-badge").textContent = "LOCAL DATA";
   $("#chart-last").textContent = formatPrice(current.close, state.symbol);
   $("#chart-sell-price").textContent = formatPrice(current.close, state.symbol);
@@ -947,7 +948,7 @@ function updateCrosshair(event) {
     return;
   }
   readout.hidden = false;
-  const candle = runtime.candles.find((item) => item.time === event.time) ?? runtime.candles.reduce((closest, item) => Math.abs(item.time - event.time) < Math.abs(closest.time - event.time) ? item : closest, runtime.candles[0]);
+  const candle = nearestCandleByTime(runtime.candles, event.time);
   if (candle === undefined) return;
   $("#chart-ohlc").textContent = candleOhlcReadout(candle);
   updateVolumeOverlay(candle);
@@ -955,11 +956,31 @@ function updateCrosshair(event) {
   if (state.bottomPanelOpen) renderBottomPanel();
 }
 
+function nearestCandleByTime(candles, target) {
+  if (candles.length === 0 || !Number.isFinite(target)) return undefined;
+  let low = 0;
+  let high = candles.length;
+  while (low < high) {
+    const middle = (low + high) >>> 1;
+    const candle = candles[middle];
+    if (candle !== undefined && candle.time < target) low = middle + 1;
+    else high = middle;
+  }
+  if (low === 0) return candles[0];
+  if (low >= candles.length) return candles[candles.length - 1];
+  const previous = candles[low - 1];
+  const next = candles[low];
+  if (previous === undefined) return next;
+  if (next === undefined) return previous;
+  return target - previous.time <= next.time - target ? previous : next;
+}
+
 function renderIndicatorLegend() {
   const host = $("#chart-indicator-legend");
   const chart = runtime.chart;
   if (host === null || chart === null) return;
-  const indicators = chart.serializeWorkspace().indicators;
+  const indicators = runtime.indicatorWorkspace ?? chart.serializeWorkspace().indicators;
+  runtime.indicatorWorkspace = indicators;
   const items = [];
   for (const indicator of indicators) {
     const definition = INDICATORS.find((item) => item.id === indicator.indicatorId);
@@ -994,6 +1015,7 @@ function initializeChart(savedChart) {
     interaction: { wheelZoom: true, pointerPan: true, crosshair: true, keyboardShortcuts: true },
   });
   runtime.chart = chart;
+  runtime.indicatorWorkspace = null;
   globalThis.__openklineDemo = {
     get chart() { return runtime.chart; },
     get chartStyleSelector() { return runtime.chartStyleSelector; },
@@ -1078,6 +1100,7 @@ function initializeChart(savedChart) {
 function syncIndicatorState() {
   if (runtime.chart === null) return;
   const document = runtime.chart.serializeWorkspace();
+  runtime.indicatorWorkspace = document.indicators;
   state.indicators = document.indicators.map((item) => ({ instanceId: item.id, indicatorId: item.indicatorId, parameters: item.parameters }));
   scheduleSave();
 }

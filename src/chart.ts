@@ -4179,7 +4179,7 @@ export class Chart {
         ...(series.title === undefined ? {} : { title: series.title }),
         value: nearest === null
           ? null
-          : series.data.find((point) => point.time === nearest) ?? null,
+          : seriesPointAtTime(series.data, nearest) ?? null,
       }));
     } else if (
       x !== null
@@ -4205,7 +4205,7 @@ export class Chart {
         ...(series.title === undefined ? {} : { title: series.title }),
         value: nearest === null
           ? null
-          : series.data.find((point) => point.time === nearest) ?? null,
+          : seriesPointAtTime(series.data, nearest) ?? null,
       }));
     }
     this.emit("crosshairMove", event);
@@ -6322,7 +6322,35 @@ function cloneSessionReferenceResult(result: SessionReferenceResult): SessionRef
 
 function nearestTime(times: readonly number[], target: number): number | null {
   if (times.length === 0 || !Number.isFinite(target)) return null;
-  return times.reduce((nearest, time) => Math.abs(time - target) < Math.abs(nearest - target) ? time : nearest, times[0] ?? target);
+  let low = 0;
+  let high = times.length;
+  while (low < high) {
+    const middle = (low + high) >>> 1;
+    const time = times[middle];
+    if (time !== undefined && time < target) low = middle + 1;
+    else high = middle;
+  }
+  if (low === 0) return times[0] ?? null;
+  if (low >= times.length) return times[times.length - 1] ?? null;
+  const previous = times[low - 1];
+  const next = times[low];
+  if (previous === undefined) return next ?? null;
+  if (next === undefined) return previous;
+  return target - previous <= next - target ? previous : next;
+}
+
+/** Find the first matching timestamp without scanning a full historical series. */
+function seriesPointAtTime<T extends { readonly time: number }>(points: readonly T[], target: number): T | undefined {
+  let low = 0;
+  let high = points.length;
+  while (low < high) {
+    const middle = (low + high) >>> 1;
+    const point = points[middle];
+    if (point !== undefined && point.time < target) low = middle + 1;
+    else high = middle;
+  }
+  const point = points[low];
+  return point?.time === target ? point : undefined;
 }
 
 function normalizeFootprintDisplay(value: FootprintDisplayOptions): Required<FootprintDisplayOptions> {

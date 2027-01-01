@@ -1025,6 +1025,8 @@ body { font-size: var(--ok-type-size-sm); }
 .bottom-toolbar { height: var(--ok-component-bottom-bar-height); }
 .bottom-button { min-height: var(--ok-component-control-height); }
 .chart-watermark { inset-inline-end: 22px; inset-inline-start: auto; }
+.chart-quote-badges { display: none; }
+.chart-volume-overlay { top: auto; bottom: 70px; inset-inline-start: 14px; inset-inline-end: auto; }
 .panel-search:focus-within, .field-label input:focus-visible, .field-label select:focus-visible { border-color: var(--color-accent); }
 
 @media (max-width: 820px) {

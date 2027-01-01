@@ -36,6 +36,7 @@ export class CanvasRenderer implements ChartRenderer {
   private baseFrame: ImageData | null = null;
   private baseFrameWidth = 0;
   private baseFrameHeight = 0;
+  private tooltipDateFormatter: { key: string; formatter: Intl.DateTimeFormat } | null = null;
   private theme: ChartTheme | null = null;
   private disposed = false;
 
@@ -99,6 +100,7 @@ export class CanvasRenderer implements ChartRenderer {
     this.baseFrame = null;
     this.baseFrameWidth = 0;
     this.baseFrameHeight = 0;
+    this.tooltipDateFormatter = null;
     if (this.canvas !== null) {
       this.canvas.width = 0;
       this.canvas.height = 0;
@@ -144,7 +146,7 @@ export class CanvasRenderer implements ChartRenderer {
       const scale = scales.get(pane.id);
       if (scale === undefined) continue;
       const axisLabelFormat = series.find((item) => item.style.axisLabelFormat !== undefined)?.style.axisLabelFormat;
-      if (this.layer !== "foreground") this.drawGrid(context, pane, scale, timeScale, theme, options, axisLabelFormat);
+      if (this.layer !== "foreground") this.drawGrid(context, pane, scale, timeScale, theme, options, axisLabelFormat, devicePixelRatio);
       context.save();
       context.beginPath();
       context.rect(pane.left, pane.top, pane.right - pane.left, pane.bottom - pane.top);
@@ -236,8 +238,9 @@ export class CanvasRenderer implements ChartRenderer {
     const context = canvas.getContext("2d");
     if (context === null) throw new Error("CanvasRenderingContext2D is unavailable");
     context.setTransform(size.devicePixelRatio, 0, 0, size.devicePixelRatio, 0, 0);
-    this.drawCrosshair(context, crosshair, coordinates.panes, theme);
-    this.drawTooltip(context, data, timeScale, crosshair, coordinates.panes, coordinates.priceScales, theme, options);
+    this.drawCrosshair(context, crosshair, coordinates.panes, theme, size.devicePixelRatio);
+    this.drawTooltip(context, data, timeScale, crosshair, coordinates.panes, coordinates.priceScales, size, theme, options);
+    this.drawCrosshairScaleLabels(context, data, timeScale, crosshair, coordinates.panes, coordinates.priceScales, size, theme, options);
   }
 
   private captureBaseFrame(): void {
@@ -260,36 +263,56 @@ export class CanvasRenderer implements ChartRenderer {
     }
   }
 
-  private drawGrid(context: CanvasRenderingContext2D, pane: PaneBounds, scale: PriceScale, timeScale: TimeScale, theme: ChartTheme, options: RenderOptions, axisLabelFormat: AxisLabelFormat | undefined): void {
+  private drawGrid(context: CanvasRenderingContext2D, pane: PaneBounds, scale: PriceScale, timeScale: TimeScale, theme: ChartTheme, options: RenderOptions, axisLabelFormat: AxisLabelFormat | undefined, dpr: number): void {
+    context.save();
     context.strokeStyle = theme.grid;
     context.fillStyle = theme.text;
-    context.lineWidth = 1;
-    context.font = "11px system-ui, sans-serif";
+    context.lineWidth = devicePixelStrokeWidth(1, dpr);
+    context.font = "500 11px system-ui, sans-serif";
     const axisOnRight = options.priceScale.axisPosition === "right";
     context.textAlign = axisOnRight ? "left" : "right";
     context.textBaseline = "middle";
-    context.setLineDash([1, 4]);
     const maximumTickCount = pane.id === "main" ? options.priceScale.axisTickCount ?? 8 : 8;
-    for (const tick of scale.getTicks(options.pricePrecision, maximumTickCount)) {
+    const priceTicks = scale.getTicks(options.pricePrecision, maximumTickCount);
+    for (let index = 0; index < priceTicks.length; index += 1) {
+      const tick = priceTicks[index];
+      if (tick === undefined) continue;
       const y = scale.yForPrice(tick.price);
       if (!Number.isFinite(y) || y < pane.top - 1 || y > pane.bottom + 1) continue;
+      const major = index % 2 === 0 || index === priceTicks.length - 1;
+      context.globalAlpha = major ? 0.48 : 0.25;
+      context.setLineDash(major ? [] : [1, 4]);
       context.beginPath();
-      context.moveTo(pane.left, y + 0.5);
-      context.lineTo(pane.right, y + 0.5);
+      const alignedY = alignStrokeCenter(y, dpr, 1);
+      context.moveTo(pane.left, alignedY);
+      context.lineTo(pane.right, alignedY);
       context.stroke();
       if (pane.id !== "main" || options.priceScale.axisVisible) {
+        context.globalAlpha = 0.82;
         context.fillText(axisLabelFormat === "compact" ? formatCompactAxisLabel(tick.price) : tick.label, axisOnRight ? pane.right + 8 : pane.left - 8, y);
+        context.globalAlpha = 0.54;
+        context.setLineDash([]);
+        context.beginPath();
+        const edgeX = axisOnRight ? pane.right : pane.left;
+        const tickEnd = edgeX + (axisOnRight ? 4 : -4);
+        context.moveTo(alignStrokeCenter(edgeX, dpr, 1), alignedY);
+        context.lineTo(alignStrokeCenter(tickEnd, dpr, 1), alignedY);
+        context.stroke();
       }
     }
-    for (const tick of timeScale.getTicks({ locale: options.locale, timeZone: options.timeZone })) {
+    const timeTicks = timeScale.getTicks({ locale: options.locale, timeZone: options.timeZone });
+    context.globalAlpha = 0.25;
+    context.setLineDash([1, 5]);
+    for (const tick of timeTicks) {
       const x = timeScale.xForTime(tick.time);
       if (!Number.isFinite(x) || x < pane.left - 1 || x > pane.right + 1) continue;
       context.beginPath();
-      context.moveTo(Math.round(x) + 0.5, pane.top);
-      context.lineTo(Math.round(x) + 0.5, pane.bottom);
+      const alignedX = alignStrokeCenter(x, dpr, 1);
+      context.moveTo(alignedX, pane.top);
+      context.lineTo(alignedX, pane.bottom);
       context.stroke();
     }
-    context.setLineDash([]);
+    context.restore();
   }
 
   private drawCandles(context: CanvasRenderingContext2D, candles: readonly Candle[], timeScale: TimeScale, scale: PriceScale, pane: PaneBounds, theme: ChartTheme, style: SeriesSnapshot["style"], scaleReferencePrice?: number, applyLod = true, source?: CandleLodSource, mode: ReturnType<typeof getSeriesSnapshotExperimentalMode> = "standard", dpr = 1): void {
@@ -694,28 +717,38 @@ export class CanvasRenderer implements ChartRenderer {
   }
 
   private drawTimeLabels(context: CanvasRenderingContext2D, timeScale: TimeScale, pane: PaneBounds, theme: ChartTheme, options: RenderOptions): void {
+    context.save();
     context.fillStyle = theme.text;
-    context.font = "12px system-ui, sans-serif";
+    context.font = "500 11px system-ui, sans-serif";
     context.textAlign = "center";
     context.textBaseline = "top";
     const ticks = timeScale.getTicks({ locale: options.locale, timeZone: options.timeZone })
       .map((tick) => ({ ...tick, x: timeScale.xForTime(tick.time) }))
       .sort((left, right) => left.x - right.x);
+    const dayFormatter = new Intl.DateTimeFormat(options.locale, { year: "numeric", month: "2-digit", day: "2-digit", timeZone: options.timeZone });
     let rightmostLabel = Number.NEGATIVE_INFINITY;
     let previousLabel: string | undefined;
+    let previousDay: string | undefined;
     for (const tick of ticks) {
       if (tick.label === previousLabel) continue;
       previousLabel = tick.label;
+      const day = dayFormatter.format(new Date(tick.time));
+      const dayBoundary = previousDay !== undefined && day !== previousDay;
+      previousDay = day;
       const width = context.measureText(tick.label).width;
       const placement = fitCanvasLabelToBounds(tick.x, width, pane.left, pane.right);
       if (placement === null || placement.left < rightmostLabel + 8) continue;
+      context.fillStyle = theme.text;
+      context.globalAlpha = dayBoundary ? 0.9 : 0.72;
+      context.font = `${dayBoundary ? "600" : "500"} 11px system-ui, sans-serif`;
       context.textAlign = placement.align;
       context.fillText(tick.label, placement.x, pane.bottom + 8);
       rightmostLabel = placement.right;
     }
+    context.restore();
   }
 
-  private drawCrosshair(context: CanvasRenderingContext2D, crosshair: { x: number; y: number }, panes: readonly PaneBounds[], theme: ChartTheme): void {
+  private drawCrosshair(context: CanvasRenderingContext2D, crosshair: { x: number; y: number }, panes: readonly PaneBounds[], theme: ChartTheme, dpr: number): void {
     const first = panes[0];
     const last = panes[panes.length - 1];
     if (first === undefined || last === undefined) return;
@@ -724,27 +757,32 @@ export class CanvasRenderer implements ChartRenderer {
     context.rect(first.left, first.top, first.right - first.left, last.bottom - first.top);
     context.clip();
     context.strokeStyle = theme.crosshair;
+    context.lineWidth = devicePixelStrokeWidth(1, dpr);
     context.setLineDash([4, 4]);
+    const alignedX = alignStrokeCenter(crosshair.x, dpr, 1);
     context.beginPath();
-    context.moveTo(Math.round(crosshair.x) + 0.5, first.top);
-    context.lineTo(Math.round(crosshair.x) + 0.5, last.bottom);
+    context.moveTo(alignedX, first.top);
+    context.lineTo(alignedX, last.bottom);
     const activePane = panes.find((pane) => crosshair.y >= pane.top && crosshair.y <= pane.bottom);
     if (activePane !== undefined) {
-      context.moveTo(activePane.left, Math.round(crosshair.y) + 0.5);
-      context.lineTo(activePane.right, Math.round(crosshair.y) + 0.5);
+      const alignedY = alignStrokeCenter(crosshair.y, dpr, 1);
+      context.moveTo(activePane.left, alignedY);
+      context.lineTo(activePane.right, alignedY);
     }
     context.stroke();
     context.setLineDash([]);
     context.restore();
   }
 
-  private drawTooltip(context: CanvasRenderingContext2D, data: RendererDataSnapshot, timeScale: TimeScale, crosshair: { x: number; y: number }, panes: readonly PaneBounds[], scales: ReadonlyMap<string, PriceScale>, theme: ChartTheme, options: RenderOptions): void {
+  private drawTooltip(context: CanvasRenderingContext2D, data: RendererDataSnapshot, timeScale: TimeScale, crosshair: { x: number; y: number }, panes: readonly PaneBounds[], scales: ReadonlyMap<string, PriceScale>, size: { height: number }, theme: ChartTheme, options: RenderOptions): void {
     const time = nearestTime(data.times, timeScale.timeForX(crosshair.x));
     if (time === null) return;
-    const formatter = new Intl.DateTimeFormat(options.locale, { dateStyle: "short", timeStyle: "short", timeZone: options.timeZone });
+    const formatter = this.getTooltipDateFormatter(options);
     const lines = [formatter.format(new Date(time))];
+    const activePane = panes.find((pane) => crosshair.y >= pane.top && crosshair.y <= pane.bottom) ?? panes[0];
+    if (activePane === undefined) return;
     for (const series of data.series) {
-      const value = series.data.find((point) => point.time === time);
+      const value = findPointAtTime(series.data, time);
       if (value === undefined) continue;
       const scale = scales.get(series.paneId);
       const rawPrice = isCandle(value) ? value.close : value.value;
@@ -754,14 +792,13 @@ export class CanvasRenderer implements ChartRenderer {
       const text = scale?.formatPrice(displayPrice, options.pricePrecision) ?? displayPrice.toFixed(options.pricePrecision);
       lines.push(`${series.title ?? series.id}: ${text}`);
     }
-    const activePane = panes.find((pane) => crosshair.y >= pane.top && crosshair.y <= pane.bottom) ?? panes[0];
-    if (activePane === undefined) return;
-    const boxWidth = Math.min(240, Math.max(120, ...lines.map((line) => context.measureText(line).width + 20)));
-    const boxHeight = lines.length * 16 + 12;
+    const boxWidth = Math.min(280, Math.max(128, ...lines.map((line) => context.measureText(line).width + 20)));
+    const boxHeight = lines.length * 17 + 12;
     const x = crosshair.x + boxWidth + 8 < activePane.right ? crosshair.x + 8 : crosshair.x - boxWidth - 8;
-    const y = Math.max(activePane.top, Math.min(activePane.bottom - boxHeight, crosshair.y - boxHeight - 8));
+    const y = Math.max(0, Math.min(size.height - boxHeight, crosshair.y - boxHeight - 8));
+    context.save();
     context.fillStyle = theme.background;
-    context.globalAlpha = 0.94;
+    context.globalAlpha = 0.96;
     context.fillRect(x, y, boxWidth, boxHeight);
     context.globalAlpha = 1;
     context.strokeStyle = theme.border;
@@ -769,7 +806,61 @@ export class CanvasRenderer implements ChartRenderer {
     context.fillStyle = theme.text;
     context.textAlign = "left";
     context.textBaseline = "top";
-    lines.forEach((line, index) => context.fillText(line, x + 8, y + 6 + index * 16));
+    lines.forEach((line, index) => {
+      context.globalAlpha = index === 0 ? 0.96 : 0.84;
+      context.font = `${index === 0 ? "600" : "500"} 11px system-ui, sans-serif`;
+      context.fillText(line, x + 8, y + 6 + index * 17, boxWidth - 16);
+    });
+    context.restore();
+  }
+
+  private drawCrosshairScaleLabels(context: CanvasRenderingContext2D, data: RendererDataSnapshot, timeScale: TimeScale, crosshair: { x: number; y: number }, panes: readonly PaneBounds[], scales: ReadonlyMap<string, PriceScale>, size: { width: number; height: number; devicePixelRatio: number }, theme: ChartTheme, options: RenderOptions): void {
+    const activePane = panes.find((pane) => crosshair.y >= pane.top && crosshair.y <= pane.bottom);
+    if (activePane === undefined || crosshair.x < activePane.left || crosshair.x > activePane.right) return;
+    const scale = scales.get(activePane.id);
+    if (scale === undefined) return;
+    const rawPrice = scale.priceForY(crosshair.y);
+    if (!Number.isFinite(rawPrice)) return;
+    const price = scale.formatPrice(rawPrice, options.pricePrecision);
+    const axisOnRight = options.priceScale.axisPosition === "right";
+    context.save();
+    context.font = "600 11px system-ui, sans-serif";
+    const labelHeight = 19;
+    const labelWidth = context.measureText(price).width + 16;
+    const labelX = axisOnRight ? activePane.right + 2 : activePane.left - labelWidth - 2;
+    const labelY = Math.max(activePane.top, Math.min(activePane.bottom - labelHeight, crosshair.y - labelHeight / 2));
+    context.fillStyle = theme.crosshair;
+    context.fillRect(labelX, labelY, labelWidth, labelHeight);
+    context.fillStyle = theme.background;
+    context.font = "600 11px system-ui, sans-serif";
+    context.textAlign = "left";
+    context.textBaseline = "middle";
+    context.fillText(price, labelX + 7, labelY + labelHeight / 2);
+
+    const time = nearestTime(data.times, timeScale.timeForX(crosshair.x));
+    if (time !== null) {
+      const timePane = panes[panes.length - 1] ?? activePane;
+      const timeLabel = this.getTooltipDateFormatter(options).format(new Date(time));
+      const timeWidth = Math.min(context.measureText(timeLabel).width + 16, timePane.right - timePane.left);
+      const timeLeft = Math.max(timePane.left, Math.min(timePane.right - timeWidth, crosshair.x - timeWidth / 2));
+      const top = Math.min(size.height - labelHeight - 1, timePane.bottom + 5);
+      if (timeWidth > 0 && top > timePane.bottom - 1) {
+        context.fillStyle = theme.crosshair;
+        context.fillRect(timeLeft, top, timeWidth, labelHeight);
+        context.fillStyle = theme.background;
+        context.textAlign = "center";
+        context.fillText(timeLabel, timeLeft + timeWidth / 2, top + labelHeight / 2, Math.max(1, timeWidth - 8));
+      }
+    }
+    context.restore();
+  }
+
+  private getTooltipDateFormatter(options: RenderOptions): Intl.DateTimeFormat {
+    const key = `${options.locale}|${options.timeZone}`;
+    if (this.tooltipDateFormatter?.key === key) return this.tooltipDateFormatter.formatter;
+    const formatter = new Intl.DateTimeFormat(options.locale, { dateStyle: "short", timeStyle: "short", timeZone: options.timeZone });
+    this.tooltipDateFormatter = { key, formatter };
+    return formatter;
   }
 }
 
@@ -887,5 +978,32 @@ function getPointLodSource(series: SeriesSnapshot): PointLodSource | undefined {
 
 function nearestTime(times: readonly number[], target: number): number | null {
   if (times.length === 0 || !Number.isFinite(target)) return null;
-  return times.reduce((nearest, time) => Math.abs(time - target) < Math.abs(nearest - target) ? time : nearest, times[0] ?? target);
+  let low = 0;
+  let high = times.length;
+  while (low < high) {
+    const middle = (low + high) >>> 1;
+    const time = times[middle];
+    if (time !== undefined && time < target) low = middle + 1;
+    else high = middle;
+  }
+  if (low === 0) return times[0] ?? null;
+  if (low >= times.length) return times[times.length - 1] ?? null;
+  const previous = times[low - 1];
+  const next = times[low];
+  if (previous === undefined) return next ?? null;
+  if (next === undefined) return previous;
+  return target - previous <= next - target ? previous : next;
+}
+
+function findPointAtTime(points: readonly SeriesPoint[], time: number): SeriesPoint | undefined {
+  let low = 0;
+  let high = points.length;
+  while (low < high) {
+    const middle = (low + high) >>> 1;
+    const point = points[middle];
+    if (point !== undefined && point.time < time) low = middle + 1;
+    else high = middle;
+  }
+  const point = points[low];
+  return point?.time === time ? point : undefined;
 }

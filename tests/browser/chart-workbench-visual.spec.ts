@@ -14,20 +14,13 @@ async function assertWorkspace(page: import("@playwright/test").Page, theme: "da
   await expect(page.locator("#toolbar-timeframe")).toHaveText("1D");
   await expect(page.locator("#chart-exchange")).toContainText("1D");
   await expect(page.locator("#chart-instrument-mark svg")).toHaveCount(1);
-  await expect(page.locator("#chart-session-badge")).toHaveText("EXTENDED");
+  await expect(page.locator("#chart-session-badge")).toHaveText("SIMULATED");
   await expect(page.locator("#chart-feed-badge")).toHaveText("LOCAL DATA");
   await expect(page.locator("#toolbar-exchange")).toBeHidden();
   await expect(page.locator("#save-button .save-label")).toHaveText("Save");
   await expect(page.locator("#save-menu-button")).toHaveAttribute("aria-haspopup", "menu");
   await expect(page.locator("#status-bars")).toHaveText("160 bars · 1D");
-  if (await page.evaluate(() => innerWidth > 500)) {
-    await expect(page.locator("#chart-quote-badges")).toBeVisible();
-    const localPrice = await page.locator("#chart-last").innerText();
-    await expect(page.locator("#chart-sell-price")).toHaveText(localPrice);
-    await expect(page.locator("#chart-buy-price")).toHaveText(localPrice);
-  } else {
-    await expect(page.locator("#chart-quote-badges")).toBeHidden();
-  }
+  await expect(page.locator("#chart-quote-badges")).toBeHidden();
   const diagnostics = await page.evaluate(() => {
     const root = document.documentElement;
     return {

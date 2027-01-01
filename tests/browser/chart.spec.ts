@@ -859,6 +859,33 @@ test("chart destroy detaches the canvas and releases its pixel backing store", a
   expect(result.after.hostCanvasCount).toBe(0);
 });
 
+test("crosshair nearest-time lookup keeps earlier-bar tie behavior and matching series values", async ({ page }) => {
+  await page.goto("/examples/vanilla/index.html");
+  const result = await page.evaluate(async () => {
+    const moduleUrl = new URL("/dist/src/index.js", location.href).href;
+    const { createChart } = await import(moduleUrl);
+    const host = document.createElement("div");
+    host.style.width = "640px";
+    host.style.height = "320px";
+    document.body.append(host);
+    const chart = createChart(host, { autoSize: false, width: 640, height: 320 });
+    const firstTime = Date.UTC(2026, 0, 1);
+    chart.setData([
+      { time: firstTime, open: 10, high: 12, low: 9, close: 11, volume: 20 },
+      { time: firstTime + 2_000, open: 11, high: 14, low: 10, close: 13, volume: 25 },
+    ]);
+    let event: { time: number | null; series: Array<{ value: { close?: number } | null }> } | null = null;
+    chart.subscribe("crosshairMove", (value: unknown) => { event = value as typeof event; });
+    const resolved = chart.setCrosshairAtTime(firstTime + 1_000);
+    const captured = event as { time: number | null; series: Array<{ value: { close?: number } | null }> } | null;
+    const result = { resolved, time: captured?.time ?? null, close: captured?.series[0]?.value?.close ?? null };
+    chart.destroy();
+    host.remove();
+    return result;
+  });
+  expect(result).toEqual({ resolved: Date.UTC(2026, 0, 1), time: Date.UTC(2026, 0, 1), close: 11 });
+});
+
 function sourceLengthForReplay(): number {
   return 80;
 }
