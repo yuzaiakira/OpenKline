@@ -17,10 +17,11 @@ import { ChartCrosshairStore } from "../chart-crosshair-store";
 import { TrustedPluginPanel } from "../trusted-plugin-panel";
 import { useChartCrosshair } from "../chart-crosshair-hook";
 import styles from "./terminal.module.css";
+import { chartPresentationTheme, chartSeriesPalette } from "../chart-presentation-theme";
 import { TerminalMultiChart, type TerminalPanelConfig } from "./terminal-multi-chart";
 import { ChartStyleSelectorHost } from "../chart-style-selector-host";
 import { applicationDirection, applicationText, type ApplicationLocale } from "../application-locale";
-import { buildCandles, DEFAULT_SYMBOL, DEFAULT_TIMEFRAME, financialSettingsFor, formatPrice, linePoints, quoteFor, registryChartStyle, seriesStyleFor, settingsForStyle, symbolInfo, SYMBOLS, terminalChartType, TIMEFRAMES, volumePoints, type ChartType, type Timeframe } from "./terminal-data";
+import { buildCandles, DEFAULT_SYMBOL, DEFAULT_TIMEFRAME, financialSettingsFor, formatFinancialNumber, formatPrice, linePoints, quoteFor, registryChartStyle, seriesStyleFor, settingsForStyle, symbolInfo, SYMBOLS, terminalChartType, TIMEFRAMES, volumePoints, type ChartType, type Timeframe } from "./terminal-data";
 import {
   DEFAULT_SHORTCUT_MAP,
   DEFAULT_TOOLBAR_ORDER,
@@ -40,6 +41,7 @@ import {
 type ThemeName = "dark" | "light";
 type DockTab = "script" | "strategy" | "replay" | "paper" | "analytics";
 type SidebarTab = "watchlist" | "details" | "alerts" | "objects";
+const SIDEBAR_TABS: readonly SidebarTab[] = ["watchlist", "details", "alerts", "objects"];
 type MenuName = "symbol" | "indicators" | "layout" | null;
 
 interface SeriesController {
@@ -57,24 +59,25 @@ interface TerminalSeries {
   volume?: SeriesController;
 }
 
-function TerminalOhlcReadout({ store, symbol, latestCandle, lastPrice, positive }: {
+function TerminalOhlcReadout({ store, symbol, latestCandle, lastPrice, positive, locale }: {
   readonly store: ChartCrosshairStore;
   readonly symbol: string;
   readonly latestCandle: Candle | undefined;
   readonly lastPrice: number;
   readonly positive: boolean;
+  readonly locale: ApplicationLocale;
 }) {
   const crosshair = useChartCrosshair(store);
   const value = crosshair?.series.find((item) => item.id === "terminal-price")?.value;
   const candle = value !== null && value !== undefined && "open" in value ? value : undefined;
-  return <div className={styles.ohlcLegend} aria-live="polite"><span>O <strong>{formatPrice(candle?.open ?? latestCandle?.open ?? lastPrice, symbol)}</strong></span><span>H <strong>{formatPrice(candle?.high ?? latestCandle?.high ?? lastPrice, symbol)}</strong></span><span>L <strong>{formatPrice(candle?.low ?? latestCandle?.low ?? lastPrice, symbol)}</strong></span><span>C <strong className={positive ? styles.upText : styles.downText}>{formatPrice(crosshair?.price ?? lastPrice, symbol)}</strong></span></div>;
+  return <div className={styles.ohlcLegend} aria-live="polite"><span>O <strong>{formatPrice(candle?.open ?? latestCandle?.open ?? lastPrice, symbol, locale)}</strong></span><span>H <strong>{formatPrice(candle?.high ?? latestCandle?.high ?? lastPrice, symbol, locale)}</strong></span><span>L <strong>{formatPrice(candle?.low ?? latestCandle?.low ?? lastPrice, symbol, locale)}</strong></span><span>C <strong className={positive ? styles.upText : styles.downText}>{formatPrice(crosshair?.price ?? lastPrice, symbol, locale)}</strong></span></div>;
 }
 
-function TerminalCrosshairTime({ store }: { readonly store: ChartCrosshairStore }) {
+function TerminalCrosshairTime({ store, locale }: { readonly store: ChartCrosshairStore; readonly locale: ApplicationLocale }) {
   const crosshair = useChartCrosshair(store);
   const chartTime = crosshair?.time === null || crosshair?.time === undefined
     ? "Live sample"
-    : new Date(crosshair.time).toLocaleString("en-US", { dateStyle: "medium", timeStyle: "short" });
+    : new Date(crosshair.time).toLocaleString(locale, { dateStyle: "medium", timeStyle: "short", timeZone: "UTC" });
   return <span>{chartTime}</span>;
 }
 
@@ -197,9 +200,9 @@ const TOOLBAR_TOOL_LABELS: Readonly<Record<ToolbarToolId, string>> = {
 };
 
 const DRAWING_STYLE_PRESETS: Readonly<Record<string, DrawingStyle>> = {
-  default: { color: "#5b8cff", lineWidth: 2, visible: true, locked: false },
-  support: { color: "#22c55e", lineWidth: 2, visible: true, locked: false },
-  risk: { color: "#ef4444", lineWidth: 2, visible: true, locked: false },
+  default: { color: chartSeriesPalette("dark").accent, lineWidth: 2, visible: true, locked: false },
+  support: { color: chartSeriesPalette("dark").up, lineWidth: 2, visible: true, locked: false },
+  risk: { color: chartSeriesPalette("dark").down, lineWidth: 2, visible: true, locked: false },
 };
 
 const CHART_SERIES_IDS = ["terminal-price", "terminal-ohlc", "terminal-hollow", "terminal-heikin", "terminal-line", "terminal-area", "terminal-baseline"] as const;
@@ -253,7 +256,7 @@ function buildStressCatalog(size: number): StressInstrument[] {
   }));
 }
 
-function TerminalStressWatchlist({ records, query, onSelect }: { readonly records: readonly StressInstrument[]; readonly query: string; readonly onSelect: (symbol: string) => void }): ReactNode {
+function TerminalStressWatchlist({ records, query, locale, onSelect }: { readonly records: readonly StressInstrument[]; readonly query: string; readonly locale: ApplicationLocale; readonly onSelect: (symbol: string) => void }): ReactNode {
   const [scrollTop, setScrollTop] = useState(0);
   const [activeIndex, setActiveIndex] = useState(0);
   const [quoteTick, setQuoteTick] = useState(0);
@@ -294,9 +297,9 @@ function TerminalStressWatchlist({ records, query, onSelect }: { readonly record
         const positive = percent >= 0;
         return <div className={styles.watchlistRowWrap} key={record.symbol} style={{ position: "absolute", insetInline: 0, top: index * rowHeight, height: rowHeight }}>
           <button type="button" data-stress-index={index} data-stress-symbol={record.symbol} aria-selected={activeIndex === index} className={`${styles.watchlistRow} ${activeIndex === index ? styles.watchlistSelected : ""}`} onClick={() => { setActiveIndex(index); onSelect(record.symbol); }} onKeyDown={(event) => { if (event.key === "ArrowDown") { event.preventDefault(); focusIndex(index + 1); } else if (event.key === "ArrowUp") { event.preventDefault(); focusIndex(index - 1); } else if (event.key === "Enter" || event.key === " ") { event.preventDefault(); onSelect(record.symbol); } }}>
-            <span className={styles.watchSymbol}><strong>{record.symbol}</strong><small>{record.name}</small></span>
-            <span className={styles.watchLast}>{last.toFixed(2)}</span>
-            <span className={positive ? styles.upText : styles.downText}>{positive ? "+" : ""}{percent.toFixed(2)}%</span>
+            <span className={styles.watchSymbol}><strong><bdi dir="ltr">{record.symbol}</bdi></strong><small>{record.name}</small></span>
+            <span className={styles.watchLast}>{formatPrice(last, record.symbol, locale)}</span>
+            <span className={positive ? styles.upText : styles.downText}>{positive ? "+" : ""}{formatFinancialNumber(percent, locale)}%</span>
           </button>
           <span aria-hidden="true" />
         </div>;
@@ -360,6 +363,7 @@ export default function TerminalClient() {
   const [symbolQuery, setSymbolQuery] = useState("");
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [sidebarTab, setSidebarTab] = useState<SidebarTab>("watchlist");
+  const sidebarSwipeStartRef = useRef<{ readonly x: number; readonly y: number } | null>(null);
   const [watchlistQuery, setWatchlistQuery] = useState("");
   const [watchlist, setWatchlist] = useState<string[]>(() => SYMBOLS.map((item) => item.symbol));
   const [watchlistAddMode, setWatchlistAddMode] = useState(false);
@@ -552,6 +556,24 @@ export default function TerminalClient() {
     setPanels((current) => current.map((panel, index) => index === 0 ? { ...panel, timeframe: nextTimeframe } : panel));
   }, []);
 
+  const handleSidebarPointerDown = useCallback((event: ReactPointerEvent<HTMLElement>): void => {
+    sidebarSwipeStartRef.current = event.pointerType === "touch" ? { x: event.clientX, y: event.clientY } : null;
+  }, []);
+  const handleSidebarPointerUp = useCallback((event: ReactPointerEvent<HTMLElement>): void => {
+    const start = sidebarSwipeStartRef.current;
+    sidebarSwipeStartRef.current = null;
+    if (start === null) return;
+    const deltaX = event.clientX - start.x;
+    const deltaY = event.clientY - start.y;
+    if (Math.abs(deltaX) < 64 || Math.abs(deltaY) > 54) return;
+    const rtl = applicationDirection(applicationLocale) === "rtl";
+    const direction = (deltaX < 0) !== rtl ? 1 : -1;
+    setSidebarTab((current) => {
+      const index = SIDEBAR_TABS.indexOf(current);
+      return SIDEBAR_TABS[(index + direction + SIDEBAR_TABS.length) % SIDEBAR_TABS.length] ?? current;
+    });
+  }, [applicationLocale]);
+
   const beginResize = useCallback((mode: "sidebar" | "dock", event: ReactPointerEvent<HTMLButtonElement>): void => {
     event.preventDefault();
     resizeStartRef.current = { pointer: mode === "sidebar" ? event.clientX : event.clientY, value: mode === "sidebar" ? sidebarWidth : dockHeight };
@@ -604,13 +626,14 @@ export default function TerminalClient() {
     chart.setDrawingSnapMode(drawingSnapMode);
     setActivePanelId("chart-1");
     setChartEpoch((current) => current + 1);
-    const price = chart.addCandlestickSeries({ id: "terminal-price", title: "BTC-USD", style: { upColor: "#22c55e", downColor: "#ef4444" } });
-    const ohlc = chart.addOhlcSeries({ id: "terminal-ohlc", title: "OHLC", style: { upColor: "#22c55e", downColor: "#ef4444", visible: false } });
-    const hollow = chart.addHollowCandlestickSeries({ id: "terminal-hollow", title: "Hollow candles", style: { upColor: "#22c55e", downColor: "#ef4444", hollowUpColor: "#22c55e", visible: false } });
-    const heikin = chart.addHeikinAshiSeries({ id: "terminal-heikin", title: "Heikin-Ashi", style: { upColor: "#5b8cff", downColor: "#f16a8a", visible: false } });
-    const line = chart.addLineSeries({ id: "terminal-line", title: "Close", style: { color: "#5b8cff", lineWidth: 2, visible: false } });
-    const area = chart.addAreaSeries({ id: "terminal-area", title: "Close area", style: { color: "#8aa9ff", fillColor: "#5b8cff", fillOpacity: 0.18, visible: false } });
-    const baseline = chart.addBaselineSeries({ id: "terminal-baseline", title: "Baseline", style: { baseline: buildCandles(DEFAULT_SYMBOL, DEFAULT_TIMEFRAME)[0]?.close ?? 0, aboveColor: "#22c55e", belowColor: "#ef4444", visible: false } });
+    const palette = chartSeriesPalette(theme);
+    const price = chart.addCandlestickSeries({ id: "terminal-price", title: "BTC-USD", style: { upColor: palette.up, downColor: palette.down } });
+    const ohlc = chart.addOhlcSeries({ id: "terminal-ohlc", title: "OHLC", style: { upColor: palette.up, downColor: palette.down, visible: false } });
+    const hollow = chart.addHollowCandlestickSeries({ id: "terminal-hollow", title: "Hollow candles", style: { upColor: palette.up, downColor: palette.down, hollowUpColor: palette.up, visible: false } });
+    const heikin = chart.addHeikinAshiSeries({ id: "terminal-heikin", title: "Heikin-Ashi", style: { upColor: palette.up, downColor: palette.down, visible: false } });
+    const line = chart.addLineSeries({ id: "terminal-line", title: "Close", style: { color: palette.accent, lineWidth: 2, visible: false } });
+    const area = chart.addAreaSeries({ id: "terminal-area", title: "Close area", style: { color: palette.accent, fillColor: palette.accent, fillOpacity: 0.18, visible: false } });
+    const baseline = chart.addBaselineSeries({ id: "terminal-baseline", title: "Baseline", style: { baseline: buildCandles(DEFAULT_SYMBOL, DEFAULT_TIMEFRAME)[0]?.close ?? 0, aboveColor: palette.up, belowColor: palette.down, visible: false } });
     const volume = chart.addVolumeSeries({ id: "terminal-volume", title: "Volume" });
     seriesRef.current = {
       price: price as unknown as SeriesController,
@@ -639,11 +662,11 @@ export default function TerminalClient() {
         idPrefix: "terminal-presentation",
         style: "candlestick",
         synthetic: {
-          theme: { background: theme === "dark" ? "#101820" : "#f6f8fa", grid: theme === "dark" ? "#293642" : "#d8dee5", text: theme === "dark" ? "#a9b5c3" : "#536171", upColor: "#22c55e", downColor: "#ef4444" },
+          theme: chartPresentationTheme(theme),
           onCrosshair: (mapping) => {
             const source = mapping === null ? undefined : sourceCandlesRef.current[mapping.sourceIndex];
             if (source === undefined) { crosshairStore.publish(null); return; }
-            crosshairStore.publish({ time: source.time, price: source.close, formattedPrice: formatPrice(source.close, symbolRef.current), x: 0, y: 0, series: [{ id: "terminal-price", type: "candlestick", title: "Source OHLC", value: source }] });
+            crosshairStore.publish({ time: source.time, price: source.close, formattedPrice: formatPrice(source.close, symbolRef.current, applicationLocale), x: 0, y: 0, series: [{ id: "terminal-price", type: "candlestick", title: "Source OHLC", value: source }] });
           },
           onDrawingSelect: (id) => chart.selectDrawing(id),
           onDrawingAnchor: (anchor) => {
@@ -692,7 +715,7 @@ export default function TerminalClient() {
     refreshAlerts(chart);
     refreshDrawingSelection(chart);
     setChartReady(true);
-  }, [drawingSnapMode, refreshAlerts, refreshDrawingSelection, refreshIndicatorState]);
+  }, [applicationLocale, drawingSnapMode, refreshAlerts, refreshDrawingSelection, refreshIndicatorState]);
 
   useEffect(() => {
     const root = rootRef.current;
@@ -815,7 +838,7 @@ export default function TerminalClient() {
       const style = registryChartStyle(chartType);
       const settings = settingsForStyle(style, chartStyleSettings);
       chartPresentationRef.current.setStyle(style, financialSettingsFor(style, settings), seriesStyleFor(settings));
-      chartPresentationRef.current.setTheme({ background: theme === "dark" ? "#101820" : "#f6f8fa", grid: theme === "dark" ? "#293642" : "#d8dee5", text: theme === "dark" ? "#a9b5c3" : "#536171", upColor: typeof settings.upColor === "string" ? settings.upColor : "#22c55e", downColor: typeof settings.downColor === "string" ? settings.downColor : "#ef4444" });
+      chartPresentationRef.current.setTheme(chartPresentationTheme(theme, { upColor: typeof settings.upColor === "string" ? settings.upColor : undefined, downColor: typeof settings.downColor === "string" ? settings.downColor : undefined }));
       chartPresentationRef.current.setDrawings(syntheticDrawingSnapshot(chart));
       const volumeVisibleForStyle = volumeVisible && style !== "volume" && style !== "histogram";
       chart.setSeriesStyle("terminal-volume", { visible: volumeVisibleForStyle });
@@ -1520,7 +1543,7 @@ export default function TerminalClient() {
     if (chart === null) return;
     const definition: AlertDefinition = {
       id: `terminal-alert-${Date.now()}`,
-      name: `${symbol} above ${formatPrice(value, symbol)}`,
+      name: `${symbol} above ${formatPrice(value, symbol, applicationLocale)}`,
       condition: { type: "price-above", value, field: "close" },
       frequency: "once-per-bar",
       symbol,
@@ -1535,7 +1558,7 @@ export default function TerminalClient() {
     } catch (error) {
       setNotice(`Could not create alert: ${error instanceof Error ? error.message : String(error)}`);
     }
-  }, [alertThreshold, quote.last, refreshAlerts, symbol, timeframe]);
+  }, [alertThreshold, applicationLocale, quote.last, refreshAlerts, symbol, timeframe]);
 
   const toggleAlert = useCallback((id: string): void => {
     const chart = chartRef.current;
@@ -1864,31 +1887,46 @@ export default function TerminalClient() {
 
         <section className={styles.chartWorkspace} aria-label="OpenKline terminal chart workspace" data-terminal-chart>
           <div className={styles.chartHeader}>
-            <div className={styles.instrumentHeading}><span className={styles.instrumentIcon}>{info.category === "Equity" ? "▥" : info.category === "FX" ? "◎" : "₿"}</span><div><h1>{symbol} <span>·</span> {timeframe.toUpperCase()}</h1><p>{info.name} <span>·</span> {info.exchange} <span className={styles.demoBadge}>SIMULATED</span></p></div></div>
-            <TerminalOhlcReadout store={crosshairStore} symbol={symbol} latestCandle={latestCandle} lastPrice={displayLast} positive={currentChangePositive} />
-            <div className={`${styles.priceChange} ${currentChangePositive ? styles.upText : styles.downText}`}><strong>{formatPrice(displayLast, symbol)}</strong><span>{currentChangePositive ? "+" : ""}{displayChange.toFixed(2)} ({currentChangePositive ? "+" : ""}{displayPercent.toFixed(2)}%)</span></div>
+            <div className={styles.instrumentHeading}><span className={styles.instrumentIcon}>{info.category === "Equity" ? "▥" : info.category === "FX" ? "◎" : "₿"}</span><div><h1><bdi dir="ltr">{symbol}</bdi> <span>·</span> <bdi dir="ltr">{timeframe.toUpperCase()}</bdi></h1><p>{info.name} <span>·</span> <bdi dir="ltr">{info.exchange}</bdi> <span className={styles.demoBadge}>SIMULATED</span></p></div></div>
+            <TerminalOhlcReadout store={crosshairStore} symbol={symbol} latestCandle={latestCandle} lastPrice={displayLast} positive={currentChangePositive} locale={applicationLocale} />
+            <div className={`${styles.priceChange} ${currentChangePositive ? styles.upText : styles.downText}`}><strong>{formatPrice(displayLast, symbol, applicationLocale)}</strong><span>{currentChangePositive ? "+" : ""}{formatFinancialNumber(displayChange, applicationLocale)} ({currentChangePositive ? "+" : ""}{formatFinancialNumber(displayPercent, applicationLocale)}%)</span></div>
           </div>
-          <div ref={singleChartHostRef} className={styles.chartCanvasFrame} data-terminal-chart-surface="true">{layout === "1" ? <FinancialChart autoSize theme={theme} locale={applicationLocale} timeZone="UTC" pricePrecision={symbol === "EURUSD" ? 4 : 2} interaction={{ wheelZoom: true, pointerPan: true, crosshair: true, keyboardShortcuts: true }} onChartReady={initializeChart} onCrosshairMove={publishCrosshair} style={{ height: "100%" }} /> : <TerminalMultiChart panels={panels} activePanelId={activePanelId} theme={theme} chartType={chartType} styleSettings={chartStyleSettings} volumeVisible={volumeVisible} onActivate={activatePanel} onPanelChange={updatePanel} onPanelStyleChange={updatePanelStyle} onStyleSettingsChange={updateStyleSettings} onActiveChart={handleActiveChart} onPanelWorkspace={savePanelWorkspace} restoredWorkspaces={restoredPanelWorkspaces} onNotice={setNotice} />}</div>
-          <div className={styles.chartFooter}><TerminalCrosshairTime store={crosshairStore} /><span className={styles.footerHint} role="status" aria-live="polite">{workspaceNotice ?? notice}</span><span>OpenKline canvas · no exchange connection</span></div>
+          <div ref={singleChartHostRef} className={styles.chartCanvasFrame} data-terminal-chart-surface="true">{layout === "1" ? <FinancialChart autoSize theme={theme} locale={applicationLocale} timeZone="UTC" pricePrecision={symbol === "EURUSD" ? 4 : 2} interaction={{ wheelZoom: true, pointerPan: true, crosshair: true, keyboardShortcuts: true }} onChartReady={initializeChart} onCrosshairMove={publishCrosshair} style={{ height: "100%" }} /> : <TerminalMultiChart panels={panels} activePanelId={activePanelId} theme={theme} locale={applicationLocale} chartType={chartType} styleSettings={chartStyleSettings} volumeVisible={volumeVisible} onActivate={activatePanel} onPanelChange={updatePanel} onPanelStyleChange={updatePanelStyle} onStyleSettingsChange={updateStyleSettings} onActiveChart={handleActiveChart} onPanelWorkspace={savePanelWorkspace} restoredWorkspaces={restoredPanelWorkspaces} onNotice={setNotice} />}</div>
+          <div className={styles.chartFooter}><TerminalCrosshairTime store={crosshairStore} locale={applicationLocale} /><span className={styles.footerHint} role="status" aria-live="polite">{workspaceNotice ?? notice}</span><span className={styles.timeZoneBadge} aria-label="Chart timezone">UTC</span><span>OpenKline canvas · no exchange connection</span></div>
         </section>
 
-        {sidebarOpen ? <aside className={styles.rightSidebar} aria-label="Terminal sidebar">
+        {sidebarOpen ? <button type="button" className={styles.sidebarBackdrop} aria-label="Close terminal panels" onClick={() => setSidebarOpen(false)} /> : null}
+        {sidebarOpen ? <aside className={styles.rightSidebar} aria-label="Terminal sidebar" onPointerDown={handleSidebarPointerDown} onPointerUp={handleSidebarPointerUp} onPointerCancel={() => { sidebarSwipeStartRef.current = null; }}>
           <button type="button" className={styles.sidebarResizeHandle} aria-label="Resize watchlist sidebar" title="Drag to resize · double-click to reset" onPointerDown={(event) => beginResize("sidebar", event)} onDoubleClick={() => setSidebarWidth(316)} />
-          <div className={styles.sidebarTabs} role="tablist" aria-label="Terminal panels">
-            {(["watchlist", "details", "alerts", "objects"] as const).map((tab) => <button type="button" role="tab" key={tab} aria-selected={sidebarTab === tab} onClick={() => setSidebarTab(tab)}>{tab === "watchlist" ? text("watchlist") : tab === "details" ? text("details") : tab === "alerts" ? `${text("alerts")}${alerts.length > 0 ? ` · ${alerts.length}` : ""}` : `${text("objects")}${objectRows.length > 0 ? ` · ${objectRows.length}` : ""}`}</button>)}
+          <div className={styles.sidebarTabHeader}>
+            <div className={styles.sidebarTabs} role="tablist" aria-label="Terminal panels" aria-orientation="horizontal">
+              {SIDEBAR_TABS.map((tab) => <button type="button" role="tab" id={`terminal-sidebar-tab-${tab}`} aria-controls="terminal-sidebar-panel" tabIndex={sidebarTab === tab ? 0 : -1} key={tab} aria-selected={sidebarTab === tab} data-sidebar-tab={tab} onClick={() => setSidebarTab(tab)} onKeyDown={(event) => {
+                const currentIndex = SIDEBAR_TABS.indexOf(tab);
+                const rtl = applicationDirection(applicationLocale) === "rtl";
+                const step = event.key === "ArrowRight" ? (rtl ? -1 : 1) : event.key === "ArrowLeft" ? (rtl ? 1 : -1) : 0;
+                const nextIndex = event.key === "Home" ? 0 : event.key === "End" ? SIDEBAR_TABS.length - 1 : step === 0 ? -1 : (currentIndex + step + SIDEBAR_TABS.length) % SIDEBAR_TABS.length;
+                if (nextIndex < 0) return;
+                event.preventDefault();
+                const nextTab = SIDEBAR_TABS[nextIndex];
+                if (nextTab !== undefined) {
+                  setSidebarTab(nextTab);
+                  document.getElementById(`terminal-sidebar-tab-${nextTab}`)?.focus();
+                }
+              }}>{tab === "watchlist" ? text("watchlist") : tab === "details" ? text("details") : tab === "alerts" ? `${text("alerts")}${alerts.length > 0 ? ` · ${alerts.length}` : ""}` : `${text("objects")}${objectRows.length > 0 ? ` · ${objectRows.length}` : ""}`}</button>)}
+            </div>
             <button type="button" className={styles.sidebarClose} aria-label="Hide sidebar" title="Hide sidebar" onClick={() => setSidebarOpen(false)}>×</button>
           </div>
-          {sidebarTab === "watchlist" ? <div className={styles.sidebarContent}>
+          {sidebarTab === "watchlist" ? <div className={styles.sidebarContent} id="terminal-sidebar-panel" role="tabpanel" tabIndex={0} aria-labelledby={`terminal-sidebar-tab-${sidebarTab}`}>
             <div className={styles.sidebarTitle}><div><h2>{text("watchlist")}</h2><p>{stressMode ? `Benchmark catalog · ${stressCatalogSize.toLocaleString()} deterministic symbols` : "Favorites · simulated quotes"}</p></div><button type="button" className={styles.smallIconButton} aria-label="Add watchlist symbol" title="Add symbol" onClick={() => { setWatchlistAddMode(true); setMenu("symbol"); }}>＋</button></div>
             <label className={styles.searchField}><span>⌕</span><input aria-label="Search watchlist" placeholder="Search watchlist" value={watchlistQuery} onChange={(event) => setWatchlistQuery(event.target.value)} /></label>
             <div className={styles.watchlistHead}><span>Symbol</span><span>Last</span><span>24h</span></div>
-            {stressMode ? <TerminalStressWatchlist records={stressCatalog} query={watchlistQuery} onSelect={(selected) => { setStressSelectedSymbol(selected); setNotice(`${selected} selected from benchmark watchlist`); }} /> : <div className={styles.watchlistRows}>{watchlistRows.length === 0 ? <div className={styles.emptyState}>No saved symbols match this search.</div> : watchlistRows.map(({ item, itemLast, itemPercent, positive }) => <div className={styles.watchlistRowWrap} key={item.symbol}><button type="button" className={`${styles.watchlistRow} ${item.symbol === symbol ? styles.watchlistSelected : ""}`} onClick={() => { selectSymbol(item.symbol); setNotice(`${item.symbol} selected from watchlist`); }}><span className={styles.watchSymbol}><strong>{item.symbol}</strong><small>{item.name}</small></span><span className={styles.watchLast}>{formatPrice(itemLast, item.symbol)}</span><span className={positive ? styles.upText : styles.downText}>{positive ? "+" : ""}{itemPercent.toFixed(2)}%</span></button><button type="button" className={styles.watchlistRemove} aria-label={`Remove ${item.symbol} from watchlist`} title={`Remove ${item.symbol}`} onClick={(event) => { event.stopPropagation(); setWatchlist((current) => current.filter((entry) => entry !== item.symbol)); setNotice(`${item.symbol} removed from watchlist`); }}>×</button></div>)}</div>}
+            {stressMode ? <TerminalStressWatchlist records={stressCatalog} query={watchlistQuery} locale={applicationLocale} onSelect={(selected) => { setStressSelectedSymbol(selected); setNotice(`${selected} selected from benchmark watchlist`); }} /> : <div className={styles.watchlistRows}>{watchlistRows.length === 0 ? <div className={styles.emptyState}>No saved symbols match this search.</div> : watchlistRows.map(({ item, itemLast, itemPercent, positive }) => <div className={styles.watchlistRowWrap} key={item.symbol}><button type="button" className={`${styles.watchlistRow} ${item.symbol === symbol ? styles.watchlistSelected : ""}`} onClick={() => { selectSymbol(item.symbol); setNotice(`${item.symbol} selected from watchlist`); }}><span className={styles.watchSymbol}><strong><bdi dir="ltr">{item.symbol}</bdi></strong><small>{item.name}</small></span><span className={styles.watchLast}>{formatPrice(itemLast, item.symbol, applicationLocale)}</span><span className={positive ? styles.upText : styles.downText}>{positive ? "+" : ""}{formatFinancialNumber(itemPercent, applicationLocale)}%</span></button><button type="button" className={styles.watchlistRemove} aria-label={`Remove ${item.symbol} from watchlist`} title={`Remove ${item.symbol}`} onClick={(event) => { event.stopPropagation(); setWatchlist((current) => current.filter((entry) => entry !== item.symbol)); setNotice(`${item.symbol} removed from watchlist`); }}>×</button></div>)}</div>}
             {stressSelectedSymbol !== null ? <span className={styles.visuallyHidden} aria-live="polite">Benchmark symbol {stressSelectedSymbol} selected</span> : null}
             <p className={styles.disclaimer}>Prices and changes are deterministic sample data for the OpenKline example. They are not live exchange data.</p>
           </div> : null}
-          {sidebarTab === "details" ? <div className={styles.sidebarContent}><label className={styles.formLabel}>{text("locale")}<select aria-label={text("locale")} value={applicationLocale} onChange={(event) => setApplicationLocale(event.target.value as ApplicationLocale)}><option value="en-US">English</option><option value="fa-IR">فارسی</option></select></label><div className={styles.sidebarTitle}><div><h2>{symbol}</h2><p>{info.name}</p></div><span className={styles.marketOpen}>DEMO</span></div><div className={styles.detailPrice}><strong>{formatPrice(displayLast, symbol)}</strong><span className={displayChange >= 0 ? styles.upText : styles.downText}>{displayChange >= 0 ? "+" : ""}{displayChange.toFixed(2)} · {displayPercent.toFixed(2)}%</span></div><dl className={styles.detailGrid}><dt>Exchange</dt><dd>{info.exchange}</dd><dt>Asset class</dt><dd>{info.category}</dd><dt>Interval</dt><dd>{timeframe}</dd><dt>Data source</dt><dd>Local deterministic fixture</dd><dt>Volume</dt><dd>{Math.round(latestCandle?.volume ?? 0).toLocaleString()}</dd><dt>Chart engine</dt><dd>OpenKline Canvas</dd></dl><details><summary>{text("plugins")}</summary><TrustedPluginPanel chart={chartRef.current} generation={chartEpoch} /></details><div className={styles.infoCard}><strong>Terminal controls</strong><p>Use wheel zoom, pointer pan, crosshair, and the drawing tools directly on the chart.</p></div></div> : null}
-          {sidebarTab === "alerts" ? <div className={styles.sidebarContent}><div className={styles.sidebarTitle}><div><h2>Price alerts</h2><p>Local and simulated only</p></div><span className={styles.alertDot}>●</span></div><label className={styles.formLabel}>Price above<input aria-label="Alert threshold" type="number" value={alertThreshold || quote.last * 1.015} onChange={(event) => setAlertThreshold(Number(event.target.value))} /></label><button type="button" className={styles.primaryButton} onClick={createAlert}>Create local alert</button><p className={styles.disclaimer}>Alerts evaluate the deterministic sample stream. No brokerage or notification service is connected.</p><div className={styles.alertRows}>{alerts.length === 0 ? <div className={styles.emptyState}>No alerts for this workspace.</div> : alerts.map((alert) => <div key={alert.id} className={styles.alertRow}><span><strong>{alert.name}</strong><small>{alert.enabled === false ? "Paused" : "Active"} · {alert.frequency ?? "once"}</small></span><button type="button" aria-label={`Toggle ${alert.name}`} onClick={() => toggleAlert(alert.id)}>{alert.enabled === false ? "▶" : "Ⅱ"}</button><button type="button" aria-label={`Delete ${alert.name}`} onClick={() => deleteAlert(alert.id)}>×</button></div>)}</div></div> : null}
-          {sidebarTab === "objects" ? <div className={styles.sidebarContent}>
+          {sidebarTab === "details" ? <div className={styles.sidebarContent} id="terminal-sidebar-panel" role="tabpanel" tabIndex={0} aria-labelledby={`terminal-sidebar-tab-${sidebarTab}`}><label className={styles.formLabel}>{text("locale")}<select aria-label={text("locale")} value={applicationLocale} onChange={(event) => setApplicationLocale(event.target.value as ApplicationLocale)}><option value="en-US">English</option><option value="fa-IR">فارسی</option></select></label><div className={styles.sidebarTitle}><div><h2><bdi dir="ltr">{symbol}</bdi></h2><p>{info.name}</p></div><span className={styles.marketOpen}>DEMO</span></div><div className={styles.detailPrice}><strong>{formatPrice(displayLast, symbol, applicationLocale)}</strong><span className={displayChange >= 0 ? styles.upText : styles.downText}>{displayChange >= 0 ? "+" : ""}{formatFinancialNumber(displayChange, applicationLocale)} · {formatFinancialNumber(displayPercent, applicationLocale)}%</span></div><dl className={styles.detailGrid}><dt>Exchange</dt><dd><bdi dir="ltr">{info.exchange}</bdi></dd><dt>Asset class</dt><dd>{info.category}</dd><dt>Interval</dt><dd><bdi dir="ltr">{timeframe}</bdi></dd><dt>Data source</dt><dd>Local deterministic fixture</dd><dt>Volume</dt><dd>{Math.round(latestCandle?.volume ?? 0).toLocaleString(applicationLocale)}</dd><dt>Chart engine</dt><dd>OpenKline Canvas</dd></dl><details><summary>{text("plugins")}</summary><TrustedPluginPanel chart={chartRef.current} generation={chartEpoch} /></details><div className={styles.infoCard}><strong>Terminal controls</strong><p>Use wheel zoom, pointer pan, crosshair, and the drawing tools directly on the chart.</p></div></div> : null}
+          {sidebarTab === "alerts" ? <div className={styles.sidebarContent} id="terminal-sidebar-panel" role="tabpanel" tabIndex={0} aria-labelledby={`terminal-sidebar-tab-${sidebarTab}`}><div className={styles.sidebarTitle}><div><h2>Price alerts</h2><p>Local and simulated only</p></div><span className={styles.alertDot}>●</span></div><label className={styles.formLabel}>Price above<input aria-label="Alert threshold" type="number" value={alertThreshold || quote.last * 1.015} onChange={(event) => setAlertThreshold(Number(event.target.value))} /></label><button type="button" className={styles.primaryButton} onClick={createAlert}>Create local alert</button><p className={styles.disclaimer}>Alerts evaluate the deterministic sample stream. No brokerage or notification service is connected.</p><div className={styles.alertRows}>{alerts.length === 0 ? <div className={styles.emptyState}>No alerts for this workspace.</div> : alerts.map((alert) => <div key={alert.id} className={styles.alertRow}><span><strong>{alert.name}</strong><small>{alert.enabled === false ? "Paused" : "Active"} · {alert.frequency ?? "once"}</small></span><button type="button" aria-label={`Toggle ${alert.name}`} onClick={() => toggleAlert(alert.id)}>{alert.enabled === false ? "▶" : "Ⅱ"}</button><button type="button" aria-label={`Delete ${alert.name}`} onClick={() => deleteAlert(alert.id)}>×</button></div>)}</div></div> : null}
+          {sidebarTab === "objects" ? <div className={styles.sidebarContent} id="terminal-sidebar-panel" role="tabpanel" tabIndex={0} aria-labelledby={`terminal-sidebar-tab-${sidebarTab}`}>
             <div className={styles.sidebarTitle}><div><h2>Chart objects</h2><p>Active chart · {objectRows.length} objects</p></div></div>
             <ObjectTreeVirtualList label="Terminal" className={styles.objectList} rows={objectRows} disabled={replayRef.current !== null} onAction={handleObjectAction} />
           </div> : null}

@@ -55,6 +55,21 @@ test("design tokens map light and dark chart themes without changing the ChartTh
   assert.match(designSystemTokenCss, /\[data-theme="dark"\]/);
 });
 
+test("strong control borders keep at least 3:1 contrast against theme surfaces", () => {
+  const luminance = (hex: string): number => {
+    const channels = hex.slice(1).match(/.{2}/g)?.map((channel) => Number.parseInt(channel, 16) / 255) ?? [];
+    const linear = channels.map((channel) => channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4);
+    return 0.2126 * (linear[0] ?? 0) + 0.7152 * (linear[1] ?? 0) + 0.0722 * (linear[2] ?? 0);
+  };
+  for (const mode of ["dark", "light"] as const) {
+    const tokens = getDesignTokens(mode);
+    for (const surface of [tokens.color.canvas, tokens.color.surface, tokens.color.surfaceRaised]) {
+      const values = [luminance(tokens.color.borderStrong), luminance(surface)].sort((a, b) => b - a);
+      assert.ok(((values[0] ?? 0) + 0.05) / ((values[1] ?? 0) + 0.05) >= 3, `${mode} border contrast against ${surface}`);
+    }
+  }
+});
+
 test("installDesignTheme applies the complete selected token set to an element", () => {
   const values = new Map<string, string>();
   const element = {

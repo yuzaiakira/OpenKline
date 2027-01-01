@@ -1,5 +1,6 @@
 import type { Candle, VolumePoint } from "openkline";
 import type { ChartStyleId } from "openkline/experimental/chart-styles";
+import { chartSeriesPalette } from "../chart-presentation-theme";
 
 export { financialSettingsFor, seriesStyleFor, settingsForStyle } from "../chart-style-settings";
 
@@ -77,16 +78,21 @@ export function linePoints(candles: readonly Candle[]) {
 }
 
 export function volumePoints(candles: readonly Candle[]): VolumePoint[] {
+  const palette = chartSeriesPalette("dark");
   return candles.map((candle) => ({
     time: candle.time,
     value: candle.volume ?? 0,
-    color: candle.close >= candle.open ? "#22c55e99" : "#ef444499",
+    color: candle.close >= candle.open ? palette.volumeUp : palette.volumeDown,
   }));
 }
 
-export function formatPrice(value: number, symbol: string): string {
+export function formatPrice(value: number, symbol: string, locale = "en-US"): string {
   const maximumFractionDigits = symbol === "EURUSD" ? 4 : value < 10 ? 3 : 2;
-  return value.toLocaleString("en-US", { minimumFractionDigits: maximumFractionDigits, maximumFractionDigits });
+  return value.toLocaleString(locale, { minimumFractionDigits: maximumFractionDigits, maximumFractionDigits });
+}
+
+export function formatFinancialNumber(value: number, locale = "en-US", fractionDigits = 2): string {
+  return value.toLocaleString(locale, { minimumFractionDigits: fractionDigits, maximumFractionDigits: fractionDigits });
 }
 
 export function quoteFor(symbol: string) {

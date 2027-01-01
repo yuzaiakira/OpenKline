@@ -7,6 +7,7 @@ import type { Chart, WorkspaceDocument } from "openkline";
 import { ExperimentalChartPresentation } from "openkline/experimental/chart-styles";
 import type { ChartStyleId, ChartStyleSettingValue } from "openkline/experimental/chart-styles";
 import { ChartStyleSelectorHost } from "../chart-style-selector-host";
+import { chartPresentationTheme, chartSeriesPalette } from "../chart-presentation-theme";
 import styles from "./terminal.module.css";
 import {
   buildCandles,
@@ -34,6 +35,7 @@ interface TerminalMultiChartProps {
   readonly panels: readonly TerminalPanelConfig[];
   readonly activePanelId: string;
   readonly theme: "dark" | "light";
+  readonly locale: string;
   readonly chartType: ChartType;
   readonly styleSettings: Partial<Record<ChartStyleId, Readonly<Record<string, ChartStyleSettingValue>>>>;
   readonly volumeVisible: boolean;
@@ -125,15 +127,16 @@ function ensurePresentationData(state: MultiSeriesState, chartType: ChartType, v
   }
 }
 
-function seedSeries(chart: Chart, panel: TerminalPanelConfig, chartType: ChartType, volumeVisible: boolean): MultiSeriesState {
+function seedSeries(chart: Chart, panel: TerminalPanelConfig, chartType: ChartType, volumeVisible: boolean, theme: "dark" | "light"): MultiSeriesState {
   const ids = seriesIds(panel.id);
-  const price = chart.addCandlestickSeries({ id: ids.price, title: `${panel.symbol} candles`, style: { upColor: "#22c55e", downColor: "#ef4444" } });
-  const ohlc = chart.addOhlcSeries({ id: ids.ohlc, title: "OHLC", style: { upColor: "#22c55e", downColor: "#ef4444", visible: false } });
-  const hollow = chart.addHollowCandlestickSeries({ id: ids.hollow, title: "Hollow candles", style: { upColor: "#22c55e", downColor: "#ef4444", hollowUpColor: "#22c55e", visible: false } });
-  const heikin = chart.addHeikinAshiSeries({ id: ids.heikin, title: "Heikin-Ashi", style: { upColor: "#5b8cff", downColor: "#f16a8a", visible: false } });
-  const line = chart.addLineSeries({ id: ids.line, title: "Close", style: { color: "#5b8cff", lineWidth: 2, visible: false } });
-  const area = chart.addAreaSeries({ id: ids.area, title: "Close area", style: { color: "#8aa9ff", fillColor: "#5b8cff", fillOpacity: 0.18, visible: false } });
-  const baseline = chart.addBaselineSeries({ id: ids.baseline, title: "Baseline", style: { baseline: 0, aboveColor: "#22c55e", belowColor: "#ef4444", visible: false } });
+  const palette = chartSeriesPalette(theme);
+  const price = chart.addCandlestickSeries({ id: ids.price, title: `${panel.symbol} candles`, style: { upColor: palette.up, downColor: palette.down } });
+  const ohlc = chart.addOhlcSeries({ id: ids.ohlc, title: "OHLC", style: { upColor: palette.up, downColor: palette.down, visible: false } });
+  const hollow = chart.addHollowCandlestickSeries({ id: ids.hollow, title: "Hollow candles", style: { upColor: palette.up, downColor: palette.down, hollowUpColor: palette.up, visible: false } });
+  const heikin = chart.addHeikinAshiSeries({ id: ids.heikin, title: "Heikin-Ashi", style: { upColor: palette.up, downColor: palette.down, visible: false } });
+  const line = chart.addLineSeries({ id: ids.line, title: "Close", style: { color: palette.accent, lineWidth: 2, visible: false } });
+  const area = chart.addAreaSeries({ id: ids.area, title: "Close area", style: { color: palette.accent, fillColor: palette.accent, fillOpacity: 0.18, visible: false } });
+  const baseline = chart.addBaselineSeries({ id: ids.baseline, title: "Baseline", style: { baseline: 0, aboveColor: palette.up, belowColor: palette.down, visible: false } });
   const volume = chart.addVolumeSeries({ id: ids.volume, title: "Volume" });
   const series = { price, ohlc, hollow, heikin, line, area, baseline, volume };
   const candles = buildCandles(panel.symbol, panel.timeframe);
@@ -150,6 +153,7 @@ function TerminalChartPanel({
   panel,
   active,
   theme,
+  locale,
   chartType,
   styleSettings,
   volumeVisible,
@@ -166,6 +170,7 @@ function TerminalChartPanel({
   readonly panel: TerminalPanelConfig;
   readonly active: boolean;
   readonly theme: "dark" | "light";
+  readonly locale: string;
   readonly chartType: ChartType;
   readonly styleSettings: Partial<Record<ChartStyleId, Readonly<Record<string, ChartStyleSettingValue>>>>;
   readonly volumeVisible: boolean;
@@ -212,7 +217,7 @@ function TerminalChartPanel({
     unregisterRef.current = null;
     chartRef.current = chart;
     const selected = panel.chartType ?? chartType;
-    seriesRef.current = seedSeries(chart, panel, selected, volumeVisible);
+    seriesRef.current = seedSeries(chart, panel, selected, volumeVisible, theme);
     let restored = false;
     if (restoredWorkspace !== undefined) {
       try {
@@ -241,7 +246,7 @@ function TerminalChartPanel({
             onVisibleSourceRangeChange: (range) => { if (range !== null) synchronization.syncVisibleRange(panel.id, range); },
           },
       });
-      presentationRef.current.setTheme({ background: theme === "dark" ? "#101820" : "#f6f8fa", grid: theme === "dark" ? "#293642" : "#d8dee5", text: theme === "dark" ? "#a9b5c3" : "#536171", upColor: typeof settings.upColor === "string" ? settings.upColor : "#22c55e", downColor: typeof settings.downColor === "string" ? settings.downColor : "#ef4444" });
+      presentationRef.current.setTheme(chartPresentationTheme(theme, { upColor: typeof settings.upColor === "string" ? settings.upColor : undefined, downColor: typeof settings.downColor === "string" ? settings.downColor : undefined }));
     }
     applyPresentation(chart, panel.id, selected, volumeVisible);
     unregisterRef.current = synchronization.addChart(panel.id, chart);
@@ -306,7 +311,7 @@ function TerminalChartPanel({
       syncingPresentationRef.current = true;
       try { presentationRef.current?.setStyle(style, financialSettingsFor(style, settings), seriesStyleFor(settings)); }
       finally { syncingPresentationRef.current = false; }
-      presentationRef.current?.setTheme({ background: theme === "dark" ? "#101820" : "#f6f8fa", grid: theme === "dark" ? "#293642" : "#d8dee5", text: theme === "dark" ? "#a9b5c3" : "#536171", upColor: typeof settings.upColor === "string" ? settings.upColor : "#22c55e", downColor: typeof settings.downColor === "string" ? settings.downColor : "#ef4444" });
+      presentationRef.current?.setTheme(chartPresentationTheme(theme, { upColor: typeof settings.upColor === "string" ? settings.upColor : undefined, downColor: typeof settings.downColor === "string" ? settings.downColor : undefined }));
       applyPresentation(chartRef.current, panel.id, selected, volumeVisible);
     }
   }, [chartType, panel.chartType, panel.id, styleSettings, theme, volumeVisible]);
@@ -319,11 +324,11 @@ function TerminalChartPanel({
       <ChartStyleSelectorHost value={registryChartStyle(panel.chartType ?? chartType)} settings={settingsForStyle(registryChartStyle(panel.chartType ?? chartType), styleSettings)} theme={theme} label={`Chart style for ${panel.id}`} onSelect={(style, settings) => onPanelStyleChange(panel.id, terminalChartType(style), style, settings)} onSettingsChange={onStyleSettingsChange} />
       <span className={styles.multiChartSyncBadge}>SYNC</span>
     </header>
-    <div ref={hostRef} className={styles.multiChartCanvas}><FinancialChart autoSize theme={theme} locale="en-US" timeZone="UTC" pricePrecision={panel.symbol === "EURUSD" ? 4 : 2} interaction={{ wheelZoom: true, pointerPan: true, crosshair: true, keyboardShortcuts: true }} onChartReady={onReady} style={{ height: "100%" }} /></div>
+    <div ref={hostRef} className={styles.multiChartCanvas}><FinancialChart autoSize theme={theme} locale={locale} timeZone="UTC" pricePrecision={panel.symbol === "EURUSD" ? 4 : 2} interaction={{ wheelZoom: true, pointerPan: true, crosshair: true, keyboardShortcuts: true }} onChartReady={onReady} style={{ height: "100%" }} /></div>
   </article>;
 }
 
-export function TerminalMultiChart({ panels, activePanelId, theme, chartType, styleSettings, volumeVisible, onActivate, onPanelChange, onPanelStyleChange, onStyleSettingsChange, onActiveChart, onPanelWorkspace, restoredWorkspaces, onNotice }: TerminalMultiChartProps) {
+export function TerminalMultiChart({ panels, activePanelId, theme, locale, chartType, styleSettings, volumeVisible, onActivate, onPanelChange, onPanelStyleChange, onStyleSettingsChange, onActiveChart, onPanelWorkspace, restoredWorkspaces, onNotice }: TerminalMultiChartProps) {
   const synchronization = useMemo(() => new ChartSynchronizationController({ crosshair: true, visibleRange: true }), []);
   const destroyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(() => {
@@ -339,6 +344,6 @@ export function TerminalMultiChart({ panels, activePanelId, theme, chartType, st
     };
   }, [synchronization]);
   return <div className={styles.multiChartGrid} data-chart-count={panels.length}>
-    {panels.map((panel) => <TerminalChartPanel key={panel.id} panel={panel} active={panel.id === activePanelId} theme={theme} chartType={chartType} styleSettings={styleSettings} volumeVisible={volumeVisible} synchronization={synchronization} onActivate={() => onActivate(panel.id)} onPanelChange={onPanelChange} onPanelStyleChange={onPanelStyleChange} onStyleSettingsChange={onStyleSettingsChange} onActiveChart={onActiveChart} onPanelWorkspace={onPanelWorkspace} restoredWorkspace={restoredWorkspaces?.[panel.id]} onNotice={onNotice} />)}
+    {panels.map((panel) => <TerminalChartPanel key={panel.id} panel={panel} active={panel.id === activePanelId} theme={theme} locale={locale} chartType={chartType} styleSettings={styleSettings} volumeVisible={volumeVisible} synchronization={synchronization} onActivate={() => onActivate(panel.id)} onPanelChange={onPanelChange} onPanelStyleChange={onPanelStyleChange} onStyleSettingsChange={onStyleSettingsChange} onActiveChart={onActiveChart} onPanelWorkspace={onPanelWorkspace} restoredWorkspace={restoredWorkspaces?.[panel.id]} onNotice={onNotice} />)}
   </div>;
 }

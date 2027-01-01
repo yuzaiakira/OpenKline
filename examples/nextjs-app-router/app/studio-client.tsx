@@ -27,6 +27,7 @@ import { useChartCrosshair } from "./chart-crosshair-hook";
 import { KlineScriptStudioEditor } from "./klinescript-studio-editor";
 import { ObjectTreeVirtualList } from "./object-tree-virtual-list";
 import { applicationDirection, applicationText } from "./application-locale";
+import { chartSeriesPalette } from "./chart-presentation-theme";
 import { TrustedPluginPanel } from "./trusted-plugin-panel";
 
 type Timeframe = "5m" | "1h" | "4h" | "1D";
@@ -122,10 +123,11 @@ function pricePoints(candles: readonly Candle[]) {
 }
 
 function volumePoints(candles: readonly Candle[]) {
+  const palette = chartSeriesPalette("dark");
   return candles.map((candle) => ({
     time: candle.time,
     value: candle.volume ?? 0,
-    color: candle.close >= candle.open ? "#34d39999" : "#fb718599",
+    color: candle.close >= candle.open ? palette.volumeUp : palette.volumeDown,
   }));
 }
 
@@ -677,7 +679,7 @@ export default function StudioClient() {
   };
 
   return (
-    <main className={styles.studio} data-theme="dark" dir={applicationDirection(applicationLocale)} lang={locale}>
+    <main className={styles.studio} data-theme={theme} dir={applicationDirection(applicationLocale)} lang={locale}>
       <header className={styles.topbar}>
         <div className={styles.brand}><span aria-hidden="true">◈</span><strong>OpenKline Studio</strong><small>Phase 6 local workspace</small></div>
         <label>{text("symbol")}

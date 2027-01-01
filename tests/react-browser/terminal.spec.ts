@@ -2,6 +2,52 @@ import { expect, test } from "@playwright/test";
 import { placeVisibleChartPoint } from "./studio-test.js";
 
 test.describe("OpenKline terminal", () => {
+  test("mobile sidebar sheet supports keyboard tabs and touch swipes", async ({ page }, testInfo) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto("/terminal");
+    await expect(page.locator("[data-terminal-chart] canvas")).toBeVisible();
+    await page.getByRole("button", { name: "Show sidebar" }).click();
+    const sidebar = page.getByLabel("Terminal sidebar");
+    await expect(sidebar).toBeVisible();
+    const sheet = await sidebar.evaluate((element) => {
+      const bounds = element.getBoundingClientRect();
+      return { position: getComputedStyle(element).position, top: bounds.top, bottom: bounds.bottom, width: bounds.width, viewportHeight: innerHeight };
+    });
+    expect(sheet.position).toBe("absolute");
+    expect(sheet.top).toBeGreaterThan(0);
+    expect(sheet.bottom).toBeLessThanOrEqual(sheet.viewportHeight + 1);
+    expect(sheet.width).toBeGreaterThan(280);
+    await page.screenshot({ path: testInfo.outputPath("task16-terminal-mobile-panels.png"), fullPage: false, animations: "disabled" });
+
+    const watchlistTab = page.getByRole("tab", { name: "Watchlist" });
+    await watchlistTab.focus();
+    await page.keyboard.press("ArrowRight");
+    await expect(page.getByRole("tab", { name: "Details" })).toHaveAttribute("aria-selected", "true");
+    await expect(page.getByRole("tabpanel")).toHaveAttribute("aria-labelledby", "terminal-sidebar-tab-details");
+
+    const tabHeader = page.getByRole("tablist", { name: "Terminal panels" });
+    await tabHeader.dispatchEvent("pointerdown", { pointerType: "touch", clientX: 310, clientY: 250 });
+    await tabHeader.dispatchEvent("pointerup", { pointerType: "touch", clientX: 180, clientY: 258 });
+    await expect(page.getByRole("tab", { name: "Alerts" })).toHaveAttribute("aria-selected", "true");
+    await page.getByRole("button", { name: "Hide sidebar" }).click();
+    await expect(page.getByRole("button", { name: "Show sidebar" })).toBeVisible();
+  });
+
+  test("reduced motion disables Terminal sheet animation and control transitions", async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto("/terminal");
+    const showSidebar = page.getByRole("button", { name: "Show sidebar" });
+    await expect(showSidebar).toBeVisible();
+    await showSidebar.click();
+    const motion = await page.getByLabel("Terminal sidebar").evaluate((element) => ({
+      animationDuration: getComputedStyle(element).animationDuration,
+      closeButtonTransition: getComputedStyle(document.querySelector('[aria-label="Hide sidebar"]')!).transitionDuration,
+    }));
+    expect(motion.animationDuration).toBe("0s");
+    expect(motion.closeButtonTransition).toBe("0s");
+  });
+
   test("supports Persian shell direction and trusted plugin ownership on the active chart", async ({ page }, testInfo) => {
     const mobile = test.info().project.name.includes("mobile");
     await page.goto("/terminal");
@@ -10,6 +56,8 @@ test.describe("OpenKline terminal", () => {
     await page.getByRole("tab", { name: "Details" }).click();
     await page.getByLabel("Locale").selectOption("fa-IR");
     await expect(page.locator('[data-application="terminal"]')).toHaveAttribute("dir", "rtl");
+    await expect(page.locator("[class*='priceChange'] strong")).toHaveText(/[۰-۹]/);
+    await expect(page.getByLabel("Chart timezone")).toHaveText("UTC");
     await page.screenshot({ path: testInfo.outputPath("task121-terminal-persian-rtl.png"), animations: "disabled" });
     await expect(page.getByRole("tab", { name: "فهرست پیگیری" })).toBeVisible();
     await page.getByRole("button", { name: "Indicators" }).click();
@@ -383,7 +431,7 @@ test.describe("OpenKline terminal", () => {
     await page.getByRole("button", { name: "Resize bottom dock" }).dblclick();
   });
 
-  test("captures the terminal visual review matrix", async ({ page }, testInfo) => {
+  test("captures the terminal visual review matrix", async ({ page, browser }, testInfo) => {
     const captures = [
       { name: "terminal-dark-1440x900.png", width: 1440, height: 900, light: false },
       { name: "terminal-dark-1920x1080.png", width: 1920, height: 1080, light: false },
@@ -422,6 +470,29 @@ test.describe("OpenKline terminal", () => {
         if (capture.width <= 360) expect(ohlc.fontSize, JSON.stringify(ohlc)).toBeGreaterThanOrEqual(9);
       }
       await page.screenshot({ path: testInfo.outputPath(capture.name), fullPage: true, animations: "disabled" });
+    }
+
+    if (testInfo.project.name.includes("chromium")) {
+      const highDpiContext = await browser.newContext({
+        baseURL: new URL(page.url()).origin,
+        viewport: { width: 390, height: 844 },
+        deviceScaleFactor: 2,
+        isMobile: true,
+        hasTouch: true,
+      });
+      try {
+        const highDpiPage = await highDpiContext.newPage();
+        await highDpiPage.goto("/terminal");
+        await expect(highDpiPage.locator("[data-terminal-chart] canvas")).toBeVisible();
+        await highDpiPage.getByRole("button", { name: "Show sidebar" }).click();
+        const canvas = highDpiPage.locator("[data-terminal-chart] canvas").first();
+        const ratio = await canvas.evaluate((element) => (element as HTMLCanvasElement).width / element.getBoundingClientRect().width);
+        expect(ratio).toBeGreaterThanOrEqual(1.9);
+        expect(ratio).toBeLessThanOrEqual(2.1);
+        await highDpiPage.screenshot({ path: testInfo.outputPath("terminal-mobile-dpr2-390x844.png"), fullPage: false, animations: "disabled" });
+      } finally {
+        await highDpiContext.close();
+      }
     }
   });
 

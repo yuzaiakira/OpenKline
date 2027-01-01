@@ -18,6 +18,7 @@ artifacts/
 .next-task121*/
 .next-task13*/
 .next-task14*/
+.next-task16*/
 examples/integrations/**/.nuxt/
 examples/integrations/**/.output/
 examples/integrations/**/.angular/

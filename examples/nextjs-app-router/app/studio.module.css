@@ -48,6 +48,51 @@
   .portfolioTableWrap table { min-width: 0; }
 }
 
+/* Shared chart workspace refinements: logical edges keep the same layout in RTL. */
+.studio { min-height: 100svh; overflow-x: clip; }
+.studio button,
+.studio select,
+.studio input:not([type="checkbox"]):not([type="radio"]),
+.studio textarea { transition: background-color var(--ok-motion-fast), border-color var(--ok-motion-fast), color var(--ok-motion-fast), box-shadow var(--ok-motion-fast); }
+.studio button:disabled { cursor: not-allowed; opacity: .56; }
+.studio .topActions { margin-inline-start: auto; margin-inline-end: 0; }
+.studio .sidebar { border-inline-end: 1px solid var(--border); border-inline-start: 0; }
+.studio .workspace > .sidebar:last-child { border-inline-end: 0; border-inline-start: 1px solid var(--border); }
+.studio .sidebar summary,
+.studio .alertPanel summary { color: var(--text); }
+.studio .chartFrame > div { direction: ltr; }
+.studio .completionList { inset-inline-end: .4rem; inset-inline-start: auto; }
+.studio .codeViewport,
+.studio .lineNumbers { direction: ltr; }
+.studio .runtimeStatus { margin-inline-start: auto; margin-inline-end: 0; }
+.studio[dir="rtl"] .workspace > .sidebar:first-child { border-inline-end: 1px solid var(--border); }
+.studio[dir="rtl"] .workspace > .sidebar:last-child { border-inline-end: 0; border-inline-start: 1px solid var(--border); }
+
+@media (max-width: 640px) {
+  .studio { min-height: 100svh; }
+  .studio .topbar,
+  .studio .toolbar,
+  .studio .replayPanel { gap: .5rem; }
+  .studio .topActions { margin-inline: 0; }
+  .studio .toolbar { align-items: stretch; }
+  .studio .toolGroup { min-width: 0; }
+  .studio .toolGroup > button,
+  .studio .drawingQuickTools button,
+  .studio .drawingToolPicker > button { min-height: 42px; }
+  .studio .workspace { min-height: 0; }
+  .studio .chartColumn { min-height: 420px; height: min(58svh, 520px); }
+  .studio .chartFrame { min-height: 360px; }
+  .studio .sidebar { max-height: min(52svh, 430px); overscroll-behavior: contain; }
+  .studio .scriptPanel,
+  .studio .comparisonPanel { min-width: 0; padding-inline: .65rem; }
+  .studio .replayControls { gap: .35rem; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .studio,
+  .studio * { scroll-behavior: auto !important; animation-duration: 0s !important; transition-duration: 0s !important; }
+}
+
 .multiChartArea { min-width: 0; flex: 1 1 700px; display: grid; grid-template-rows: minmax(520px, 1fr) auto; background: var(--ok-color-canvas); }
 .legacyObjectSummary { position: absolute; z-index: 5; top: .65rem; left: calc(220px + .65rem); display: flex; align-items: center; gap: .55rem; padding: .28rem .45rem; border: 1px solid var(--border); border-radius: .3rem; background: color-mix(in srgb, var(--ok-color-surface-raised) 92%, transparent); color: var(--muted); font-size: .72rem; pointer-events: none; }
 .legacyObjectSummary h2 { margin: 0; color: var(--text); font-size: .78rem; }
@@ -199,3 +244,8 @@
 @media (max-width: 640px) {
   .studio[dir="rtl"] .topActions { margin-right: 0; }
 }
+.studio[dir="rtl"] .topActions { margin-inline-start: auto; margin-inline-end: 0; }
+.studio[dir="rtl"] .brand { margin-inline-start: 0; margin-inline-end: .8rem; }
+.studio[dir="rtl"] .sidebar { border-inline-end: 1px solid var(--border); border-inline-start: 0; }
+.studio[dir="rtl"] .workspace > .sidebar:last-child { border-inline-end: 0; border-inline-start: 1px solid var(--border); }
+.studio[dir="rtl"] .objectTree { inset-inline-start: calc(250px + .65rem); inset-inline-end: auto; left: auto; right: auto; }

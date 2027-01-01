@@ -3,6 +3,7 @@
 import { useMemo, useState } from "react";
 import type { IndicatorMetadata, IndicatorParameterDefinition, IndicatorResult, SeriesStyle, WorkspaceIndicator } from "openkline";
 import { applicationParameterLabel, applicationText, type ApplicationLocale } from "../application-locale";
+import { chartSeriesPalette } from "../chart-presentation-theme";
 import styles from "./terminal.module.css";
 
 export interface TerminalIndicatorCatalogItem {
@@ -166,7 +167,7 @@ export function TerminalIndicatorExplorer(props: TerminalIndicatorExplorerProps)
             </label>)}
             {outputRows.map((output) => {
               const style = instance.outputStyles[output.id] ?? {};
-              return <label className={styles.formLabel} key={output.id}>{output.title} {applicationText(props.locale, "outputColor")}<input type="color" aria-label={`${definition.label} ${output.title} ${applicationText(props.locale, "outputColor")}`} value={typeof style.color === "string" ? style.color : "#5b8cff"} onChange={(event) => props.onSetOutputStyle(instance.id, output.id, { ...style, color: event.target.value })} /></label>;
+              return <label className={styles.formLabel} key={output.id}>{output.title} {applicationText(props.locale, "outputColor")}<input type="color" aria-label={`${definition.label} ${output.title} ${applicationText(props.locale, "outputColor")}`} value={typeof style.color === "string" ? style.color : chartSeriesPalette("dark").accent} onChange={(event) => props.onSetOutputStyle(instance.id, output.id, { ...style, color: event.target.value })} /></label>;
             })}
           </div> : null}
         </details>;

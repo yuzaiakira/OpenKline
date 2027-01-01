@@ -109,6 +109,7 @@ import {
 } from "openkline";
 import { OpenKlineIcon } from "./shared-icon";
 import { chartThemeForMode } from "../../../dist/src/design-system/tokens.js";
+import { chartPresentationTheme, chartSeriesPalette } from "./chart-presentation-theme";
 import { applicationDirection, applicationParameterLabel, applicationText, type ApplicationLocale } from "./application-locale";
 import { TrustedPluginPanel } from "./trusted-plugin-panel";
 import { ChartStyleSelectorHost } from "./chart-style-selector-host";
@@ -599,7 +600,7 @@ function createStudioDatafeedSource(symbol: string, timeframe: Timeframe, source
 }
 
 function pricePoints(candles: readonly Candle[]) { return candles.map((candle) => ({ time: candle.time, value: candle.close })); }
-function volumePoints(candles: readonly Candle[]) { return candles.map((candle) => ({ time: candle.time, value: candle.volume ?? 0, color: candle.close >= candle.open ? "#34d39999" : "#fb718599" })); }
+function volumePoints(candles: readonly Candle[]) { const palette = chartSeriesPalette("dark"); return candles.map((candle) => ({ time: candle.time, value: candle.volume ?? 0, color: candle.close >= candle.open ? palette.volumeUp : palette.volumeDown })); }
 function indicatorDefaultValue(id: string, parameter: { readonly name: string; readonly defaultValue?: unknown; readonly min?: number; readonly values?: readonly string[] }): unknown {
   if (parameter.defaultValue !== undefined) return parameter.defaultValue;
   if (parameter.name === "period") return ["SMA", "EMA", "BOLLINGER_BANDS", "DONCHIAN_CHANNELS", "KELTNER_CHANNELS"].includes(id) ? 20 : 14;
@@ -658,14 +659,15 @@ function toStudioColorInput(value: string | undefined): string {
 }
 
 function emptySnapshot(): PanelSnapshot {
+  const palette = chartSeriesPalette("dark");
   return {
     series: [], indicators: [], drawings: [], selectedDrawingId: null, activeDrawingTool: null, drawingSnapMode: "none", alerts: [], alertHistory: [], replayStatus: IDLE_REPLAY_STATUS, chartStyle: "candlestick",
     replaySourceLength: 0, replayStartIndex: 84, replayVisibleLatest: null, anchoredVwaps: [], volumeProfiles: [],
     multiTimeframeIndicators: [], multiTimeframeReferences: [], tradingCalendar: null, sessionIndicators: [], sessionReferences: [],
     orderFlow: { tradeCount: 0, tradeCoverage: "empty", footprint: null, cvd: null, depth: null, depthMetrics: null },
-    footprintOptions: { visible: false, intervalMs: 60_000, tickSize: 1, offTickPolicy: "reject", showLabels: true, opacity: 0.5, buyColor: "#22c55e", sellColor: "#ef4444", unknownColor: "#94a3b8", maxCells: 20_000 },
+    footprintOptions: { visible: false, intervalMs: 60_000, tickSize: 1, offTickPolicy: "reject", showLabels: true, opacity: 0.5, buyColor: palette.up, sellColor: palette.down, unknownColor: "#94a3b8", maxCells: 20_000 },
     cvdOptions: { visible: false, intervalMs: 60_000, reset: "continuous", pane: "new", color: "#38bdf8", lineWidth: 2, baselineColor: "#64748b", sourceCoverage: "unknown" },
-    depthOptions: { visible: false, maxLevels: 10, showLabels: true, showHeatmap: false, opacity: 0.5, bidColor: "#22c55e", askColor: "#ef4444", maxHistory: 2_000 },
+    depthOptions: { visible: false, maxLevels: 10, showLabels: true, showHeatmap: false, opacity: 0.5, bidColor: palette.up, askColor: palette.down, maxHistory: 2_000 },
   };
 }
 
@@ -838,9 +840,7 @@ const ChartPanel = forwardRef<ChartPanelHandle, ChartPanelProps>(function ChartP
           synthetic: {
             locale: locale === "fa-IR" ? "fa-IR" : locale,
             timeZone: "UTC",
-            theme: theme === "dark"
-              ? { background: "#101820", text: "#a9b5c3", grid: "#293642", upColor: "#29b68d", downColor: "#e15a68", crosshair: "#9ba9b8" }
-              : { background: "#ffffff", text: "#465467", grid: "#d8dee8", upColor: "#18876a", downColor: "#d74455", crosshair: "#52677c" },
+            theme: chartPresentationTheme(theme),
             onCrosshair: (mapping) => {
               if (mapping === null) { setCrosshairTime(null); hostCallbacksRef.current.onCrosshair(panel.panelId, { time: null, price: null, x: 0, y: 0, series: [] }); return; }
               const candle = presentationRef.current?.getSourceCandle(mapping.sourceIndex) ?? null;
@@ -881,9 +881,7 @@ const ChartPanel = forwardRef<ChartPanelHandle, ChartPanelProps>(function ChartP
           const settings = settingsForStyle(stylePreference.style, stylePreference.settings);
           presentationRef.current.setStyle(stylePreference.style, financialSettingsFor(stylePreference.style, settings), seriesStyleFor(settings));
         }
-        presentationRef.current.setTheme(theme === "dark"
-          ? { background: "#101820", text: "#a9b5c3", grid: "#293642", upColor: "#29b68d", downColor: "#e15a68", crosshair: "#9ba9b8" }
-          : { background: "#ffffff", text: "#465467", grid: "#d8dee8", upColor: "#18876a", downColor: "#d74455", crosshair: "#52677c" });
+        presentationRef.current.setTheme(chartPresentationTheme(theme));
       }
     } catch (error) {
       hostCallbacksRef.current.onNotice(`Synthetic chart integration failed for ${panel.panelId}: ${error instanceof Error ? error.message : String(error)}`);
@@ -950,9 +948,7 @@ const ChartPanel = forwardRef<ChartPanelHandle, ChartPanelProps>(function ChartP
   }, [onNotice, panel.panelId, publish, stylePreference, workspaceId]);
 
   useEffect(() => {
-    presentationRef.current?.setTheme(theme === "dark"
-      ? { background: "#101820", text: "#a9b5c3", grid: "#293642", upColor: "#29b68d", downColor: "#e15a68", crosshair: "#9ba9b8" }
-      : { background: "#ffffff", text: "#465467", grid: "#d8dee8", upColor: "#18876a", downColor: "#d74455", crosshair: "#52677c" });
+    presentationRef.current?.setTheme(chartPresentationTheme(theme));
   }, [theme]);
 
   useEffect(() => {

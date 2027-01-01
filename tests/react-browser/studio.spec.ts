@@ -1,4 +1,5 @@
 import { dispatchTouchFallbackPoint, expect, placeVisibleChartPoint, studioChartCanvas, STUDIO_CHART_CANVAS_SELECTOR, tapStudioControl, test } from "./studio-test.js";
+import { getDesignTokens } from "../../src/design-system/tokens.js";
 
 async function selectStudioStyle(page: import("@playwright/test").Page, style: string, label: string): Promise<void> {
   const host = page.locator(".openkline-chart-style-selector-host");
@@ -67,7 +68,7 @@ test("Studio preserves chart type, price scale, indicator, and drawing state thr
     drawings: { drawings: Array<{ points: Array<{ time: number; price: number }> }> };
   });
   expect(saved.chart.priceScale?.mode).toBe("linear");
-  expect(saved.chart.theme.background).toBe("#fbfcfa");
+  expect(saved.chart.theme.background).toBe(getDesignTokens("light").chart.background);
   expect(saved.indicators.some((indicator) => indicator.indicatorId === "EMA")).toBe(true);
   const anchors = saved.drawings.drawings[0]?.points;
   expect(anchors).toHaveLength(2);
